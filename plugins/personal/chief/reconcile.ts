@@ -59,6 +59,10 @@ export async function reconcileChief(context: PluginContext, execution: Reconcil
     return { ...result, requeueAfterMs: Math.min(result?.requeueAfterMs ?? Infinity, selected.requeueAfterMs) };
   }
   if (isInternalInput(input.spec) && !inWorkWindow(initial)) return { requeueAfterMs: selected.requeueAfterMs };
+  if (input.spec.handoff) context.logger.info("Chief starting Gate request", { attributes: {
+    topicUid: initial.metadata.uid, requestId: input.spec.handoff.requestId ?? input.metadata.name, inputId: input.metadata.name,
+    count: inputs.length, queuedMs: Date.now() - Date.parse(input.metadata.creationTimestamp),
+  } });
   const items = chiefPreviews(inputs, policy.contextChars - 3000);
   const prompt = `${instructions}\nActivation: ${JSON.stringify({ kind: "input", topicId: initial.spec.id,
     inputId: items[0]!.inputId, inputIds: items.map(i => i.inputId), inputs: items, at: new Date().toISOString() })}\nRead full evidence with read_input.`;

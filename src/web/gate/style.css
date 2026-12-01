@@ -1,4 +1,10 @@
 @import '../topics/style.css';
+#composer { position: relative; }
+#mention-list { position: absolute; z-index: 5; bottom: 100%; left: 0; width: min(30rem, 100%); max-height: min(40vh, 18rem); overflow: auto; padding: .35rem; border: 1px solid #bdcbbb; border-radius: .6rem; background: white; box-shadow: 0 4px 16px #23352b22; }
+#mention-list [role="option"] { display: flex; gap: .55rem; align-items: center; padding: .45rem; cursor: pointer; }
+#mention-list [aria-selected="true"], #mention-list [role="option"]:hover { background: #e8eee3; }
+#mention-list small { color: #526457; margin-left: auto; }
+.role-icon { display: inline-block; flex: none; height: 1.1em; width: 1.1em; vertical-align: text-bottom; margin-right: .3em; fill: none; stroke: currentColor; stroke-width: 1.8; }
 main.gate-main { display: flex; max-width: 1440px; }
 .gate-main > .topic { width: 100%; border-left: 0; }
 .gate-main .topic-header { flex-wrap: wrap; }

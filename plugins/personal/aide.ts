@@ -3,6 +3,7 @@ import { recoverInputDeliveries } from "./chief/delivery.ts";
 import type { ReadSession } from "./observation/session.ts";
 import { chiefSession } from "./chief/agent/session.ts";
 import { routeSession } from "./route/agent/session.ts";
+import { selectedParticipant, GateParticipantChanged } from "./gate/participants.ts";
 import { isGateInput } from "./gate/input.ts";
 import { ensureGateTopic } from "./gate/topic.ts";
 import { chiefPreviews } from "./chief/inputs.ts";
@@ -371,6 +372,15 @@ export class Personal {
     const receipt = this.topics.inputStore.receipt(id);
     if (!fact && receipt) return { inputId: id, at: receipt.at };
     if (!this.plugins.isInstanceActive("personal")) throw new Error("Personal Plugin is unavailable");
+    if (!fact && input.channelId === "web" && input.topicId === "gate" && input.observation?.gateMentionUid) {
+      const uid = input.observation.gateMentionUid;
+      const name = selectedParticipant(this.topics, uid, input.text);
+      if (!name) {
+        this.log.warn({ inputId: id, topicUid: uid }, "Gate mention selection no longer matches a live role");
+        throw new GateParticipantChanged("提及对象已变更，请重新选择。");
+      }
+      input.observation.gateMentionName = name;
+    }
     const accepted = await this.acceptChannel(id, input);
     if (fact) this.log.info({ inputId: id, previousOrigin: fact.spec.origin, channelId: input.channelId }, "Channel reused existing platform message Input");
     // Resolve explicit admission before the next Channel Input; receipt dedup above precedes creation.

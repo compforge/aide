@@ -23,7 +23,8 @@ export async function submitTopicPending(context: PluginContext, execution: Reco
     });
     if (result.state === "failure") throw new Error(`Agent Input admission failed: ${result.error ?? "unknown error"}`);
     context.logger.info("Topic direct Input notification", { attributes: { topicUid: owner.metadata.uid,
-      count: inputs.length,
+      inputId: inputs[0]!.metadata.name, executionId: owner.status.execution.id, activeOrigin: owner.status.execution.inputOrigin ?? null,
+      reason: result.state === "success" ? result.value.reason ?? null : result.state, count: inputs.length,
       operation: urgent.length ? "steer" : "followUp", accepted: result.state === "success" && result.value.accepted } });
     return result.state === "success" && (result.value.accepted || ["not_running", "admission_conflict"].includes(result.value.reason ?? ""))
       ? { requeueAfterMs: 100 } : undefined;

@@ -26,6 +26,6 @@ export function appendGateInput(store: Store, gate: TopicResource, args: { input
     const input = inputs.submit(topic.spec.id, draft.id, draft.spec, draft.status);
     if (input.status.topic && (!topic.status.lastInputAt || input.metadata.creationTimestamp > topic.status.lastInputAt))
       store.resources.patchStatus(TOPIC_TYPE, topic.metadata.name, externalActivity(topic, input.metadata.creationTimestamp));
-    return { inputId: input.metadata.name, topicId: topic.spec.id, topicUid: topic.metadata.uid, requestId: input.spec.handoff?.requestId ?? input.metadata.name };
+    return { chief: topic.spec.name || topic.spec.id, status: input.status.assess?.completedAt ? "received" : "invited", inputId: input.metadata.name, topicId: topic.spec.id, topicUid: topic.metadata.uid, requestId: input.spec.handoff?.requestId ?? input.metadata.name };
   });
 }

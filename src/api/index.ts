@@ -1,3 +1,4 @@
+import { gateParticipants, GateParticipantChanged } from "../../plugins/personal/gate/participants.ts";
 import { INPUT_ORIGINS } from "../../plugins/personal/input/model.ts";
 import { OngoingInputUnavailable } from "../../plugins/personal/work/service.ts";
 import { browseGateNotes, browseGateWork } from "../../plugins/personal/gate/browse.ts";
@@ -152,6 +153,10 @@ export function httpChannel(aide: WebService, log: Logger, settings?: ChannelSet
         json(response, 200, { ...settings.snapshot(), defaultAddress: aide.defaultAddress() });
         return;
       }
+      if (request.method === "GET" && url.pathname === "/gate/participants") {
+        await aide.start();
+        json(response, 200, gateParticipants(aide.topics, await aide.topics.ensure(GATE_TOPIC_ID))); return;
+      }
       if (request.method === "GET" && url.pathname === "/gate/state") {
         await aide.start();
         const gate = await aide.topics.ensure(GATE_TOPIC_ID);
@@ -200,8 +205,9 @@ export function httpChannel(aide: WebService, log: Logger, settings?: ChannelSet
         json(response, 200, noteView(note)); return;
       }
       if (request.method === "POST" && url.pathname === "/gate/messages") {
-        const input = IncomingSchema.pick({ id: true, text: true }).strict().parse(await body(request));
-        json(response, 200, await receive({ ...input, topicId: GATE_TOPIC_ID, source: webAddress(GATE_TOPIC_ID) })); return;
+        const { id, text, mentionUid } = IncomingSchema.pick({ id: true, text: true }).extend({ mentionUid: z.string().min(1).max(250).optional() }).strict().parse(await body(request));
+        const observation = mentionUid ? { gateMentionUid: mentionUid } : undefined;
+        json(response, 200, await receive({ id, text, observation, topicId: GATE_TOPIC_ID, source: webAddress(GATE_TOPIC_ID) })); return;
       }
       if (request.method === "GET" && url.pathname === "/health") {
         const health = aide.health();
@@ -548,6 +554,7 @@ export function httpChannel(aide: WebService, log: Logger, settings?: ChannelSet
         json(response, 404, { error: "Unknown route" });
       }
     } catch (error) {
+      if (error instanceof GateParticipantChanged) { json(response, 409, { error: error.message }); return; }
       if (error instanceof ChannelSettingsError) { json(response, error.status, { error: error.message }); return; }
       log.error({ err: error, path: request.url }, "Channel request failed");
       json(response, error instanceof z.ZodError || error instanceof SyntaxError ? 400 : 500,
