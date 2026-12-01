@@ -1,4 +1,5 @@
 import "./style.css";
+import { mountMentions } from "./mentions.ts";
 import { mountGateList } from "./list.ts";
 import type { GateWorkItem } from "../../../plugins/personal/gate/browse.ts";
 import { noteCard, workCard } from "./cards.ts";
@@ -32,7 +33,7 @@ const tabs = mountTopicTabs(true, signal, () => {
 });
 const dialogue = createDialogue(topicId, signal, () => ready && timer !== undefined && tabs.isDialogue() && !document.hidden);
 const approvals = createApprovals(poll, signal);
-mountComposer(topicId, poll, signal, "/gate/messages");
+mountComposer(topicId, poll, signal, "/gate/messages", mountMentions(signal));
 
 async function poll() {
   if (polling || signal.aborted || document.hidden) return;

@@ -66,6 +66,47 @@ test("Gate is persistent, global root with isolated domain Chiefs, outside navig
   assert.equal((await ensureGateTopic(aide.runtime.plugins.resourceClient("personal"))).metadata.uid, gate.metadata.uid);
 });
 
+test("Gate Web picks a live Chief by UID and keeps its receipt across renames", async t => {
+  const home = mkdtempSync(join(tmpdir(), "aide-gate-picker-"));
+  const aide = new Aide(home, fakeOptions({ async gate() { return "Gate"; }, async chief() { return "Chief"; },
+    async execute() { throw new Error("Unexpected Work"); } }, home), log);
+  const name = "AS 平台：交付";
+  const first = await aide.topics.ensure("as-first", undefined, name);
+  const second = await aide.topics.ensure("as-second", undefined, name);
+  const server = httpChannel(aide, log);
+  server.listen(0, "127.0.0.1"); await once(server, "listening");
+  t.after(async () => { server.closeAllConnections(); server.close(); await aide.close(); rmSync(home, { recursive: true, force: true }); });
+  const addr = server.address(); assert.ok(addr && typeof addr !== "string");
+  const base = "http://127.0.0.1:" + addr.port;
+  const participants = async () => await (await fetch(base + "/gate/participants")).json() as { name: string; uid: string }[];
+  const send = (id: string, text: string, uid = second.metadata.uid) => fetch(base + "/gate/messages", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, text, mentionUid: uid }) });
+  const roles = await participants();
+  assert.equal(roles[0]!.name, "Gate");
+  assert.equal(roles.filter(r => r.name === name).length, 2);
+  assert.equal((await send("stale", "@旧名字 检查")).status, 409);
+  assert.equal((await send("missing", "@AS 检查", "deleted-uid")).status, 409);
+  const text = "@" + name + " 核实仓库";
+  const received = await send("chosen", text);
+  assert.equal(received.status, 200);
+  const { inputId } = await received.json() as { inputId: string };
+  const original = aide.topics.inputStore.get(inputId)!;
+  const [copy] = aide.topics.inputStore.query("gateSource", original.metadata.uid);
+  assert.equal(copy?.status.topic?.uid, second.metadata.uid);
+  assert.equal(copy?.spec.text, text);
+  assert.equal((await participants())[1]!.uid, second.metadata.uid);
+  await aide.settled();
+  const multi = await send("multi", text + " @Gate");
+  const multiInput = aide.topics.inputStore.get(((await multi.json()) as { inputId: string }).inputId)!;
+  assert.equal(multiInput.status.topic?.uid, aide.topics.resource("gate")!.metadata.uid);
+  assert.equal(aide.topics.inputStore.query("gateSource", multiInput.metadata.uid).length, 0);
+  const current = aide.topics.resource(second.spec.id)!;
+  await aide.personal.store.client.replace(current, { ...current.spec, name: "已改名" }, current.status);
+  assert.equal((await send("chosen", text)).status, 200);
+  assert.equal((await send("edited", text)).status, 409);
+  assert.equal((await send("first", text, first.metadata.uid)).status, 200);
+});
+
 test("Gate Web requests bypass semantic Route, stream replies, deduplicate and resume the Gate session", { timeout: 30_000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-gate-web-"));
   let gateCalls = 0, chiefCalls = 0;

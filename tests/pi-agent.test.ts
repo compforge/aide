@@ -1487,7 +1487,7 @@ test("Direct channel delivery binds its reply to a separate Stream in the same i
   assert.match(replies.find(r => r.id === second.inputId)?.text ?? "", /Second reply/);
 });
 
-test("Normal business joins a running Curate and receives business tools at native delivery", { timeout: 20_000 }, async t => {
+for (const arrival of ["source", "handoff"] as const) test(`${arrival} joins a running Curate and receives business tools at native delivery`, { timeout: 20_000 }, async t => {
   let release!: () => void;
   const pause = new Promise<void>(resolve => { release = resolve; });
   const fixture = await setup(t, (_request, index) => ({ text: "Handled", ...(index === 0 ? { pause } : {}) }));
@@ -1502,17 +1502,25 @@ test("Normal business joins a running Curate and receives business tools at nati
   for (let i = 0; i < 300 && !fixture.requests.length; i++) await Bun.sleep(10);
   assert.equal(fixture.requests.length, 1);
   const review = aide.topics.inputStore.list().find(i => i.spec.origin === "aide:curate")!;
-  await aide.topics.submit("arrival", { topicId: "me", origin: "source", originId: "fixture", attention: InputAttention.Normal, text: "Updated delivery date" });
-  for (let i = 0; i < 300 && !aide.topics.inputStore.get("arrival")?.status.assess?.executionId; i++) await Bun.sleep(10);
-  assert.equal(aide.topics.inputStore.get("arrival")?.status.assess?.executionId, review.status.assess?.executionId);
+  let inputId = "arrival";
+  if (arrival === "source") {
+    await aide.topics.submit(inputId, { topicId: "me", origin: "source", originId: "fixture", attention: InputAttention.Normal, text: "Updated delivery date" });
+  } else {
+    const source = await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "gate-request", text: "@me Verify the checkout" }));
+    const [handoff] = aide.topics.inputStore.query("gateSource", aide.topics.inputStore.get(source.inputId)!.metadata.uid);
+    assert.equal(handoff!.spec.attention, InputAttention.Immediate);
+    inputId = handoff!.metadata.name;
+  }
+  for (let i = 0; i < 300 && !aide.topics.inputStore.get(inputId)?.status.assess?.executionId; i++) await Bun.sleep(10);
+  assert.equal(aide.topics.inputStore.get(inputId)?.status.assess?.executionId, review.status.assess?.executionId);
   release();
   await aide.settled();
   const tools = fixture.requests.map(r => (r.tools as { function: { name: string } }[]).map(tool => tool.function.name));
   assert.ok(tools[0]!.includes("confirm_curated_notes"));
   assert.ok(tools[1]!.includes("say"));
   assert.ok(!tools[1]!.includes("confirm_curated_notes"));
-  assert.match(JSON.stringify(fixture.requests[1]!.messages), /Current Input origin: source/);
-  assert.ok(aide.topics.inputStore.get("arrival")?.status.assess?.completedAt);
+  assert.ok(JSON.stringify(fixture.requests[1]!.messages).includes("Current Input origin: " + (arrival === "source" ? "source" : "aide:handoff")));
+  assert.ok(aide.topics.inputStore.get(inputId)?.status.assess?.completedAt);
 });
 
 test("Chief selects tools and records Usage for successive executions on the same Pi session", { timeout: 30_000 }, async t => {

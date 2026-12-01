@@ -1,7 +1,7 @@
 import type { InputOrigin, InputRelation } from "../../plugins/personal/input/model.ts";
 import { emptyHarnessState } from "../host/harness/state.ts";
 import { outputWaitLabels } from "../../plugins/personal/output/view.ts";
-import { topicHistory, type HistorySelection } from "../../plugins/personal/topic/history.ts";
+import { topicHistory, type HistorySelection, type HistoryItem } from "../../plugins/personal/topic/history.ts";
 import { outputView } from "../../plugins/personal/output/view.ts";
 import { iconFor } from "@compforge/aide-plugin";
 import { harnessIdentityFor } from "../host/harness/ids.ts";
@@ -27,7 +27,10 @@ export interface TopicBlock extends BaseBlock {
   target?: import("@compforge/aide-plugin").Address;
   label?: string;
   speaker?: string;
+  speakerUid?: string;
   invitation?: string;
+  invitations?: HistoryItem["invitations"];
+  mention?: { uid: string; name: string };
   icon?: string;
   harness?: string;
   lazy?: { topicUid: string; uid: string; version: string };
@@ -121,8 +124,12 @@ export function topicView(aide: ChannelService, topicId: string, before?: string
   }
   for (const block of roots) {
     const item = page.items.find(row => row.id === block.id);
-    if (item?.speaker) block.speaker = item.speaker;
-    if (item?.invitation) block.invitation = item.invitation;
+    if (item?.speaker) { block.speaker = item.speaker; block.speakerUid = item.speakerUid; }
+    if (item?.invitations?.length) {
+      block.invitations = item.invitations;
+      block.invitation = item.invitations.map(i => i.label).join("，");
+    }
+    if (item?.mentionUid && item.mentionName) block.mention = { uid: item.mentionUid === resource.metadata.uid ? "gate" : item.mentionUid, name: item.mentionName };
   }
   for (const invocation of invocations) {
     const summary = summaries.get(invocation.invocationId) ?? invocation.result;

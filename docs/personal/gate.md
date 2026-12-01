@@ -31,7 +31,7 @@ Gate 使用独立 `plugins/personal/gate/agent/`、`gate` Harness、提示词、
 | Gate：append_input | 将 Me 的原始请求或补充转给负责的领域 root，返回转交 Input 的 ID |
 | 领域 Chief、Task、Routine：say | 按需使用 respondToInputId 向原单聊地址答复 |
 
-群聊成员是角色。Gate 可以邀请领域 Chief，root Topic 是该角色的投递目标。普通消息由 Gate 结合当前事项和最近问答选择接话人。消息开头显式 `@Gate` 指向 Gate，单个 `@名称`（或 root 的 ID、UID）唯一命中时直接寻址该 Chief。模糊或多方请求交给 Gate 协调，副问题独立交办。用户始终留在原来的单聊。
+群聊成员是角色。Gate 可以邀请领域 Chief，root Topic 是该角色的投递目标。普通消息由 Gate 结合当前事项和最近问答选择接话人。消息开头显式 `@Gate` 指向 Gate，单个 `@名称`（或 root 的 ID、UID）唯一命中时直接寻址该 Chief。模糊或多方请求交给 Gate 协调，副问题独立交办。用户始终留在原来的单聊。Web 输入框以 `@` 开头时可搜索 Gate 和当前 root Chief，近期邀请的 Chief 优先显示。方向键浏览，Enter 选定，Esc 关闭。选择保留 Topic UID，同名角色也可精确寻址。角色头像用于候选、提及、邀请回执和发言。交办成功后，Gate 结束本轮，由 Chief 在原处追问或给出结果；确认需要 Me 介入时再说明具体阻塞。
 
 邀请和后续点名都生成 `attention=immediate` 的 `aide:handoff` Input。目标 Topic 的 Reconciler 负责唤醒或 steer 既有 Chief；角色自行决定如何执行和答复。转交正文保留用户原话、原始 Input 引用、地址、发送者与回复坐标；Gate 可附此前消息中的仓库 URL 等上下文。首次交办的 Input ID 标识该事项，补充通过 `continueFrom` 指向同一领域的交办并沿用 requestId。连续排队的同一事项可由空闲 Chief 一次接收，各条 Input 独立保留投递回执。同一条用户 Input 转给同一领域时复用投递标识。Chief 结合已有认识研判，当轮答复或建立、更新 Work。Gate 对话按 Output 的 conversation 关联展示领域答复。投递、Work 进度与 Output 送达分别读取对应资源。
 

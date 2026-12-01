@@ -81,7 +81,7 @@ test("Gate forwards each user Input once per root and domain replies return to i
   assert.equal(invited.spec.text, source.spec.text);
   assert.equal(invited.spec.observation?.gateContext, "Investigate this domain");
   assert.equal(invited.spec.handoff?.requestId, inputId);
-  assert.match(topicView(aide, "gate", undefined, { summaries: true }).blocks.find(b => b.id === "input:dm")!.invitation!, /已邀请/);
+  assert.match(topicView(aide, "gate", undefined, { summaries: true }).blocks.find(b => b.id === "input:dm")!.invitations![0]!.label, /已邀请/);
   assert.equal(aide.topics.inputStore.get(inputId)!.status.topic?.uid, domain.metadata.uid);
   await resources.patchStatus(domain, { execution: { id: "chief-execution", startedAt: new Date().toISOString() } });
   await resources.patchStatus(foreign, { execution: { id: "foreign-execution", startedAt: new Date().toISOString() } });
