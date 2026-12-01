@@ -26,6 +26,8 @@ export interface TopicBlock extends BaseBlock {
   source?: import("../../plugins/personal/address/model.ts").AddressRef;
   target?: import("@compforge/aide-plugin").Address;
   label?: string;
+  speaker?: string;
+  invitation?: string;
   icon?: string;
   harness?: string;
   lazy?: { topicUid: string; uid: string; version: string };
@@ -116,6 +118,11 @@ export function topicView(aide: ChannelService, topicId: string, before?: string
       ...(definition ? { label: definition.label, icon: definition.icon } : {}),
       ...(item.type === "input" ? { inputId: item.id.slice(6) } : {}),
       lazy: { topicUid: resource.metadata.uid, uid: item.uid, version: item.version } });
+  }
+  for (const block of roots) {
+    const item = page.items.find(row => row.id === block.id);
+    if (item?.speaker) block.speaker = item.speaker;
+    if (item?.invitation) block.invitation = item.invitation;
   }
   for (const invocation of invocations) {
     const summary = summaries.get(invocation.invocationId) ?? invocation.result;

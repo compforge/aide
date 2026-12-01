@@ -1,3 +1,4 @@
+import { routeGateMention } from "../gate/mentions.ts";
 import { isGateInput } from "../gate/input.ts";
 import { isGateTopic, isRootTopic } from "../topic/boundary.ts";
 import { ensureGateTopic } from "../gate/topic.ts";
@@ -21,6 +22,7 @@ export async function routeByRules(context: RoutingContext, original: RoutingInp
   if (routed(input)) return true;
   if (isGateInput(input.spec)) {
     const gate = await ensureGateTopic(context.resources);
+    if (await routeGateMention(context, input, gate)) return true;
     await deliver(context, input, [gate.metadata], "Me and Aide direct conversation");
     return true;
   }

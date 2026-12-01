@@ -31,11 +31,12 @@ export function createTimeline(topicId: string | null, signal: AbortSignal) {
     const node = element('article', undefined, 'message ' + (block.type === 'input' ? block.role === 'user' ? 'user' : 'source' : 'aide'));
     node.dataset.scrollKey = block.id;
     const header = element('div', undefined, 'message-heading');
-    header.append(element('strong', block.type === 'input' ? block.role === 'user' ? '你' : block.label || '观察' : 'Aide'));
+    header.append(element('strong', block.type === 'input' ? block.role === 'user' ? '你' : block.label || '观察' : block.speaker || 'Aide'));
     if (block.at) header.append(element('time', new Date(block.at).toLocaleString(), 'muted'));
     if (block.group_id && (block.type === 'message' || block.group_id !== block.inputId)) header.append(processButton(block.group_id, block.content, block.type === 'message' && !block.lazy ? block.status : undefined));
     const body = element('div', undefined, 'markdown message-body'); updateMarkdown(body, block.content || (block.generation === 'open' ? '正在准备回答…' : '暂无正文。'));
     node.append(header, body);
+    if (block.invitation) node.append(element('p', block.invitation, 'delivery-status'));
     if (block.generation === 'failed') node.append(element('p', '这次回答已中断，请核对后重新交办。', 'error'));
     if (block.type === 'message' && block.label) node.append(element('p', block.label, 'delivery-status'));
     const details = element('details', undefined, 'message-metadata'); details.append(element('summary', '消息详情'));

@@ -12,6 +12,7 @@ import { inputJob } from "../plugins/personal/observation/job.ts";
 import { PiObservations, ObservationConfigSchema } from "../agents/pi/observation.ts";
 import { readObservation } from "@compforge/agent-pi/observation";
 import { inspect, type ModelCall, type ToolCall } from "@compforge/agent-observation";
+import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import type { ReadBackground } from "../agents/background.ts";
 import { SessionManager, type AgentSession } from "@earendil-works/pi-coding-agent";
@@ -139,6 +140,62 @@ test("Gate native loop reads across roots, delegates analysis and resumes after 
 function messageText(content: unknown): string {
   return typeof content === "string" ? content : (content as Array<{ text?: string }>).map(p => p.text ?? "").join("\n");
 }
+
+/** @case Gate joins two user messages to one request, then a Chief runs git and replies in Gate. */
+test("Gate continues an invited Chief's clone and receives the verified commit", { timeout: 30_000 }, async t => {
+  let aide: Aide, rootUid = "", requestId = "", phase = 0, gateStep = 0, chiefStep = 0, clones = 0, expected = "";
+  const fixture = await setup(t, request => {
+    const tools = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name);
+    if (!tools.includes("bash")) {
+      if (gateStep++ === 0) {
+        if (phase) assert.ok(JSON.stringify(request.messages).includes("Repository destination?"), "Gate sees the Chief's delivered question");
+        return { tool: "append_input", args: { inputId: aide.topics.inputStore.query("deliveryExecution", aide.topics.resource("gate")!.status.execution!.id)[0]!.metadata.name, topicUid: rootUid, ...(phase ? { continueFrom: requestId } : {}) } };
+      }
+      return { text: "" };
+    }
+    const handoffs = aide.topics.inputs("as").filter(i => i.spec.handoff);
+    const input = handoffs.find(i => i.spec.text === (phase ? "Put it in checkout" : "Clone repo"))!;
+    if (!phase) {
+      requestId = input.metadata.name;
+      return chiefStep++ === 0 ? { tool: "say", args: { respondToInputId: requestId, text: "Repository destination?" } } : { text: "Question sent" };
+    }
+    assert.equal(input.spec.handoff!.requestId, requestId);
+    if (chiefStep++ === 0) {
+      clones++;
+      return { tool: "bash", args: { command: "git clone -- repo checkout && git -C checkout rev-parse HEAD" } };
+    }
+    if (chiefStep === 2) {
+      assert.ok(JSON.stringify(request.messages).includes(expected), "Chief received git's actual HEAD");
+      return { tool: "say", args: { respondToInputId: input.metadata.name, text: `checkout at ${expected}` } };
+    }
+    return { text: "Result sent" };
+  });
+  const cwd = fixture.config.cwd, repo = join(cwd, "repo");
+  execFileSync("git", ["init", "-q", repo]);
+  execFileSync("git", ["-C", repo, "-c", "user.name=fixture", "-c", "user.email=fixture@example.test", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "fixture"]);
+  expected = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  const { ConfigSchema } = await import("../src/config.ts");
+  aide = new Aide(join(cwd, "gate-clone-home"), { cwd, config: ConfigSchema.parse({ plugins: { personal: { weave: { enabled: false } } } }),
+    timezone: "UTC", defaultHarnessConfig: { id: "default", harness: "pi" },
+    createAdapter: (target, ports) => createHarnessAdapter(target, { ...ports, targetConfig: { harness: target.harness },
+      ...(target.harness === "gate" ? { gateSession: aide.gateSession(ports.scope, fixture.config.config) } : {}),
+      ...(target.harness === "chief" ? { chiefSession: aide.chiefSession(ports.scope, fixture.config.config) } : {}) }) }, pino({ level: "silent" }));
+  try {
+    rootUid = (await aide.topics.ensure("as")).metadata.uid;
+    await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "clone", text: "Clone repo" }));
+    await aide.settled();
+    assert.ok(requestId, JSON.stringify(aide.topics.inputs("as").map(i => [i.spec.text, i.status.assess])));
+    phase++; gateStep = chiefStep = 0;
+    await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "location", text: "Put it in checkout" }));
+    await aide.settled();
+    assert.equal(clones, 1);
+    assert.equal(execFileSync("git", ["-C", join(cwd, "checkout"), "rev-parse", "HEAD"], { encoding: "utf8" }).trim(), expected);
+    const replies = aide.outputs().filter(o => o.text.includes(expected));
+    assert.equal(replies.length, 1);
+    assert.equal(replies[0]!.status.phase, "delivered");
+    assert.equal(aide.topics.outputStore.get(replies[0]!.id)!.spec.conversation!.uid, aide.topics.resource("gate")!.metadata.uid);
+  } finally { await aide.close(); }
+});
 
 /** Real Pi SDK and HTTP protocol; only the remote model is scripted. No external credentials or network. */
 async function setup(t: TestContext, respond: (request: Record<string, unknown>, index: number) => Reply, harness: "pi" | "chief" | "route" = "pi", model: PiModelConfigInput = { provider: "fixture", id: "test-model" }, sharedPersons?: Persons, background?: ReadBackground, captureRequests = false) {

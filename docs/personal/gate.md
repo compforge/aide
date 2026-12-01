@@ -8,7 +8,7 @@ Gate、领域 root 与子 Topic 表达同一棵 Topic tree 中的结构位置。
 
 物理树表达全局信息范围，执行范围止于各领域 root。每个领域 root 配套自己的 Chief，处理本领域及后代；Gate 按原始 inputId 研判单聊和协调请求。多条请求可以在同一次执行中投递，每条各有自己的研判回执。Route、Weave、领域导航、维护和回收使用“领域 root”语义。Weave 可以在 Gate 下归组多个领域 root，知识吸收止于领域 root。
 
-Gate 保留聊天上下文。转交可通过 Input 追溯；当前办理进展按需从负责领域的 Work 和 Output 读取。旧回答是历史上下文，回答变化中的事实时重新读取领域证据。领域 Note 和 Topic / Person / Address summary 是知识归属；Gate 不写 Note、summary，不执行 curate、followup、organize 或 summary，不建立第二套领域认识。
+Gate 保留聊天上下文。转交可通过 Input 追溯；Gate 结合交办 Input 的接纳与投递回执、关联 Work 和原处答复判断进展。旧回答是历史上下文，回答变化中的事实时重新读取领域证据。领域 Note 和 Topic / Person / Address summary 是知识归属；Gate 不写 Note、summary，不执行 curate、followup、organize 或 summary，不建立第二套领域认识。
 
 Gate 不被普通删除、容量回收或空闲 session 释放。新建 Gate Task / Routine 在资源校验处拒绝；升级前已接纳的 Gate Work 保留身份与读取范围，允许完成原工作，避免迁移中丢失执行状态。
 
@@ -31,7 +31,11 @@ Gate 使用独立 `plugins/personal/gate/agent/`、`gate` Harness、提示词、
 | Gate：append_input | 将 Me 的原始请求或补充转给负责的领域 root，返回转交 Input 的 ID |
 | 领域 Chief、Task、Routine：say | 按需使用 respondToInputId 向原单聊地址答复 |
 
-转交生成普通业务 Input，来源为 `aide:handoff`，保留原始 Input 引用、原文、地址、发送者与回复坐标。同一条用户 Input 转给同一领域时复用投递标识。Chief 结合已有认识研判，当轮答复或建立、更新 Work。Gate 对话按 Output 的 conversation 关联展示领域答复。投递、Work 进度与 Output 送达分别读取对应资源。
+群聊成员是角色。Gate 可以邀请领域 Chief，root Topic 是该角色的投递目标。普通消息由 Gate 结合当前事项和最近问答选择接话人。消息开头显式 `@Gate` 指向 Gate，单个 `@名称`（或 root 的 ID、UID）唯一命中时直接寻址该 Chief。模糊或多方请求交给 Gate 协调，副问题独立交办。用户始终留在原来的单聊。
+
+邀请和后续点名都生成 `attention=immediate` 的 `aide:handoff` Input。目标 Topic 的 Reconciler 负责唤醒或 steer 既有 Chief；角色自行决定如何执行和答复。转交正文保留用户原话、原始 Input 引用、地址、发送者与回复坐标；Gate 可附此前消息中的仓库 URL 等上下文。首次交办的 Input ID 标识该事项，补充通过 `continueFrom` 指向同一领域的交办并沿用 requestId。连续排队的同一事项可由空闲 Chief 一次接收，各条 Input 独立保留投递回执。同一条用户 Input 转给同一领域时复用投递标识。Chief 结合已有认识研判，当轮答复或建立、更新 Work。Gate 对话按 Output 的 conversation 关联展示领域答复。投递、Work 进度与 Output 送达分别读取对应资源。
+
+Gate Web 在用户消息下展示受邀角色与接收状态，领域回复显示发言角色。Chief 或 Work 的答复经原 Output 送达，Gate 可直接采用，最近邀请及已送达的回答也会进入 Gate 下一轮的上下文。交办经过两个 Topic 调度周期仍未收到接收回执，Gate 在原地址发一次等待提示。终端接收异常、答复投递异常、或本轮结束后仍缺少答复时，Gate 按回执提示；同一消息、同一状态的提醒在重启后保持幂等。
 
 Web Gate 的 Note 和 Work 分页展示跨领域的认识与工作，筛选和补充入口见 [Web](../channel/web.md)。近期转交记录可在 Inputs 按来源筛选。
 

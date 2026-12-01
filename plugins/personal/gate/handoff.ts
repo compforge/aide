@@ -1,15 +1,14 @@
 import { externalActivity } from "../topic/activity.ts";
-import { inputClassification } from "../disclosure.ts";
 import { resourceRef } from "../input/state.ts";
 import { isGateTopic, isRootTopic } from "../topic/boundary.ts";
 import { TOPIC_TYPE, type TopicResource } from "../topic/model.ts";
 import type { Store } from "../work/store.ts";
-import { isGateInput } from "./input.ts";
+import { gateHandoff, isGateInput } from "./input.ts";
 
 /** @spec One authorized Gate Input is forwarded once per root Topic, including retries after payload eviction.
  * @link docs/personal/gate.md
  */
-export function appendGateInput(store: Store, gate: TopicResource, args: { inputId: string; topicUid: string; text: string }) {
+export function appendGateInput(store: Store, gate: TopicResource, args: { inputId: string; topicUid: string; text?: string; continueFrom?: string }) {
   const inputs = store.topics.inputStore;
   return inputs.storage.transaction(() => {
     const source = inputs.get(args.inputId);
@@ -20,16 +19,13 @@ export function appendGateInput(store: Store, gate: TopicResource, args: { input
     const topic = store.resources.page<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE,
       { limit: 1, matchIndex: { name: "uid", value: args.topicUid } }).items[0];
     if (!topic || topic.metadata.deletionTimestamp || !isRootTopic(topic)) throw new Error("Choose an available root Topic");
-    const target = resourceRef(topic);
-    const inputKey = JSON.stringify(["aide:handoff", source.metadata.uid, topic.metadata.uid]);
-    const input = inputs.submit(topic.spec.id, inputKey, {
-      inputKey, origin: "aide:handoff", originId: "personal.gate", topicId: topic.spec.id, text: args.text,
-      handoff: { gate: resourceRef(gate), sourceInput: resourceRef(source) },
-      source: source.spec.source, sender: source.spec.sender, replyToMessageId: source.spec.replyToMessageId,
-      observation: { originalText: source.spec.text }, ...inputClassification(source.spec),
-    }, { topic: target, assess: {}, route: { completedAt: new Date().toISOString(), result: { topics: [target], reason: "Gate handoff" } } });
+    const prior = args.continueFrom ? inputs.get(args.continueFrom) : undefined;
+    if (args.continueFrom && (!prior?.spec.handoff || prior.spec.handoff.gate.uid !== gate.metadata.uid || prior.status.topic?.uid !== topic.metadata.uid))
+      throw new Error("Choose a retained handoff from the same Gate and root Topic");
+    const draft = gateHandoff(source, gate, topic, args.text, prior?.spec.handoff?.requestId ?? prior?.metadata.name);
+    const input = inputs.submit(topic.spec.id, draft.id, draft.spec, draft.status);
     if (input.status.topic && (!topic.status.lastInputAt || input.metadata.creationTimestamp > topic.status.lastInputAt))
       store.resources.patchStatus(TOPIC_TYPE, topic.metadata.name, externalActivity(topic, input.metadata.creationTimestamp));
-    return { inputId: input.metadata.name, topicId: topic.spec.id };
+    return { inputId: input.metadata.name, topicId: topic.spec.id, topicUid: topic.metadata.uid, requestId: input.spec.handoff?.requestId ?? input.metadata.name };
   });
 }

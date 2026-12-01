@@ -7,13 +7,13 @@ import { isRootTopic } from "../topic/boundary.ts";
 import { BATCH_TYPE, type Batch, type BatchSpec, type BatchStatus } from "../batch/model.ts";
 import { expandBatch } from "../batch/admission.ts";
 
-/** Select one domain Input or one Deferred Batch. Gate retains conversational batching. Immediate always takes priority. */
+/** Select one domain request (including its queued Gate supplements) or one Deferred Batch. Gate retains conversational batching. Immediate always takes priority. */
 export interface PreparedIntake { inputs: readonly Input[]; batch?: Batch }
 /** @spec Among eligible items of equal attention, the resource creation timestamp decides.
  * @case tests/input-batch.test.ts
  */
 export async function preparedIntake(resources: ResourceReader, topic: TopicResource, businessOnly = false, retryDelayMs = 60_000): Promise<PreparedIntake> {
-  const inputs = await preparedInputs(resources, topic, isRootTopic(topic) ? 1 : 10, businessOnly, retryDelayMs);
+  const inputs = await preparedInputs(resources, topic, 10, businessOnly, retryDelayMs);
   if (!isRootTopic(topic) || (inputs[0] && inputAttention(inputs[0].spec) === InputAttention.Immediate)) return { inputs };
   const active = await resources.page<BatchSpec, BatchStatus>(BATCH_TYPE, { matchIndex: { name: "active", value: topic.metadata.uid }, limit: 1 });
   if (active.items.length) return { inputs };

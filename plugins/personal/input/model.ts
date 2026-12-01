@@ -34,7 +34,7 @@ export interface InputSpec extends MaterialDisclosure {
   /** Producer-owned event key, stable across retries and intake paths; opaque to Personal. */
   inputKey?: string;
   /** Explicit delegated request; communication address and original user evidence stay independent of domain ownership. */
-  handoff?: { gate: ResourceRef & { uid: string }; sourceInput: ResourceRef & { uid: string } };
+  handoff?: { requestId?: string; gate: ResourceRef & { uid: string }; sourceInput: ResourceRef & { uid: string } };
   /** Where the input was received; independent of its producer, sender and topic. */
   source?: import("../address/model.ts").AddressRef;
   /** Transport reply coordinates belong to this message, not the Address place. */
@@ -107,6 +107,8 @@ export interface Handling extends ProcessingReceipt {
 export interface InputStatus {
   /** Sole membership record, pinned to the Batch resource UID. */
   batchId?: string;
+  /** Gate has already reported this condition for the delegated message. */
+  gateNotice?: "waiting" | "missingReply" | "failed";
   /** Time Secretary sealed this membership; immutable together with batchId. */
   batchAt?: string;
   /** Resolved policy; Host computes release eligibility atomically with each receipt write. */

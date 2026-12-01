@@ -16,7 +16,7 @@ export const inputPrinter: ResourcePrinter<InputSpec, InputStatus> = {
   },
 };
 
-export function describeInput({ metadata, spec, status }: Input, material = false): string {
+export function describeInput({ metadata, spec, status }: Input, material = false, includeObservation = true): string {
   const lines = [
     `${material ? "Source input" : "Input"}: ${metadata.name}`,
     `Origin: ${spec.origin}/${spec.originId}`,
@@ -26,6 +26,7 @@ export function describeInput({ metadata, spec, status }: Input, material = fals
   if (status.topic) lines.push(`Material Topic: ${status.topic.uid}`);
   if (status.assess?.topic) lines.push(`Processing Topic: ${status.assess.topic.uid}`);
   if (spec.handoff) lines.push(`Handoff: ${JSON.stringify(spec.handoff)}\nDomain owns this request. Reply with say(respondToInputId=the delegated Input ID). Preserve original user evidence and authorization.`);
+  if (includeObservation && status.assess && spec.handoff) lines.push(`Delivery receipt: ${JSON.stringify(status.assess)}`);
   if (spec.source) lines.push(`Source address: ${JSON.stringify(spec.source)}`);
   if (spec.topicName !== undefined) lines.push(`Suggested Topic name: ${spec.topicName}`);
   if (spec.topicKey !== undefined) lines.push(`Topic key: ${spec.topicKey}`);
@@ -37,6 +38,8 @@ export function describeInput({ metadata, spec, status }: Input, material = fals
   if (spec.timezone !== undefined) lines.push(`Timezone: ${spec.timezone}`);
   if (spec.originRef !== undefined) lines.push(`Source resource: ${JSON.stringify(spec.originRef)}`);
   lines.push(`\nText:\n${spec.text}`);
-  if (spec.observation !== undefined) lines.push(`\nObservation:\n${JSON.stringify(spec.observation, null, 2)}`);
+  if (!includeObservation && spec.handoff && typeof spec.observation?.gateContext === "string")
+    lines.push(`Context supplied by Gate: ${spec.observation.gateContext}`);
+  if (includeObservation && spec.observation !== undefined) lines.push(`\nObservation:\n${JSON.stringify(spec.observation, null, 2)}`);
   return lines.join("\n");
 }
