@@ -11,6 +11,10 @@ import { mailReader } from "./stream-fixture.ts";
 import { topicView } from "../src/channel/view.ts";
 import { fakeOptions } from "./fake-harness.ts";
 import { fixtureMe } from "./address-fixture.ts";
+import { preparedIntake } from "../plugins/personal/secretary/intake.ts";
+import { recentInvitations } from "../plugins/personal/gate/progress.ts";
+import { followGateHandoff } from "../plugins/personal/gate/follow-through.ts";
+import type { PluginContext } from "@compforge/aide-plugin";
 import { appendGateInput } from "../plugins/personal/gate/handoff.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
 import { routeByRules } from "../plugins/personal/route/rules.ts";
@@ -66,12 +70,18 @@ test("Gate forwards each user Input once per root and domain replies return to i
   const source = await aide.topics.submit("dm", { origin: "channel", originId: "lark", relation: "sent", observation: { chatType: "p2p" },
     source: larkAddress("cli_test", "oc_me"), sender: me, replyToMessageId: "om_request", text: "Investigate the domain" });
   await routeByRules(context, source);
-  const forward = async (inputId: string, text: string) => appendGateInput(aide.personal.store, aide.topics.resource("gate")!, { inputId, topicUid: domain.metadata.uid, text });
+  const forward = async (inputId: string, text: string, continueFrom?: string) => appendGateInput(aide.personal.store, aide.topics.resource("gate")!, { inputId, topicUid: domain.metadata.uid, text, continueFrom });
   await resources.patchStatus(domain, { lastInputAt: new Date(0).toISOString() });
   const { inputId } = await forward("dm", "Investigate this domain");
   assert.equal((await forward("dm", "Investigate this domain")).inputId, inputId);
   assert.equal(aide.topics.resource("domain")!.status.lastInputAt, aide.topics.inputStore.get(inputId)!.metadata.creationTimestamp);
-  assert.equal(aide.topics.inputStore.get(inputId)!.spec.origin, "aide:handoff");
+  const invited = aide.topics.inputStore.get(inputId)!;
+  assert.equal(invited.spec.origin, "aide:handoff");
+  assert.equal(invited.spec.attention, "immediate");
+  assert.equal(invited.spec.text, source.spec.text);
+  assert.equal(invited.spec.observation?.gateContext, "Investigate this domain");
+  assert.equal(invited.spec.handoff?.requestId, inputId);
+  assert.match(topicView(aide, "gate", undefined, { summaries: true }).blocks.find(b => b.id === "input:dm")!.invitation!, /已邀请/);
   assert.equal(aide.topics.inputStore.get(inputId)!.status.topic?.uid, domain.metadata.uid);
   await resources.patchStatus(domain, { execution: { id: "chief-execution", startedAt: new Date().toISOString() } });
   await resources.patchStatus(foreign, { execution: { id: "foreign-execution", startedAt: new Date().toISOString() } });
@@ -87,8 +97,23 @@ test("Gate forwards each user Input once per root and domain replies return to i
   assert.equal(topicHistory(aide.topics, gate, [gate]).outputs.length, 1);
   const next = await aide.topics.submit("followup", { origin: "channel", originId: "web", source: webAddress("gate"), sender: me, text: "Also check the new event" });
   await routeByRules(context, next);
-  const followup = await forward("followup", next.spec.text);
+  const followup = await forward("followup", next.spec.text, inputId);
+  assert.equal(followup.requestId, inputId);
   assert.notEqual(followup.inputId, inputId);
+  assert.equal(recentInvitations(aide.personal.store, gate)[0]?.inputId, followup.inputId);
+  await assert.rejects(async () => appendGateInput(aide.personal.store, aide.topics.resource("gate")!, {
+    inputId: "followup", topicUid: foreign.metadata.uid, continueFrom: inputId }), /same Gate and root/);
+  const monitor = { ...context, instance: { config: { topic: {} } } } as unknown as PluginContext;
+  const pending = aide.topics.inputStore.get(followup.inputId)!;
+  const later = Date.now() + 130_000;
+  await followGateHandoff(monitor, invited, later);
+  assert.equal(aide.topics.inputStore.get(inputId)!.status.gateNotice, undefined, "older message defers to its supplement");
+  await followGateHandoff(monitor, pending, later);
+  await followGateHandoff(monitor, pending, later);
+  const notices = aide.outputs().filter(o => o.text.includes("尚未收到 Chief"));
+  assert.equal(notices.length, 1);
+  assert.equal(aide.topics.outputStore.get(notices[0]!.id)!.spec.target.uid, next.spec.source!.uid);
+  assert.equal(aide.topics.inputStore.get(followup.inputId)!.status.gateNotice, "waiting");
   const lateReply = await aide.topics.say("domain", followup.inputId, "New reply", "chief-execution", { respondToInputId: followup.inputId });
   const lateOutput = aide.topics.outputStore.get(lateReply.outputId)!;
   assert.equal(lateOutput.spec.target.uid, next.spec.source!.uid, "the latest followup selects its current direct channel");
@@ -98,6 +123,7 @@ test("Gate forwards each user Input once per root and domain replies return to i
   assert.doesNotThrow(() => parseUIModel(history));
   assert.equal(history.blocks.find(block => block.id === "input:followup")!.group_id, "followup");
   assert.equal(history.blocks.find(block => block.id === `message:${lateReply.outputId}`)!.group_id, "chief-execution");
+  assert.ok(history.blocks.find(block => block.id === `message:${lateReply.outputId}`)!.speaker);
   aide.topics.inputStore.storage.remove(aide.topics.inputStore.key(followup.inputId));
   assert.equal((await forward("followup", "Retry the same request")).inputId, followup.inputId);
   assert.equal(aide.topics.inputStore.get(followup.inputId), undefined);
@@ -119,4 +145,54 @@ test("Gate forwards each user Input once per root and domain replies return to i
   } finally { aide.invocations = originalInvocations; aide.runtime.executions.view = originalView; }
 
 
+});
+
+test("exact @root skips Gate inference, leaves the original message and reply in Gate; @Gate uses Gate", async t => {
+  const home = mkdtempSync(join(tmpdir(), "aide-gate-mention-"));
+  let gateCalls = 0, chiefCalls = 0;
+  const aide = new Aide(home, fakeOptions({ async gate() { gateCalls++; return "Gate reply"; },
+    async chief() { chiefCalls++; return "Domain reply"; }, async execute() { throw new Error("No Work"); } }, home), log);
+  t.after(async () => { await aide.close(); rmSync(home, { recursive: true, force: true }); });
+  const as = await aide.topics.ensure("as");
+  const ask = (id: string, text: string) => aide.receive({ id, text, channelId: "web", topicId: "gate", source: webAddress("gate") });
+  const first = await ask("version", "@as 看看 git 版本");
+  await aide.settled();
+  assert.equal(gateCalls, 0);
+  assert.equal(chiefCalls, 1);
+  const original = aide.topics.inputStore.get(first.inputId)!;
+  assert.equal(original.status.topic?.uid, aide.topics.resource("gate")!.metadata.uid);
+  const [copy] = aide.topics.inputStore.query("gateSource", original.metadata.uid);
+  assert.equal(copy!.status.assess?.topic?.uid, as.metadata.uid);
+  assert.ok(copy!.status.assess?.completedAt);
+  assert.equal(copy!.spec.text, original.spec.text);
+  await ask("gate-question", "@Gate 还有哪件事？");
+  await aide.settled();
+  assert.equal(gateCalls, 1);
+});
+
+test("pending Gate supplements reach Chief in one admission while a separate request waits", async t => {
+  const home = mkdtempSync(join(tmpdir(), "aide-gate-intake-"));
+  const aide = new Aide(home, fakeOptions({ async execute() { throw new Error("No inference"); } }, home), log);
+  t.after(async () => { await aide.close(); rmSync(home, { recursive: true, force: true }); });
+  const domain = await aide.topics.ensure("as"), gate = aide.topics.resource("gate")!;
+  const resources = aide.personal.store.client, context = { resources, logger: { info() {} } };
+  await resources.patchStatus(gate, { execution: { id: "gate-turn", startedAt: new Date().toISOString() } });
+  const invite = async (id: string, text: string, continueFrom?: string) => {
+    const input = await aide.topics.submit(id, { origin: "channel", originId: "web", source: webAddress("gate"), text });
+    await routeByRules(context, input);
+    return appendGateInput(aide.personal.store, aide.topics.resource("gate")!, {
+      inputId: input.metadata.name, topicUid: domain.metadata.uid, continueFrom });
+  };
+  const first = await invite("clone", "Clone repo");
+  const second = await invite("dir", "Use checkout", first.inputId);
+  await invite("other", "Check last night's job");
+  const intake = await preparedIntake(resources, domain);
+  assert.deepEqual(intake.inputs.map(i => i.metadata.name), [first.inputId, second.inputId]);
+  const monitor = { ...context, instance: { config: {} } } as unknown as PluginContext;
+  const last = aide.topics.inputStore.get(second.inputId)!;
+  await resources.patchStatus(last, { assess: { ...last.status.assess, lastError: "handoff rejected", errorAt: new Date().toISOString(), retryable: false } });
+  await followGateHandoff(monitor, last);
+  await followGateHandoff(monitor, last);
+  assert.equal(aide.topics.inputStore.get(second.inputId)!.status.gateNotice, "failed");
+  assert.equal(aide.outputs().filter(o => o.text.includes("交办遇到异常")).length, 1);
 });

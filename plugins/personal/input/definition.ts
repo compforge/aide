@@ -21,7 +21,7 @@ import { parseResourceNamespace } from "../../../src/host/plugin/namespace.ts";
 import { inputPrinter } from "./printer.ts";
 
 export const InputSpecSchema = z.object({ ...InputClassificationFields, inputKey: z.string().min(1).max(2000).optional(), source: AddressRefSchema.optional(), replyToMessageId: z.string().optional(), topicKey: z.string().min(1).max(500).optional(), topicId: z.string().min(1).optional(), origin: z.enum(INPUT_ORIGINS),
-  handoff: z.object({ gate: ResourceRefSchema, sourceInput: z.object({ apiVersion: z.string(), kind: z.literal("Input"), namespace: z.literal("v1"), name: z.string().min(1), uid: z.string().min(1) }) }).optional(),
+  handoff: z.object({ requestId: z.string().min(1).optional(), gate: ResourceRefSchema, sourceInput: z.object({ apiVersion: z.string(), kind: z.literal("Input"), namespace: z.literal("v1"), name: z.string().min(1), uid: z.string().min(1) }) }).optional(),
   topicName: z.string().trim().min(1).max(80).optional(),
   originId: z.string().min(1), relation: z.enum(["sent", "received", "observed"]).optional(),
   sender: PersonRefSchema.optional(),
@@ -38,8 +38,9 @@ const ref = z.object({ apiVersion: z.string(), kind: z.string(), namespace: z.st
  * @case tests/topic-review.test.ts
  */
 export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
-  type: INPUT_TYPE, indexVersion: 5,
+  type: INPUT_TYPE, indexVersion: 6,
   schema: { spec: InputSpecSchema, status: z.object({
+    gateNotice: z.enum(["waiting", "missingReply", "failed"]).optional(),
     batchId: z.string().min(1).optional(), batchAt: z.iso.datetime().optional(),
     retention: InputPolicySchema.shape.retention.optional(), conditions: ConditionsSchema, topic: ResourceRefSchema.optional(), organization: OrganizationSchema.optional(),
     route: AttemptSchema.extend({ nextAttemptAt: z.string().optional(), attempts: z.number().int().nonnegative().optional(),
@@ -72,6 +73,7 @@ export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
   }, delete(current, context) { if (!memberCanEvict(current, context)) throw new Error(current.status.batchId ? "Finish or cancel Batch and release its Chief execution before deleting a member" : "Release the Chief execution before deleting its Input"); } },
   printer: inputPrinter,
   indexes: {
+    gateSource: r => r.spec.handoff && !r.metadata.deletionTimestamp ? [r.spec.handoff.sourceInput.uid] : [],
     followup: r => r.spec.origin === "aide:followup" ? [r.metadata.name] : [],
     batch: r => r.status.batchId ? [r.status.batchId] : [],
     obsoleteReply: r => obsoleteReplies(r.spec),
@@ -92,6 +94,10 @@ export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
     handlePending: r => r.metadata.deletionTimestamp ? [] : Object.entries(r.status.handle ?? {}).filter(([, s]) => !s.completedAt).map(([uid]) => uid),
   },
   orderedIndexes: {
+    gateInvitations: r => r.spec.handoff && !r.metadata.deletionTimestamp
+      ? [{ value: r.spec.handoff.gate.uid, order: r.metadata.creationTimestamp }] : [],
+    gateRequest: r => r.spec.handoff?.requestId && !r.metadata.deletionTimestamp
+      ? [{ value: r.spec.handoff.requestId, order: r.metadata.creationTimestamp }] : [],
     secretaryPending: r => r.spec.attention === InputAttention.Deferred && !isInternalInput(r.spec) && !r.spec.handoff && !r.status.batchId && !r.metadata.deletionTimestamp && r.status.assess?.topic
       && !deliveryFinished(r.status.assess) && !r.status.assess.executionId
       ? [{ value: r.status.assess.topic.uid, order: r.metadata.creationTimestamp }] : [],

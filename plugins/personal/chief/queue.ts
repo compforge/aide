@@ -3,11 +3,12 @@ import { INPUT_TYPE, isInternalInput, InputAttention, deliveryFinished, delivery
 import { inputExpired } from "../input/retention.ts";
 import type { Input } from "../input/state.ts";
 import type { TopicResource } from "../topic/model.ts";
-import { isProcessingRoot } from "../topic/boundary.ts";
+import { isProcessingRoot, isRootTopic } from "../topic/boundary.ts";
 
 /** Prepared queue order is shared by initial admission and in-flight delivery. */
 export async function preparedInputs(resources: ResourceReader, owner: Readonly<TopicResource>, limit = 10, businessOnly = false, retryDelayMs = 60_000) {
   if (!isProcessingRoot(owner)) return [];
+  const domain = isRootTopic(owner);
   const result: Input[] = [];
   for (const attention of [InputAttention.Immediate, InputAttention.High, InputAttention.Normal]) {
     const matchIndex = { name: "assessReadyArrival", value: JSON.stringify([owner.metadata.uid, attention]) };
@@ -21,8 +22,10 @@ export async function preparedInputs(resources: ResourceReader, owner: Readonly<
         if (businessOnly && internal) continue;
         if (internal) return result.length ? result : [input];
         if (result.length && result[0]!.spec.origin !== input.spec.origin) return result;
+        const request = result[0]?.spec.handoff?.requestId;
+        if (result.length && domain && (!request || request !== input.spec.handoff?.requestId)) return result;
         result.push(input);
-        if (result.length >= limit) return result;
+        if (result.length >= limit || (domain && !input.spec.handoff?.requestId)) return result;
       }
       cursor = page.metadata.continue;
     } while (cursor);

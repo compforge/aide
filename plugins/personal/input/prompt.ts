@@ -34,7 +34,7 @@ function communication(input: InputSpec): string {
 export function inputPreview(input: Readonly<Resource<InputSpec, InputStatus>>, maxChars = 12000, material = false): string {
   const text = input.spec.origin === "source" && input.spec.originId === SOURCES.lark.id
     ? messagePreview(input.spec.observation) ?? input.spec.text : input.spec.text;
-  const body = communication(input.spec) + describeInput({ ...input, spec: { ...input.spec, text, observation: undefined } }, material);
+  const body = communication(input.spec) + describeInput({ ...input, spec: { ...input.spec, text } }, material, false);
   const evidence = input.spec.observation === undefined ? "" : "\nAdditional observation evidence is available through read_input. Read it when needed for the decision; it is not included in this preview.";
   const truncated = "\n[Text truncated; use read_input for the complete Input.]";
   const budget = Math.max(0, maxChars - evidence.length);

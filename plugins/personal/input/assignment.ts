@@ -1,3 +1,4 @@
+import { followGateHandoff, gateReplyWatch } from "../gate/follow-through.ts";
 import { batchDelivery } from "../batch/membership.ts";
 import { batchById, batchMembers } from "../batch/members.ts";
 import { BATCH_TYPE, batchFinished, type Batch } from "../batch/model.ts";
@@ -58,14 +59,15 @@ export async function reconcileBatchMember(context: Pick<PluginContext, "resourc
 export function registerInputs(context: PluginContext) {
   const changed: Watch = { resourceType: INPUT_TYPE, handler: { create: async () => [], delete: async () => [], update: async ({ oldObject, newObject }) => {
     const a = oldObject as Input, b = newObject as Input;
-    return a.status.topic?.uid !== b.status.topic?.uid || a.status.batchId !== b.status.batchId || (!!a.status.assess?.topic && !b.status.assess?.topic)
+    return a.status.topic?.uid !== b.status.topic?.uid || a.status.batchId !== b.status.batchId ||
+      (b.spec.handoff?.requestId && JSON.stringify(a.status.assess) !== JSON.stringify(b.status.assess)) || (!!a.status.assess?.topic && !b.status.assess?.topic)
       ? [{ name: b.metadata.name, namespace: b.metadata.namespace }] : [];
   } } };
   const members = async (batch: Batch) => (await batchMembers(context.resources, batch)).map(i => ({ name: i.metadata.name, namespace: i.metadata.namespace }));
   const batches: Watch = { resourceType: BATCH_TYPE, handler: { create: async () => [], delete: async ({ object }) => members(object as Batch),
     update: async ({ newObject }) => { const batch = newObject as Batch; return batch.metadata.deletionTimestamp || batchFinished(batch) ? members(batch) : []; } } };
-  context.controllers.register({ resourceType: INPUT_TYPE, maxConcurrency: 4, watches: [changed, batches],
-    reconcile: async (_execution, input: Input) => { await reconcileBatchMember(context, input); await assignInput(context, input); await reconcileInputRetention(context, input); } });
+  context.controllers.register({ resourceType: INPUT_TYPE, maxConcurrency: 4, watches: [changed, batches, gateReplyWatch],
+    reconcile: async (_execution, input: Input) => { await reconcileBatchMember(context, input); await assignInput(context, input); await reconcileInputRetention(context, input); return followGateHandoff(context, input); } });
 }
 
 /** Invalidation is durable; the Input Watch and Topic repair both rebuild missing assignments. */
