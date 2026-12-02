@@ -264,7 +264,12 @@ for (const [attention, operation] of [[InputAttention.Normal, "followUp"], [Inpu
   test(`Running domain Chief admits ${attention} business directly through ${operation}`, async t => {
     const f = fixture(t), root = await f.aide.topics.ensure("a");
     await running(f, root);
-    await f.resources.patchStatus(f.current(root), { execution: { ...f.current(root).status.execution!, inputOrigin: "source" } });
+    const session = { harness: "chief", sessionId: "native-a" };
+    const topicAgent = { ...session, promptTokens: 8192, stowSince: "2026-12-02T09:30:00Z", stowInputId: "pending-stow" };
+    await f.resources.patchStatus(f.current(root), {
+      execution: { ...f.current(root).status.execution!, inputOrigin: "source" },
+      agent: topicAgent,
+    });
     await f.input("direct", [root], attention);
     const calls: string[] = [];
     mockRunning(f, async args => {
@@ -277,7 +282,10 @@ for (const [attention, operation] of [[InputAttention.Normal, "followUp"], [Inpu
     }) } } as unknown as ReconcileContext;
     await reconcileChiefIntake(f.context, execution, f.current(root));
     assert.deepEqual(calls, [operation]);
-    assert.equal(f.aide.topics.inputStore.get("direct")!.status.assess?.executionId, "a");
+    const receipt = f.aide.topics.inputStore.get("direct")!.status.assess!;
+    assert.equal(receipt.executionId, "a");
+    assert.deepEqual(receipt.agent, session);
+    assert.deepEqual(f.current(root).status.agent, topicAgent);
   });
 
 /** @case Deferred batches drain at a full Input quota without allocating a maintenance or synthetic Input. */
