@@ -870,7 +870,7 @@ test("evidence that a matter is still ongoing settles the old check without aski
 });
 
 test("window expiry preserves pending Notes without forcing a final curation", async t => {
-  const { selectChiefIntake } = await import("../plugins/personal/chief/intake.ts");
+  const { selectChiefIntake } = await import("../plugins/personal/secretary/intake.ts");
   const f = await setup(t);
   await f.note({ nature: "semantic", text: "Evidence for a later review" }, "draft");
   const policy = topicPolicy({ curation: { count: 1 } });

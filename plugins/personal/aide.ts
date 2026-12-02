@@ -3,11 +3,12 @@ import { recoverInputDeliveries } from "./chief/delivery.ts";
 import type { ReadSession } from "./observation/session.ts";
 import { chiefSession } from "./chief/agent/session.ts";
 import { routeSession } from "./route/agent/session.ts";
-import { selectedParticipant, GateParticipantChanged } from "./gate/participants.ts";
-import { isGateInput } from "./gate/input.ts";
-import { ensureGateTopic } from "./gate/topic.ts";
+import { selectedParticipant, GateParticipantChanged } from "./topic/participants.ts";
+import { isGateInput } from "./input/conversation.ts";
+import { writeSummary } from "./note/summary.ts";
+import { ensureGateTopic, gateSummary } from "./topic/root.ts";
 import { chiefPreviews } from "./chief/inputs.ts";
-import { isGateTopic, isProcessingRoot } from "./topic/boundary.ts";
+import { isRootTopic, isProcessingRoot } from "./topic/boundary.ts";
 import { MailSender } from "./stream/sender.ts";
 import { Addresses } from "./address/service.ts";
 import { invalidateAssignment } from "./input/assignment.ts";
@@ -52,8 +53,6 @@ import { digest } from "./identity.ts";
 import { TopicDeletionBlocked, type TopicDeletion } from "./topic/model.ts";
 import { TopicStore } from "./topic/store.ts";
 import type { InputStore } from "./input/store.ts";
-import { gateSession } from "./gate/agent/session.ts";
-import { type ChiefAgentOptions } from "./chief/agent/agent.ts";
 import type { PiSessionFactory } from "../../src/host/harness/pi/adapter.ts";
 import type { ConnectorClient } from "@compforge/aide-plugin";
 import { channelRelation } from "./person/relation.ts";
@@ -87,10 +86,6 @@ export class Personal {
   }
 
   /** @spec Persistent native tools resolve the live execution on each call, never capture a completed invocation's verbs. */
-  gateSession(scope: ExecutionScope, config: ChiefAgentOptions["config"]): PiSessionFactory {
-    return gateSession(scope, config, this.store, this.plugins, this.log, this.options.persons, this.mailSender);
-  }
-
   chiefSession(scope: ExecutionScope, config: PiConfig): PiSessionFactory {
     return chiefSession(scope, config, { store: this.store, plugins: this.plugins, log: this.log, persons: this.options.persons,
       connectors: this.connectors, mailSender: this.mailSender, policy: topicPolicy(this.options.topic) });
@@ -186,7 +181,7 @@ export class Personal {
       const input = batch[0]!;
       if (batch.some(i => isInternalInput(i.spec))) return { accepted: false, reason: "maintenance_waits_for_idle" };
       if (batch.some(i => inputAttention(i.spec) === InputAttention.Deferred)) return { accepted: false, reason: "deferred" };
-      if (!isGateTopic(topic) && batch.length !== 1) throw new Error("Domain direct delivery requires one business Input");
+      if (!isRootTopic(topic) && batch.length !== 1) throw new Error("Domain direct delivery requires one business Input");
       if (topic.status.execution.inputOrigin === "aide:stow") return { accepted: false, reason: "not_running" };
       if (args.operation === "steer" && batch.some(i => !immediate(i.spec))) throw new Error("Only Immediate Inputs may steer Chief");
       const deliveryId = `${topic.status.execution.id}:${input.metadata.uid}`;
@@ -210,7 +205,7 @@ export class Personal {
       const budget = topicPolicy(this.options.topic).contextChars;
       const items = chiefPreviews(batch, budget - 2000);
       let prompt = `New Inputs:\n${JSON.stringify({ inputId: items[0]!.inputId, inputIds: items.map(i => i.inputId) })}\n${items.map(i => i.description).join("\n\n")}`;
-      if (!isGateTopic(topic) && input.spec.origin === "channel" && immediate(input.spec) && input.spec.source)
+      if (input.spec.origin === "channel" && immediate(input.spec) && input.spec.source)
         prompt += "\nReply in the live Output for this Input. Use cite_output for Notes used by this reply.";
       try {
         const result = await this.plugins.executionVerbs(scope.executionId, scope.attributes ?? {}).harness({
@@ -274,7 +269,8 @@ export class Personal {
   }
 
   private async startOnce(): Promise<void> {
-    await ensureGateTopic(this.store.client);
+    const gate = await ensureGateTopic(this.store.client);
+    if (!gate.status.summaryRevision && !gate.status.lastRetiredSummaryUid) await writeSummary(this.store.client, gate, { text: gateSummary });
     this.mailSender.recover();
     await this.recoverInterrupted();
     await this.core.start();
@@ -411,8 +407,9 @@ export class Personal {
     if (input.channelId === "web" || (input.channelId === "lark" && place?.type === "direct" && sender && larkSenderId))
       new Addresses(this.store.resources.storage.home).observe(input.source, sender ? [sender] : [], { muted: false,
         type: input.channelId === "web" ? "web" : "direct", name: place?.name });
+    const gateInbox = isGateInput({ origin: "channel", originId: input.channelId, relation, observation: input.observation });
     const fact = await this.topics.submit(id, { ...(input.inputKey !== undefined ? { inputKey: input.inputKey } : {}), attention: InputAttention.Immediate,
-      ...(input.topicKey ? { topicKey: input.topicKey } : {}), ...(input.topicId ? { topicId: input.topicId } : {}), ...(input.topicName ? { topicName: input.topicName } : {}), text: input.text, timezone: this.options.timezone,
+      ...(!gateInbox && input.topicKey ? { topicKey: input.topicKey } : {}), ...(input.topicId ? { topicId: input.topicId } : {}), ...(input.topicName ? { topicName: input.topicName } : {}), text: input.text, timezone: this.options.timezone,
       origin: "channel", originId: input.channelId, source: input.source, ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}), ...(place ? { addressObservation: place } : {}), ...(sender ? { sender } : {}), ...(relation ? { relation } : {}),
       ...(input.observation ? { observation: input.observation } : {}) });
     return fact;

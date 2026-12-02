@@ -1,7 +1,8 @@
+import { gateDelegation } from "./conversation.ts";
 import type { PluginContext, Watch } from "@compforge/aide-plugin";
 import { digest } from "../identity.ts";
-import { INPUT_TYPE, type InputSpec, type InputStatus } from "../input/model.ts";
-import { resourceRef, type Input } from "../input/state.ts";
+import { INPUT_TYPE, type InputSpec, type InputStatus } from "./model.ts";
+import { resourceRef, type Input } from "./state.ts";
 import { outputWrite } from "../output.ts";
 import { OUTPUT_TYPE, type Output, type OutputSpec, type OutputStatus } from "../output/model.ts";
 import { commitStatus } from "../status.ts";
@@ -21,10 +22,10 @@ export const gateReplyWatch: Watch = { resourceType: OUTPUT_TYPE, handler: {
 
 /** @spec Gate reports a delayed handoff or a missing result once in the original conversation.
  * Native delivery confirms receipt only. A domain reply owns its own transport lifecycle.
- * @link docs/personal/gate.md
+ * @link docs/personal/chief.md
  */
 export async function followGateHandoff(context: PluginContext, observed: Input, now = Date.now()) {
-  const handoff = observed.spec.handoff;
+  const handoff = gateDelegation(observed);
   if (!handoff?.requestId || observed.metadata.deletionTimestamp) return;
   const input = await context.resources.get<InputSpec, InputStatus>(resourceRef(observed));
   if (!input?.spec.source || input.metadata.deletionTimestamp || input.status.gateNotice === "failed") return;

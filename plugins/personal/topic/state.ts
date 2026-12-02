@@ -4,7 +4,7 @@ import { contentVersion } from "../context-write.ts";
 import { WriterResourceSchema, SubjectSchema } from "../note/model.ts";
 import { patchStatus } from "../status.ts";
 import { resourceRef } from "../input/state.ts";
-import { readTopicInScope } from "./tree.ts";
+import { readTopicInScope } from "./scope.ts";
 import { z } from "zod";
 import type { InputOrigin } from "../input/model.ts";
 import { requireSummaryOrigin, upsertNote, NoteUpdateSchema } from "../note/service.ts";

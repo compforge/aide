@@ -38,7 +38,7 @@ agent 保存原生会话引用，execution 保存当前执行。待路由材料�
 
 “持续运行”指复用同一原生上下文，没有输入时可以空闲。空闲时通过 harness verb 的 prompt 启动；运行中，默认 Controller 先保存 Input 的 execution 接纳记录，再经同一个 verb 调用原生 followUp，immediate 则调用 steer。多条 Input 可以在同一 invocation 中分别通过 route_input 完成。明确拒绝才释放接纳记录，结果不确定时保留证据；当前大部分 immediate 带明确 topicKey 或 topicId，会先被规则直接分派。模型等待不阻塞默认 Controller 的规则处理。
 
-规则先处理 Input.topicKey：复用一个可接纳 Topic，缺失时创建独立 ID 的来源 Topic。显式 topicId 用于 Web 选择；新 Web 主题可创建，其他显式引用必须存在。无 key 和显式目标时，可以继承 originalInputId 的稳定归属；否则从 root 候选做语义路由。前置 Input 尚未决定只表示证据缺失，不构成等待依赖。
+Gate 单聊先记录首次接收方，唯一点名直接投给目标，普通消息走语义路由，全局职责留给 Gate。语义路由进入不可重试的失败状态时，协调器把原 Input 交回 Gate，并保留失败记录。其余来源先处理 Input.topicKey：复用一个可接纳 Topic，缺失时创建独立 ID 的来源 Topic。显式 topicId 用于 Web 选择；新 Web 主题可创建，其他显式引用必须存在。无 key 和显式目标时，可以继承 originalInputId 的稳定归属；否则从 root 候选做语义路由。前置 Input 尚未决定只表示证据缺失，不构成等待依赖。
 
 Channel 与 Source 的同源 key 使用相同规则，详见 [Lark](../connector/lark-messages.md#topic-创建与归属)。有 key 的来源 Topic 不自动获得默认回复地址。规则未命中且没有存活非 Default root 时直接投给 Default；没有 Default 时建立它。
 
@@ -58,10 +58,10 @@ Input 自身保护未完成的 route、assess、handle。全部完成后才进�
 | --- | --- |
 | `list_topics({ offset?, query?, parentUid? })` | 默认返回根主题；支持按名称/摘要搜索，以及某个父主题的直接子节点 |
 | `read_input({ inputId?, offset? })` | 分页查看事实或待路由项及尝试记录 |
-| `route_input({ inputId, topicUids, reason })` | 原子提交完整路由决定；空目标数组表示 Default |
+| `route_input({ inputId, topicUids, reason })` | 原子提交完整路由决定；空目标数组对 Gate 单聊表示 Gate，对其他来源表示 Default |
 | `memory_search`、`session_search` | 检索共享记忆与历史 |
 
-`route_input` 仅提供给 Route。工具验证本次 execution 确实接纳了 Input，目标必须是现存 Topic UID。一次事务写入 `Input.status.topic`、`Input.status.route.result`、completedAt 和一条全局空 `assess`；status.topic 是唯一的当前归属，route.result 保存初次路由判断。沿 parentRef 找 root，Weave 归组不搬迁 Input，Chief 可以在树内细化归属；建立 assess 即完成路由，Chief 接纳另由 Topic Reconcile 竞争。目标版本检查与写入处于同一事务，删除或替换目标不能导致误投。
+`route_input` 仅提供给 Route。工具验证本次 execution 确实接纳了 Input，目标必须是现存 Topic UID。一次事务写入 `Input.status.topic`、`Input.status.route.result`、completedAt 和一条全局空 `assess`；status.initialTopic 固定首次接收方，status.topic 是唯一的当前归属，route.result 保存初次路由判断。沿 parentRef 找 root，Weave 归组不搬迁 Input，Chief 可以在树内细化归属；建立 assess 即完成路由，Chief 接纳另由 Topic Reconcile 竞争。目标版本检查与写入处于同一事务，删除或替换目标不能导致误投。
 
 已完成的重复调用不改分派结果、不重置 assess。工具调用成功才表示路由完成；模型结束或说“已分派”不算确认。运行时确认 Chief 收到材料，`say` 另行产生 Output。
 

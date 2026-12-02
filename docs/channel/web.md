@@ -1,6 +1,6 @@
 # Web Channel
 
-统一对话入口见 [Gate](../personal/gate.md)：独立 Agent、跨 Topic 问答和分析委托。
+Me 在 `/gate` 与 Aide 对话，可以点名领域 Chief，也可以等待 Router 选择承接方。[Chief 的交办与回复](../personal/chief.md#单聊中的交办与回复)
 
 Web 是 Aide 的浏览器 Channel，提供会话导航、聊天、工作列表与用户交互。与 Lark 的共同边界见 [Channel](README.md)。
 
@@ -36,11 +36,13 @@ Channel 与 Source 都从 Topic 关联的 Input 生成输入卡片，不创建�
 
 ## 实时进展与历史
 
+输入框开头键入 `@` 可查看根和直属领域的角色，近期邀请排在前面。方向键浏览，Enter 选定，Esc 关闭。候选、邀请回执和发言都显示对应角色的头像。
+
 Gate 的「对话」「Note」「Work」分别用于沟通、浏览认识和查看各 Topic 的工作。Note 与 Work 默认每页 20 条，刷新保留当前页，末页清空时回到最后一个有效页。
 
 Note 按最近更新时间倒序展示当前笔记，可按 semantic、procedural 或未分类筛选。摘要和普通笔记同列，摘要标题旁的图标表示摘要所属对象，悬停或聚焦可读其含义。标题打开展示正文的页面，所属对象链接可返回对应人物、地址或 Topic。
 
-Work 合并展示 Task、Routine 和 Ongoing，默认查看进行中的工作，可按类型和状态筛选。综合列表按创建时间倒序；查看进行中的 Ongoing 时按下次核实时间升序，无时间的排在最后。开放事项可「补充」进展、结论或答复，提交后显示「已补充」。Chief 关闭后，可在已结束的 Work 中查看结论。
+Work 合并展示 Task、Routine 和 Ongoing，默认查看进行中的工作，可按类型和状态筛选。综合列表按创建时间倒序；查看进行中的 Ongoing 时按下次核实时间升序，无时间的排在最后。开放事项可「补充」进展、结论或答复，提交后显示「已补充」。Chief 关闭后，可在已结束的 Work 中查看结论。Gate 名下的 Routine 提供「调整」入口，把修改要求和所选 Routine ID 作为一条 Input 发给 Gate。
 
 Gate 与 Topic 使用相同的对话组件。主对话直接显示 Input 和正式 Output 正文；消息 ID、来源证据与诊断链接收在“消息详情”。问题、执行失败和投递异常保持可见，原生权限 Approval 仍在独立区域处理。执行完成与送达是独立状态。
 

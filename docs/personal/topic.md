@@ -4,6 +4,8 @@ Topic 把同一主题下的输入、认识、工作和沟通放在一起。例�
 
 ## 材料归属与处理责任
 
+Router、秘书和 Chief 处理同一棵 Topic tree。Router 为 Input 确定材料挂在哪个节点，秘书为可独立接活的节点选择下一件待办，Chief 在选中节点上办理。当前为控制唤醒成本，只在根和直属领域（domain）独立运行 Chief。更深的 Topic 仍可持有自己的 Input、Note 和 Work，由所属 domain 承接。查祖先和后代时沿父子关系遍历整棵树。为办理 Input 或修改材料时，从当前 Topic 沿树向下查到下一个可独立接活的节点为止，该节点及其材料由它自己办理。反向查找负责人时，从材料所在 Topic 向上取最近的可独立接活节点。[树查询](../../plugins/personal/topic/tree.ts) · [办理范围](../../plugins/personal/topic/scope.ts)
+
 ### TopicLocator 能力
 
 Topic 有两种来路。外部来源可在 Input 上带稳定的 `topicKey`，比如某个仓库或 Lark 群话题。Channel 或 Source 的 locator 只提供定位线索。入站先按 Input 身份去重，Route 再按 key 复用或创建 Topic；并发接纳同一 key 只绑定一个可接纳实例。显式选择已有 Topic 时可直接给 `topicId`。来源建议的名称只用于新建时展示。[定位接口](../../plugins/personal/topic/locator.ts) · [来源规则](route.md)
@@ -12,15 +14,15 @@ Aide 也可以自行组织 Topic。没有明确定位线索的 Input 由 Route �
 
 ### 默认主题
 
-没有合适归属的输入进入 Default。系统首次需要时创建并持续复用这个领域 root。Default 可以有子主题，受保护、不可删除，也不参加 Weave 归组。主动联系 Me 的地址由 Channel 单独确定。[默认通知地址](../channel/README.md#默认通知地址)
+从根的单聊进入且没有合适领域的请求由根承接。其他没有合适归属的输入进入 Default。系统首次需要时创建并持续复用这个领域 root。Default 可以有子主题，受保护、不可删除，也不参加 Weave 归组。主动联系 Me 的地址由 Channel 单独确定。[默认通知地址](../channel/README.md#默认通知地址)
 
 ## CRD
 
-`aide.dev/v1alpha5 Topic` 有独立 ID 和 UID。树只保存指向父 UID 的 `spec.parentRef`，直接子节点由索引反查。Gate 是唯一无父节点的 Topic；Gate 的直接子节点是领域 root。每个领域 root 的 Chief 处理其子树的材料，子节点之间可以分别保存局部认识。[Topic 模型](../../plugins/personal/topic/model.ts) · [Chief 接纳与执行](chief.md#reconciler)
+`aide.dev/v1alpha5 Topic` 有独立 ID 和 UID。树只保存指向父 UID 的 `spec.parentRef`，直接子节点由索引反查。根是唯一无父节点的 Topic。系统以保留 ID `gate` 创建并复用它，Web 的 `/gate` 和 Me 与 Aide 的 Lark 单聊都进入这个节点。群内提及和 Source 观察按领域规则路由。根的直接子节点是 domain（也称领域 root），包括 Default。每个领域 root 的 Chief 处理其子树的材料，子节点之间可以分别保存局部认识。[Topic 模型](../../plugins/personal/topic/model.ts) · [Chief 接纳与执行](chief.md#reconciler)
 
 ### 归属调整与责任交接
 
-每个 Input 只有一个当前 Topic，首次路由、原始证据与处理回执可以追溯。Task、Routine 和 Input 用 `status.topic` 保存当前归属，Ongoing 通过 `spec.topic` 关联主题。Note 通过 subject 或相关人物、地址提供认识；Output 使用实际回复地址或显式目标投递。树上的位置不赋予额外权限。[Input](input.md) · [Ongoing](work.md#ongoing) · [Output](output.md)
+Input 的 `status.initialTopic` 记录最初接收它的 Topic，`status.topic` 记录当前挂载点。从根转给 domain 时，原消息的身份、地址和回复坐标随它保留，根仍可按首次接收方查询。Task、Routine 和 Input 用 `status.topic` 保存当前归属，Ongoing 通过 `spec.topic` 关联主题。Note 通过 subject 或相关人物、地址提供认识；Output 使用实际回复地址或显式目标投递。树上的位置不赋予额外权限。[Input](input.md) · [Ongoing](work.md#ongoing) · [Output](output.md)
 
 Chief 可移动材料或调整子树，Weave 可组织领域 root。改变父子关系保留材料的直接归属；单独移动材料保留身份及回执，已完成的 Input 不会因此再次消费。结构写入在事务内核验操作者、祖先链、环和在途执行。Chief 移交子树需等到安全点；Weave 归组时旧执行可以收尾，后续处理由新 root 接手。[树内整理](chief.md#按-input-选择工具) · [跨领域组织](weave.md)
 

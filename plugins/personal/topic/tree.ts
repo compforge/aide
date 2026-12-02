@@ -1,4 +1,3 @@
-import { isGateTopic, isProcessingRoot } from "./boundary.ts";
 import { createHash, randomUUID } from "node:crypto";
 import type { ResourceClient, ResourceReader, ResourceRef } from "@compforge/aide-plugin";
 import { TOPIC_TYPE, initialTopicName, type TopicResource, type TopicSpec, type TopicStatus } from "./model.ts";
@@ -14,7 +13,7 @@ export function topicPath(all: readonly TopicResource[], leaf: TopicResource): T
     if (current.metadata.deletionTimestamp || path.some(t => t.metadata.uid === current!.metadata.uid)) throw new Error("Topic path unavailable");
     path.push(current);
     const parent: TopicSpec["parentRef"] = current.spec.parentRef;
-    if (!parent || isProcessingRoot(current)) break;
+    if (!parent) break;
     current = all.find(t => t.metadata.uid === parent.uid && t.metadata.name === parent.name);
     if (!current) throw new Error("Topic parent no longer exists");
   }
@@ -28,7 +27,6 @@ export function topicPath(all: readonly TopicResource[], leaf: TopicResource): T
  */
 export function topicSubtree(root: TopicResource, children: (parent: TopicResource) => readonly TopicResource[]): TopicResource[] {
   if (root.metadata.deletionTimestamp) return [];
-  if (isGateTopic(root)) return [root];
   const topics = [root], seen = new Set([root.metadata.uid]);
   for (let index = 0; index < topics.length; index++) {
     for (const child of children(topics[index]!)) {
@@ -40,18 +38,21 @@ export function topicSubtree(root: TopicResource, children: (parent: TopicResour
   return topics;
 }
 
-/** Async Resource API traversal for Runner-side controllers; same parent-first topology as topicSubtree. */
-export async function readTopicSubtree(resources: ResourceReader, ref: ResourceRef): Promise<TopicResource[]> {
+export function readChildren(resources: ResourceReader, parent: TopicResource) {
+  return resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE, {
+    namespace: parent.metadata.namespace, matchIndex: { name: "parent", value: parent.metadata.uid },
+  });
+}
+
+/** Async Resource API traversal in parent-first order. */
+export async function readTopicSubtree(resources: ResourceReader, ref: ResourceRef,
+  children = (parent: TopicResource) => readChildren(resources, parent)): Promise<TopicResource[]> {
   const root = await resources.get<TopicSpec, TopicStatus>(ref);
   if (!root || root.metadata.deletionTimestamp) return [];
-  if (isGateTopic(root)) return [root];
   const topics = [root], seen = new Set([root.metadata.uid]);
   for (let index = 0; index < topics.length; index++) {
     const parent = topics[index]!;
-    const children = await resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE, {
-      namespace: parent.metadata.namespace, matchIndex: { name: "parent", value: parent.metadata.uid },
-    });
-    for (const child of children) {
+    for (const child of await children(parent)) {
       if (child.metadata.deletionTimestamp || seen.has(child.metadata.uid)) continue;
       seen.add(child.metadata.uid);
       topics.push(child);
@@ -60,31 +61,6 @@ export async function readTopicSubtree(resources: ResourceReader, ref: ResourceR
   return topics;
 }
 
-/** Resolve wakeups by UID-pinned parent references, without discovering unrelated roots. */
-export async function readTopicRoot(resources: ResourceReader, ref: ResourceRef): Promise<TopicResource | undefined> {
-  let topic = await resources.get<TopicSpec, TopicStatus>(ref);
-  if (topic?.metadata.deletionTimestamp) return;
-  const seen = new Set<string>();
-  while (topic) {
-    if (topic.metadata.deletionTimestamp || seen.has(topic.metadata.uid)) throw new Error("Topic path unavailable");
-    seen.add(topic.metadata.uid);
-    if (!topic.spec.parentRef || isProcessingRoot(topic)) return topic;
-    topic = await resources.get<TopicSpec, TopicStatus>(topic.spec.parentRef);
-    if (!topic) throw new Error("Topic parent no longer exists");
-  }
-}
-/** @spec A single-target scope check follows only UID-pinned ancestors, never discovers the tree. */
-export async function readTopicInScope(resources: ResourceReader, owner: TopicResource, uid = owner.metadata.uid): Promise<TopicResource | undefined> {
-  const target = uid === owner.metadata.uid ? owner
-    : (await resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: 1, matchIndex: { name: "uid", value: uid } })).items[0];
-  let current = target;
-  const seen = new Set<string>();
-  while (current && !current.metadata.deletionTimestamp && !seen.has(current.metadata.uid)) {
-    if (current.metadata.uid === owner.metadata.uid) return target;
-    seen.add(current.metadata.uid);
-    current = current.spec.parentRef && !isProcessingRoot(current) ? await resources.get<TopicSpec, TopicStatus>(current.spec.parentRef) : undefined;
-  }
-}
 /** Version the Topic summary separately from the knowledge used for Weave and reclamation. */
 export const summaryVersion = (topic: TopicResource): string =>
   createHash("sha256").update(topic.status.summaryRevision ?? "").digest("hex");

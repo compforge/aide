@@ -1,4 +1,5 @@
-import { isRootTopic, isProcessingRoot } from "../topic/boundary.ts";
+import { isGateInput } from "../input/conversation.ts";
+import { isRootTopic, isDomainTopic, isProcessingRoot } from "../topic/boundary.ts";
 import { externalActivity, externalInput } from "../topic/activity.ts";
 import { assignInput } from "../input/assignment.ts";
 import { commitStatus } from "../status.ts";
@@ -21,7 +22,7 @@ export async function deliver(context: RoutingContext, original: RoutingInput, d
     if (destinations.length !== 1) throw new Error("Route needs exactly one Topic destination");
     const topics = await Promise.all([...new Map(destinations.map(d => [d.uid, d])).values()].map(async d => {
       const c = await context.resources.get<TopicSpec, TopicStatus>({ ...TOPIC_TYPE, namespace: "v1", ...d });
-      if (!c || c.metadata.deletionTimestamp || (rootsOnly && !isRootTopic(c))) throw new Error(`Topic no longer exists: ${d.uid}`);
+      if (!c || c.metadata.deletionTimestamp || (rootsOnly && !isDomainTopic(c) && !(isRootTopic(c) && isGateInput(input.spec)))) throw new Error(`Topic no longer exists: ${d.uid}`);
       return c;
     }));
     const at = new Date().toISOString();
@@ -36,10 +37,10 @@ export async function deliver(context: RoutingContext, original: RoutingInput, d
       await commitStatus(context.resources, [
         ...touched.map(c => ({ operation: "replace", resource: c, spec: { ...c.spec, name: c.spec.name || initialTopicName(input.spec.text) },
           status: { ...c.status, ...(externalInput(input.spec) ? externalActivity(c, input.metadata.creationTimestamp) : {}) } }) as ResourceCommit),
-        { operation: "patchStatus", resource: input, patch: { topic: resourceRef(topics[0]!), assess, route: { ...input.status.route, ...(completedBy ? { completedBy } : {}), completedAt: at,
+        { operation: "patchStatus", resource: input, patch: { initialTopic: input.status.initialTopic ?? resourceRef(topics[0]!), topic: resourceRef(topics[0]!), assess, route: { ...input.status.route, ...(completedBy ? { completedBy } : {}), completedAt: at,
           result: { topics: topics.map(resourceRef), reason } } } },
       ]);
-      context.logger.info("Input routed", { attributes: { inputId: input.metadata.name, topicUids: topics.map(c => c.metadata.uid), reason } });
+      context.logger.info("Input routed", { attributes: { inputId: input.metadata.name, initialTopicUid: input.status.initialTopic?.uid ?? topics[0]!.metadata.uid, topicUids: topics.map(c => c.metadata.uid), reason } });
       const routedInput = await context.resources.get<InputSpec, InputStatus>(resourceRef(input));
       if (routedInput) await assignInput(context as Pick<PluginContext, "resources" | "logger">, routedInput);
       return;

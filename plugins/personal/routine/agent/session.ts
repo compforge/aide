@@ -1,7 +1,7 @@
 import { snapshotResult } from "../../messages.ts";
 import { noteDirectory } from "../../note/directory.ts";
-import { isGateTopic } from "../../topic/boundary.ts";
-import { gateReadTools } from "../../gate/read-tools.ts";
+import { isRootTopic } from "../../topic/boundary.ts";
+import { gateReadTools } from "../../topic/global-read-tools.ts";
 import { Addresses } from "../../address/service.ts";
 import { addressReadTools } from "../../address/tools.ts";
 import { summaryText, summaryReference } from "../../note/summary.ts";
@@ -62,11 +62,11 @@ export function routineSession(scope: ExecutionScope, config: PiConfig, store: S
       sayTool((id, input) => say(verbs(), { ...input, idempotencyKey: id })),
       reportWorkTool(plugins.resourceClient("personal"), current, log),
     ];
-    // @tmp Existing Gate Work retains its admitted read scope; guardWork rejects every new Gate Work.
-    if (isGateTopic(store.topics.byRef(current().status.topic))) {
+    // A Gate Routine can consult multiple domains when carrying out its global mandate.
+    if (isRootTopic(store.topics.byRef(current().status.topic))) {
       const reads = gateReadTools(store, current), names = new Set(reads.map(t => t.name));
       tools.splice(0, tools.length, ...tools.filter(t => !names.has(t.name)), ...reads);
     }
-    return createRoutineAgent({ ...options, config, scope: `routine:${ref.uid}`, tools, background: identityBackground(persons, () => new Background(store, current())) });
+    return createRoutineAgent({ ...options, config, owner: { ...ref, uid: ref.uid! }, tools, background: identityBackground(persons, () => new Background(store, current())) });
   };
 }

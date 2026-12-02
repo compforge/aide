@@ -15,7 +15,7 @@ import { assignInput, registerInputs } from "../plugins/personal/input/assignmen
 import { INPUT_TYPE, InputAttention, type InputSpec, type InputStatus } from "../plugins/personal/input/model.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
 import { TOPIC_TYPE, type TopicResource } from "../plugins/personal/topic/model.ts";
-import { selectChiefIntake } from "../plugins/personal/chief/intake.ts";
+import { selectChiefIntake } from "../plugins/personal/secretary/intake.ts";
 import { ensureOrganizationInput } from "./maintenance-fixture.ts";
 import { type maintenanceAgenda } from "../plugins/personal/secretary/maintenance.ts";
 import { topicPolicy } from "../plugins/personal/topic/config.ts";
@@ -105,7 +105,7 @@ test("Missing assignment triggers only the Input watch and is repaired even when
   await reconcileAssignments(f.context, f.read(f.child));
   const registrations: Parameters<PluginContext["controllers"]["register"]>[0][] = [];
   registerInputs({ ...f.context, controllers: { register: c => { registrations.push(c); } } } as PluginContext);
-  assert.deepEqual(registrations[0]!.watches!.map(w => w.resourceType.kind), ["Input", "Batch"]);
+  assert.deepEqual(registrations[0]!.watches!.map(w => w.resourceType.kind), ["Input", "Batch", "Output"]);
   await invalidateAssignment(f.context, f.aide.topics.inputStore.get("deep")!);
   const after = f.aide.topics.inputStore.get("deep")!;
   assert.equal(after.status.assess!.topic, undefined);

@@ -12,7 +12,7 @@ import { digest } from "../identity.ts";
 import { commitStatus } from "../status.ts";
 import { ensureDefaultTopic } from "../topic/default.ts";
 import { TOPIC_TYPE, type TopicResource } from "../topic/model.ts";
-import { readTopicRoot } from "../topic/tree.ts";
+import { readProcessingOwner } from "../topic/scope.ts";
 
 const interval = 15 * 60_000;
 const reviewQuestions = {
@@ -32,7 +32,7 @@ async function oldestWithNotes(reader: ResourceReader, type: typeof TOPIC_TYPE |
     const page = await reader.page<unknown, SummaryResource["status"]>(type, { namespace: "v1", limit: 32, continue: cursor,
       matchIndex: { name: "summaryReview", value: "owner" }, direction: "asc" });
     for (const owner of page.items) {
-      if (owner.kind === "Topic" && !inWorkWindow(await readTopicRoot(reader, resourceRef(owner)), now)) continue;
+      if (owner.kind === "Topic" && !inWorkWindow(await readProcessingOwner(reader, resourceRef(owner)), now)) continue;
       if (owner.status.summaryRevision) return owner;
       for (const name of new Set(["recentSubject", association])) {
         const notes = await reader.page(NOTE_TYPE, { matchIndex: { name, value: owner.metadata.uid }, limit: 1 });
@@ -61,7 +61,7 @@ export async function summaryCandidate(context: Pick<PluginContext, "resources" 
     if (!dispatchRoot) await commitStatus(context.resources, [clock]);
     return { requeueAfterMs: next };
   }
-  const chief = owner.kind === "Topic" ? await readTopicRoot(context.resources, resourceRef(owner)) : await ensureDefaultTopic(context.resources);
+  const chief = owner.kind === "Topic" ? await readProcessingOwner(context.resources, resourceRef(owner)) : await ensureDefaultTopic(context.resources);
   if (!chief || dispatchRoot?.metadata.uid !== chief.metadata.uid || chief.status.execution) return { requeueAfterMs: next };
   const pending = await context.resources.page(INPUT_TYPE, { matchIndex: { name: "internalPending", value: JSON.stringify([chief.metadata.uid, "aide:summary"]) }, limit: 1 });
   if (pending.items.length) return { requeueAfterMs: next };

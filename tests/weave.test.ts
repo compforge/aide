@@ -1,7 +1,7 @@
 import { topicTools } from "../plugins/personal/chief/agent/topic-tools.ts";
 import { reclamationVersion } from "../plugins/personal/topic/retention.ts";
-import { selectChiefIntake } from "../plugins/personal/chief/intake.ts";
-import { isRootTopic } from "../plugins/personal/topic/boundary.ts";
+import { selectChiefIntake } from "../plugins/personal/secretary/intake.ts";
+import { isDomainTopic } from "../plugins/personal/topic/boundary.ts";
 import { newHarnessError } from "@compforge/aide-plugin";
 import { summaryText } from "../plugins/personal/note/summary.ts";
 import { patchSummary } from "./summary-fixture.ts";
@@ -54,7 +54,7 @@ function fixture(t: { after(fn: () => Promise<void>): void }) {
     return aide.topics.inputStore.get(id)!;
   };
   const reviewed = () => Object.fromEntries(aide.topics.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE)
-    .filter(t => isRootTopic(t) && t.status.weaveReview).map(t => [t.metadata.uid, t.status.weaveReview!]));
+    .filter(t => isDomainTopic(t) && t.status.weaveReview).map(t => [t.metadata.uid, t.status.weaveReview!]));
   const mark = async (entries: Record<string, { version: string; at: string }>) => {
     for (const topic of aide.topics.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE))
       if (entries[topic.metadata.uid]) await resources.patchStatus(topic, { weaveReview: entries[topic.metadata.uid] });
@@ -120,7 +120,7 @@ test("Weave rejects stale understanding and cycles but does not wait for uncerta
   await patchSummary(f.resources, f.refresh(a), { summary: "A late finding", lastError: "Inspect prior effects" });
   await assert.rejects(groupTopics(f.resources, await f.weave(), stale, 4000), /understanding changed/);
   await f.group(a, b);
-  const parent = f.aide.topics.resource(f.aide.topics.list().find(t => isRootTopic({ spec: t }))!.id)!;
+  const parent = f.aide.topics.resource(f.aide.topics.list().find(t => isDomainTopic({ spec: t }))!.id)!;
   await assert.rejects(f.resources.replace(parent, { ...parent.spec, parentRef: resourceRef(a) }, parent.status), /cycle/);
   assert.equal(f.refresh(a).status.lastError, "Inspect prior effects");
 });
@@ -130,7 +130,7 @@ test("Explicit Topic deletion checks explicit child release, releases source key
   const fact = await f.input("old", "a"), a = f.aide.topics.byKey("a")!, b = await ensureSourceTopic(f.resources, "b", "B");
   await f.resources.patchStatus(fact, { assess: { ...fact.status.assess, completedAt: new Date().toISOString() } });
   await f.group(a, b);
-  const parent = f.aide.topics.list().find(t => isRootTopic({ spec: t }))!;
+  const parent = f.aide.topics.list().find(t => isDomainTopic({ spec: t }))!;
   await patchSummary(f.resources, f.refresh(a), { summary: "Changed child finding", lastInputAt: "2000-01-01T00:00:00.000Z" });
   await collectTopic(f.context, f.refresh(a));
   assert.ok(f.aide.topics.resource(a.spec.id), "knowledge survives");
@@ -148,24 +148,25 @@ test("Explicit Topic deletion checks explicit child release, releases source key
   assert.equal(f.aide.topics.byKey("a"), undefined);
   await f.input("new", "a");
   assert.notEqual(f.aide.topics.byKey("a")!.metadata.uid, a.metadata.uid);
-  assert.ok(isRootTopic(f.aide.topics.byKey("a")!));
+  assert.ok(isDomainTopic(f.aide.topics.byKey("a")!));
   const fallback = await f.aide.topics.ensure("default");
   await assert.rejects(f.group(f.aide.topics.resource("default")!, b), /non-Default roots/);
   await assert.rejects(f.resources.delete(TOPIC_TYPE, fallback.metadata.name), /cannot be deleted/);
 });
 
-test("Nested Weave preserves the leaf path and propagates actual Input activity to every ancestor", async t => {
+test("Nested Weave preserves the full path and propagates Input activity through the responsible domain", async t => {
   const f = fixture(t); await f.initialize();
   const a = await ensureSourceTopic(f.resources, "a", "A"), b = await ensureSourceTopic(f.resources, "b", "B");
   await f.group(a, b);
-  const parent = f.aide.topics.list().find(t => isRootTopic({ spec: t }))!;
+  const parent = f.aide.topics.list().find(t => isDomainTopic({ spec: t }))!;
   const c = await ensureSourceTopic(f.resources, "c", "C");
   await f.group(f.aide.topics.resource(parent.id)!, c);
   const input = await f.input("fresh", "a");
   const all = await f.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE);
   const path = topicPath(all, f.refresh(a));
-  assert.equal(path.length, 3);
-  assert.equal(new Set(path.map(t => t.status.lastInputAt)).size, 1);
+  assert.equal(path.length, 4);
+  assert.equal(path.at(-1)!.spec.id, "gate");
+  assert.equal(new Set(path.slice(0, -1).map(t => t.status.lastInputAt)).size, 1);
   assert.ok(input.status.assess);
   const cyclic = f.refresh(path[2]!);
   await assert.rejects(f.resources.replace(cyclic, { ...cyclic.spec, parentRef: resourceRef(a) }, cyclic.status), /cycle/);
@@ -178,12 +179,13 @@ test("Weave groups a large backlog without moving any Input or batching migratio
   const before = f.aide.topics.inputStore.list();
   await f.group(a, b);
   assert.deepEqual(f.aide.topics.inputStore.list(), before);
-  const root = f.aide.topics.resource(f.aide.topics.list().find(t => isRootTopic({ spec: t }))!.id)!;
+  const root = f.aide.topics.resource(f.aide.topics.list().find(t => isDomainTopic({ spec: t }))!.id)!;
   assert.equal(f.aide.topics.pending(root.metadata.uid).length, 120);
   assert.equal(f.aide.topics.pending(a.metadata.uid).length, 120);
   // The Input controller converges assignment after the structural transaction, without moving material.
   for (const input of before) await assignInput({ resources: f.resources, logger: { info() {} } } as any, input);
-  assert.equal((await nextInputs(f.resources, root, 8)).length, 8);
+  assert.equal(f.aide.topics.inputStore.query("assignedPending", root.metadata.uid).length, 120);
+  assert.equal((await nextInputs(f.resources, root, 8)).length, 1, "The Chief admits independent requests one at a time");
   await f.input("later", "burst");
   assert.equal(f.aide.topics.inputStore.get("later")!.status.assess!.topic!.uid, root.metadata.uid);
 });
@@ -263,7 +265,7 @@ test("Unfinished synthesis retries one review Input without refreshing business 
   const a = await ensureSourceTopic(f.resources, "retry:a", "A"), b = await ensureSourceTopic(f.resources, "retry:b", "B");
   const lastInputAt = new Date().toISOString();
   await f.group(await f.resources.patchStatus(a, { lastInputAt }), b);
-  const root = f.aide.topics.list().find(t => isRootTopic({ spec: t }))!;
+  const root = f.aide.topics.list().find(t => isDomainTopic({ spec: t }))!;
   await patchSummary(f.resources, f.refresh(a), { summary: "Changed after grouping" });
   let prompts = 0;
   const execution: any = { executionId: "retry", withContext() { return this; }, verbs: { action: continueTopicSession, async harness(args: any) {
@@ -349,7 +351,7 @@ test("Weave distinguishes a single candidate from its catalog and extends an exi
   const f = fixture(t); await f.initialize();
   const a = await ensureSourceTopic(f.resources, "existing-a", "A"), b = await ensureSourceTopic(f.resources, "existing-b", "B");
   await f.group(a, b);
-  const parent = f.aide.topics.resource(f.aide.topics.list().find(topic => isRootTopic({ spec: topic }))!.id)!;
+  const parent = f.aide.topics.resource(f.aide.topics.list().find(topic => isDomainTopic({ spec: topic }))!.id)!;
   const candidate = await ensureSourceTopic(f.resources, "new-child", "Related evidence");
   const other = await ensureSourceTopic(f.resources, "other", "Independent topic");
   const at = "2000-01-01T00:00:00.000Z";
@@ -426,7 +428,7 @@ test("Weave revisits unchanged roots above its soft target without spinning betw
   await f.mark(Object.fromEntries(Object.entries(f.reviewed()).map(([uid, value]) => [uid, { ...value, at: old }])));
   await reconcile(execution, await f.weave());
   assert.equal(prompts.length, 2);
-  assert.equal(f.aide.topics.list().filter(t => isRootTopic({ spec: t })).length, 2, "soft pressure does not force a grouping");
+  assert.equal(f.aide.topics.list().filter(t => isDomainTopic({ spec: t })).length, 2, "soft pressure does not force a grouping");
 });
 
 /** @case Reconciliation reads bounded indexed sets even when the catalog exceeds its soft target. */

@@ -1,14 +1,10 @@
-import type { RoutingContext } from "../route/delivery.ts";
-import { commitStatus } from "../status.ts";
-import { INPUT_TYPE } from "../input/model.ts";
-import { resourceRef, type Input } from "../input/state.ts";
+import { deliver, type RoutingContext } from "./delivery.ts";
+import type { Input } from "../input/state.ts";
 import { TOPIC_TYPE, type TopicResource } from "../topic/model.ts";
-import { externalActivity } from "../topic/activity.ts";
-import { gateHandoff } from "./input.ts";
 
 /** @spec An unambiguous leading @root addresses that Chief without a Gate model call.
- * Ambiguous names, multiple addressees and ordinary language stay with Gate.
- * @link docs/personal/gate.md
+ * Gate coordinates ambiguous and multiple addressees. Ordinary messages continue to semantic Route.
+ * @link docs/personal/chief.md
  */
 export async function routeGateMention(context: RoutingContext, input: Input, gate: TopicResource) {
   const selected = input.spec.originId === "web" && input.spec.observation?.gateMentionUid;
@@ -30,15 +26,6 @@ export async function routeGateMention(context: RoutingContext, input: Input, ga
     context.logger.info("Gate mention needs routing", { attributes: { inputId: input.metadata.name, candidates: matches.length } });
     return false;
   }
-  const topic = matches[0]!, draft = gateHandoff(input, gate, topic);
-  const at = draft.status.route.completedAt, owner = resourceRef(gate);
-  await commitStatus(context.resources, [
-    { operation: "patchStatus", resource: topic, patch: externalActivity(topic, at) },
-    { operation: "patchStatus", resource: gate, patch: externalActivity(gate, at) },
-    { operation: "patchStatus", resource: input, patch: { topic: owner, assess: { topic: owner, completedAt: at },
-      route: { completedAt: at, result: { topics: [owner], reason: `Gate direct mention: ${topic.metadata.uid}` } } } },
-    { operation: "create", type: INPUT_TYPE, name: draft.id, spec: draft.spec, status: draft.status },
-  ]);
-  context.logger.info("Gate mention forwarded", { attributes: { sourceInputId: input.metadata.name, topicUid: topic.metadata.uid, inputId: draft.id, addressing: selected ? "selection" : "text" } });
+  await deliver(context, input, [matches[0]!.metadata], "Gate direct mention");
   return true;
 }

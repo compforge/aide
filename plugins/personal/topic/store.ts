@@ -1,16 +1,17 @@
+import { gateDelegation, isGateInput } from "../input/conversation.ts";
 import { DELEGATED_WORK_TYPES, type WorkResource } from "../work/resources.ts";
 import { BATCH_TYPE, type BatchStatus } from "../batch/model.ts";
 import { ONGOING_TYPE, type OngoingSpec, type OngoingStatus } from "../ongoing/model.ts";
-import { isGateTopic } from "./boundary.ts";
+import { isRootTopic } from "./boundary.ts";
 import { AddressRefSchema, type AddressRef } from "../address/model.ts";
 import { OUTPUT_TYPE } from "../output/model.ts";
 import { Addresses, type AddressTarget } from "../address/service.ts";
 import { replyIdentity } from "../address/reply.ts";
 import { commitStatus } from "../status.ts";
 import { agentCall } from "../observation/reference.ts";
-import { ensureGateTopic } from "../gate/topic.ts";
+import { ensureGateTopic } from "./root.ts";
 import { ensureDefaultTopic } from "./default.ts";
-import { topicSubtree } from "./tree.ts";
+import { processingScope } from "./scope.ts";
 import { resourceRef, belongsToTopic } from "../input/state.ts";
 import { randomUUID } from "node:crypto";
 import type { ResourceClient } from "@compforge/aide-plugin";
@@ -52,7 +53,7 @@ export class TopicStore {
   byKey(key: string): TopicResource | undefined {
     return this.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE, { matchIndex: { name: "topicKey", value: key } })[0];
   }
-  list(): Topic[] { return this.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE).filter((r) => !r.metadata.deletionTimestamp && !isGateTopic(r)).map((r) => this.project(r as TopicResource)); }
+  list(): Topic[] { return this.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE).filter((r) => !r.metadata.deletionTimestamp && !isRootTopic(r)).map((r) => this.project(r as TopicResource)); }
   get(id: string): Topic | undefined { const r = this.resource(id); return r && this.project(r); }
   /** @spec The creating Channel supplies its address and first-input name before asynchronous routing; later attachment cannot replace either. */
   async ensure(id: string, address?: AddressTarget, name?: string): Promise<TopicResource> {
@@ -95,7 +96,10 @@ export class TopicStore {
     if (inputs.length > 1) throw new Error("Specify Topic when reading shared Input processing");
     return inputs[0];
   }
-  async submit(id: string, spec: InputSubmission): Promise<ReturnType<InputStore["submit"]>> { return this.inputStore.submit(spec.topicKey ?? spec.topicId ?? "personal", id, spec); }
+  async submit(id: string, spec: InputSubmission): Promise<ReturnType<InputStore["submit"]>> {
+    const initialTopic = isGateInput(spec) ? resourceRef(await ensureGateTopic(this.client)) : undefined;
+    return this.inputStore.submit(spec.topicKey ?? spec.topicId ?? "personal", id, spec, initialTopic ? { initialTopic, topic: initialTopic } : {});
+  }
   /** @spec A scoped progress query reads only its Topic and subtree, never projects unrelated Topics.
    * @case tests/lark-progress.test.ts
    * @link docs/channel/lark.md
@@ -204,7 +208,7 @@ export class TopicStore {
     let target = options.target && AddressRefSchema.parse(options.target);
     let replyToMessageId: string | undefined;
     let replyTo: import("../output/model.ts").OutputSpec["replyTo"];
-    let conversation = isGateTopic(initial) ? resourceRef(initial) : undefined;
+    let conversation = isRootTopic(initial) ? resourceRef(initial) : undefined;
     let receivers = options.receivers === undefined ? undefined : [...options.receivers];
     if (options.to) {
       if (target || options.receivers !== undefined) throw new Error("say must choose contact Me or an explicit destination");
@@ -217,8 +221,10 @@ export class TopicStore {
       const identity = replyIdentity(replyInput);
       if (!reply.handoff && reply.origin !== "channel" && !(reply.origin === "source" && identity?.mentionMe))
         throw new Error("Source reply requires an original group mention of Me within existing authority");
-      if (reply.handoff) conversation = reply.handoff.gate;
-      replyTo = reply.handoff ? undefined : { input: resourceRef(replyInput), key: identity?.key ?? replyInput.metadata.uid, ...(identity ? { messageId: identity.messageId } : {}) };
+      const delegated = gateDelegation(replyInput);
+      if (delegated) conversation = delegated.gate;
+      // A delegated Work can report after its Chief has already opened a live reply to the same message.
+      replyTo = reply.handoff || delegated && owner ? undefined : { input: resourceRef(replyInput), key: identity?.key ?? replyInput.metadata.uid, ...(identity ? { messageId: identity.messageId } : {}) };
       const priorReply = replyTo && this.resources.page<import("../output/model.ts").OutputSpec, import("../output/model.ts").OutputStatus>(OUTPUT_TYPE, { limit: 1, matchIndex: { name: "reply", value: replyTo.key } }).items[0];
       if (priorReply && priorReply.metadata.name !== id) return { outputId: priorReply.metadata.name, accepted: true };
       if (reply.source && (!target || target.uid === reply.source.uid)) {
@@ -241,7 +247,7 @@ export class TopicStore {
         const first = candidates[0]!.spec.source;
         if (first && candidates.every(i => i.spec.source && first.uid === i.spec.source.uid)) {
           target = first;
-          const delegated = candidates.map(i => i.spec.handoff).filter(h => !!h);
+          const delegated = candidates.map(gateDelegation).filter(h => !!h);
           if (delegated.length === candidates.length && delegated.every(h => h.gate.uid === delegated[0]!.gate.uid)) conversation = delegated[0]!.gate;
           if (receivers === undefined && candidates.every(i => i.spec.sender?.uid === candidates[0]!.spec.sender?.uid) && candidates[0]!.spec.sender) receivers = [candidates[0]!.spec.sender];
           const coordinates = new Set(candidates.map(i => i.spec.replyToMessageId));
@@ -311,7 +317,7 @@ export class TopicStore {
     const row = storage.db.prepare(`SELECT key FROM resources WHERE uid = ? AND scope = ? AND kind = 'aide.dev/Topic' AND json_extract(data, '$.object.apiVersion') = '${TOPIC_TYPE.apiVersion}'`)
       .get(uid, this.resources.scope);
     const root = row ? storage.read(row.key as string)?.object as TopicResource | undefined : undefined;
-    return root && root.metadata.namespace === "v1" ? topicSubtree(root, parent => this.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE,
+    return root && root.metadata.namespace === "v1" ? processingScope(root, parent => this.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE,
       { namespace: parent.metadata.namespace, matchIndex: { name: "parent", value: parent.metadata.uid } })) : [];
   }
   pending(uid: string) {

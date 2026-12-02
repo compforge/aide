@@ -1,4 +1,4 @@
-import { ensureGateTopic } from "../plugins/personal/gate/topic.ts";
+import { ensureGateTopic } from "../plugins/personal/topic/root.ts";
 import { TOPIC_TYPE, GATE_TOPIC_ID } from "../plugins/personal/topic/model.ts";
 import { digest } from "../plugins/personal/identity.ts";
 import { NoteDefinition } from "../plugins/personal/note/definition.ts";

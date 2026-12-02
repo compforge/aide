@@ -1,7 +1,7 @@
 import "./style.css";
 import { mountMentions } from "./mentions.ts";
 import { mountGateList } from "./list.ts";
-import type { GateWorkItem } from "../../../plugins/personal/gate/browse.ts";
+import type { GateWorkItem } from "../../../plugins/personal/topic/global-browse.ts";
 import { noteCard, workCard } from "./cards.ts";
 import { mountSupplement } from "./supplement.ts";
 import type { Note } from "../../../plugins/personal/note/model.ts";

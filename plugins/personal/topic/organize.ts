@@ -1,7 +1,7 @@
 import { changedTree } from "./model.ts";
 import { externalInput } from "./activity.ts";
-import { ensureGateTopic } from "../gate/topic.ts";
-import { isRootTopic } from "./boundary.ts";
+import { ensureGateTopic } from "./root.ts";
+import { isDomainTopic } from "./boundary.ts";
 import { commitStatus } from "../status.ts";
 import { ORGANIZATION_COOLDOWN_MS } from "../weave/config.ts";
 import { OrganizationSchema } from "./ref.ts";
@@ -13,6 +13,7 @@ import { resourceRef } from "../input/state.ts";
 import { DELEGATED_WORK_TYPES, type WorkResource } from "../work/resources.ts";
 import { TOPIC_TYPE, type TopicResource } from "./model.ts";
 import { readTopicSubtree } from "./tree.ts";
+import { readProcessingScope } from "./scope.ts";
 
 const reasonSchema = z.string().trim().min(1).max(2000);
 /** @spec Chief reorganizes only its current tree. Transaction validators check current ancestry and active execution.
@@ -21,9 +22,9 @@ const reasonSchema = z.string().trim().min(1).max(2000);
  * @case tests/topic-ownership.test.ts
  */
 async function scope(resources: ResourceClient, actor: TopicResource) {
-  const topics = await readTopicSubtree(resources, resourceRef(actor));
+  const topics = await readProcessingScope(resources, resourceRef(actor));
   const root = topics[0];
-  if (!root || !isRootTopic(root) || !root.status.execution || root.status.execution.id !== actor.status.execution?.id)
+  if (!root || !isDomainTopic(root) || !root.status.execution || root.status.execution.id !== actor.status.execution?.id)
     throw new Error("Organization requires the active root Chief");
   return { root, topics };
 }

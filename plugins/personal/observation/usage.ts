@@ -69,7 +69,8 @@ export function usageReport(store: UsageStore, filter: UsageFilter, now = Date.n
   const includeRoute = !filter.role || filter.role === "route";
   const routeInputs = includeRoute && !filter.model && !filter.provider ? store.routedInputs(since, now) : null;
   return { since, until: now, minutes: [...minuteTotals].sort(([a], [b]) => a - b).map(([at, tokens]) => ({ at, tokens })), routeInputs, tokensPerRouteInput: routeInputs && (route.covered || route.auxiliaryTokens) ? route.total / routeInputs : null,
-    roles: [...roles].map(([role,g]) => ({ role, ...g.result() })),
+    // Expose the retired role only when the requested window includes historical calls.
+    roles: [...roles].filter(([role, data]) => role !== "gate" || data.sessions.size > 0).map(([role,g]) => ({ role, ...g.result() })),
     origins: [...byOrigin].map(([origin,g]) => ({ origin, ...g.result() })),
     models, modelOptions,
     sessions: [...bySession].map(([id,g]) => ({ id, role: identities.get(id)!, ...g.result() })).sort((a,b) => b.total-a.total).slice(0,20) };

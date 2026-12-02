@@ -12,12 +12,12 @@ import { topicView } from "../src/channel/view.ts";
 import { fakeOptions } from "./fake-harness.ts";
 import { fixtureMe } from "./address-fixture.ts";
 import { preparedIntake } from "../plugins/personal/secretary/intake.ts";
-import { recentInvitations } from "../plugins/personal/gate/progress.ts";
-import { followGateHandoff } from "../plugins/personal/gate/follow-through.ts";
+import { recentInvitations } from "../plugins/personal/input/invitations.ts";
+import { followGateHandoff } from "../plugins/personal/input/handoff-notice.ts";
 import type { PluginContext } from "@compforge/aide-plugin";
-import { appendGateInput } from "../plugins/personal/gate/handoff.ts";
+import { appendGateInput } from "../plugins/personal/input/handoff.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
-import { routeByRules } from "../plugins/personal/route/rules.ts";
+import { deliver } from "../plugins/personal/route/delivery.ts";
 import { larkAddress, webAddress } from "../src/channel/address.ts";
 import { topicHistory } from "../plugins/personal/topic/history.ts";
 
@@ -26,7 +26,10 @@ const log = pino({ level: "silent" });
 test("only Me bot DM enters Gate; Me group mention and other senders remain domain inputs", async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-gate-dm-"));
   let gateCalls = 0, chiefCalls = 0;
-  const options = fakeOptions({ async gate() { gateCalls++; return "private reply"; }, async chief() { chiefCalls++; return "domain reply"; }, async execute() { throw new Error("No Work"); } }, home, [], home, "cli_test");
+  const options = fakeOptions({ async chief(_prompt, topicId) {
+    if (topicId === "gate") { gateCalls++; return "private reply"; }
+    chiefCalls++; return "domain reply";
+  }, async execute() { throw new Error("No Work"); } }, home, [], home, "cli_test");
   options.config.channels.test = { ...options.config.channels.test!, me: { openId: "ou_me" } };
   const aide = new Aide(home, options, log);
   t.after(async () => { await aide.close(); rmSync(home, { recursive: true, force: true }); });
@@ -37,6 +40,7 @@ test("only Me bot DM enters Gate; Me group mention and other senders remain doma
     await aide.settled(); return aide.topics.inputStore.get(receipt.inputId)!;
   };
   const dm = await send("private", "ou_me", "p2p");
+  assert.equal(dm.spec.topicKey, undefined);
   assert.equal(dm.status.topic?.uid, aide.topics.resource("gate")!.metadata.uid);
   const group = await send("group", "ou_me", "group"), other = await send("other", "ou_peer", "p2p");
   assert.notEqual(group.status.topic?.uid, dm.status.topic?.uid);
@@ -69,7 +73,7 @@ test("Gate forwards each user Input once per root and domain replies return to i
   await resources.patchStatus(gate, { execution: { id: "gate-execution", startedAt: new Date().toISOString() } });
   const source = await aide.topics.submit("dm", { origin: "channel", originId: "lark", relation: "sent", observation: { chatType: "p2p" },
     source: larkAddress("cli_test", "oc_me"), sender: me, replyToMessageId: "om_request", text: "Investigate the domain" });
-  await routeByRules(context, source);
+  await deliver(context, source, [gate.metadata], "Gate coordinates this request");
   const forward = async (inputId: string, text: string, continueFrom?: string) => appendGateInput(aide.personal.store, aide.topics.resource("gate")!, { inputId, topicUid: domain.metadata.uid, text, continueFrom });
   await resources.patchStatus(domain, { lastInputAt: new Date(0).toISOString() });
   const { inputId } = await forward("dm", "Investigate this domain");
@@ -96,7 +100,7 @@ test("Gate forwards each user Input once per root and domain replies return to i
   assert.equal(output.spec.conversation?.uid, gate.metadata.uid);
   assert.equal(topicHistory(aide.topics, gate, [gate]).outputs.length, 1);
   const next = await aide.topics.submit("followup", { origin: "channel", originId: "web", source: webAddress("gate"), sender: me, text: "Also check the new event" });
-  await routeByRules(context, next);
+  await deliver(context, next, [gate.metadata], "Gate coordinates this request");
   const followup = await forward("followup", next.spec.text, inputId);
   assert.equal(followup.requestId, inputId);
   assert.notEqual(followup.inputId, inputId);
@@ -150,8 +154,10 @@ test("Gate forwards each user Input once per root and domain replies return to i
 test("exact @root skips Gate inference, leaves the original message and reply in Gate; @Gate uses Gate", async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-gate-mention-"));
   let gateCalls = 0, chiefCalls = 0;
-  const aide = new Aide(home, fakeOptions({ async gate() { gateCalls++; return "Gate reply"; },
-    async chief() { chiefCalls++; return "Domain reply"; }, async execute() { throw new Error("No Work"); } }, home), log);
+  const aide = new Aide(home, fakeOptions({ async chief(_prompt, topicId) {
+    if (topicId === "gate") { gateCalls++; return "Gate reply"; }
+    chiefCalls++; return "Domain reply";
+  }, async execute() { throw new Error("No Work"); } }, home), log);
   t.after(async () => { await aide.close(); rmSync(home, { recursive: true, force: true }); });
   const as = await aide.topics.ensure("as");
   const ask = (id: string, text: string) => aide.receive({ id, text, channelId: "web", topicId: "gate", source: webAddress("gate") });
@@ -160,11 +166,12 @@ test("exact @root skips Gate inference, leaves the original message and reply in
   assert.equal(gateCalls, 0);
   assert.equal(chiefCalls, 1);
   const original = aide.topics.inputStore.get(first.inputId)!;
-  assert.equal(original.status.topic?.uid, aide.topics.resource("gate")!.metadata.uid);
-  const [copy] = aide.topics.inputStore.query("gateSource", original.metadata.uid);
-  assert.equal(copy!.status.assess?.topic?.uid, as.metadata.uid);
-  assert.ok(copy!.status.assess?.completedAt);
-  assert.equal(copy!.spec.text, original.spec.text);
+  assert.equal(original.status.initialTopic?.uid, aide.topics.resource("gate")!.metadata.uid);
+  assert.equal(original.status.topic?.uid, as.metadata.uid);
+  assert.equal(original.status.assess?.topic?.uid, as.metadata.uid);
+  assert.ok(original.status.assess?.completedAt);
+  assert.deepEqual(aide.topics.inputStore.query("gateSource", original.metadata.uid).map(i => i.metadata.uid), [original.metadata.uid]);
+  await assert.rejects(aide.personal.store.client.patchStatus(original, { initialTopic: original.status.topic }), /Initial Topic is immutable/);
   await ask("gate-question", "@Gate 还有哪件事？");
   await aide.settled();
   assert.equal(gateCalls, 1);
@@ -179,7 +186,7 @@ test("pending Gate supplements reach Chief in one admission while a separate req
   await resources.patchStatus(gate, { execution: { id: "gate-turn", startedAt: new Date().toISOString() } });
   const invite = async (id: string, text: string, continueFrom?: string) => {
     const input = await aide.topics.submit(id, { origin: "channel", originId: "web", source: webAddress("gate"), text });
-    await routeByRules(context, input);
+    await deliver(context, input, [gate.metadata], "Gate coordinates this request");
     return appendGateInput(aide.personal.store, aide.topics.resource("gate")!, {
       inputId: input.metadata.name, topicUid: domain.metadata.uid, continueFrom });
   };

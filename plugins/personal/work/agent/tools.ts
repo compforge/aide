@@ -3,7 +3,7 @@ import { Type, type TSchema } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { WorkService } from "../service.ts";
 
-const definition = {
+export const workDefinitionFields = {
   title: Type.String({ minLength: 1 }), instruction: Type.String({ minLength: 1, description: "State the goal entrusted to Aide, its authorization basis and scope; distinguish background facts and unconfirmed proposals." }),
   trigger: Type.Union([Type.Null(), Type.Object({
     cron: Type.Union([Type.String(), Type.Null()]), timezone: Type.String(),
@@ -37,8 +37,8 @@ export function workTools(work: WorkService): ToolDefinition[] {
     }),
     tool({ name: "upsert_work", label: "Maintain work",
       description: "Create a delegated Task or Routine, or create/update an Ongoing for one evolving matter that needs continued follow-up. Look up existing Work first. To create a Task or Routine, supply title, instruction and trigger (null for Task; a cron or event trigger for Routine). For a Routine use sourceId for supporting material. To create an Ongoing, supply title, omit instruction and trigger, and optionally set progress, question and checkAt. sourceId identifies the Note, Work or business Input supporting creation. For an Ongoing created from a business Input, supply its inputId. For a Task supply its business inputId or a sourceId supporting a new Chief decision. To update Ongoing supply workId and version from read_work; outcome closes it, checkAt=null clears its timer. Append new material to any Work and control requests to delegated Work with append_input.",
-      parameters: Type.Object({ kind: workKindField, title: Type.Optional(definition.title), workId: Type.Optional(id), version: Type.Optional(id),
-        instruction: Type.Optional(definition.instruction), trigger: Type.Optional(definition.trigger), inputId: Type.Optional(id), sourceId: Type.Optional(id),
+      parameters: Type.Object({ kind: workKindField, title: Type.Optional(workDefinitionFields.title), workId: Type.Optional(id), version: Type.Optional(id),
+        instruction: Type.Optional(workDefinitionFields.instruction), trigger: Type.Optional(workDefinitionFields.trigger), inputId: Type.Optional(id), sourceId: Type.Optional(id),
         progress: Type.Optional(id), question: Type.Optional(Type.Union([id, Type.Null()])), outcome: Type.Optional(id),
         checkAt: Type.Optional(Type.Union([Type.String({ format: "date-time" }), Type.Null()])) }, { additionalProperties: false }),
       async execute(callId, { kind, title, workId, version, inputId, sourceId, instruction, trigger, progress, question, outcome, checkAt }, signal) {
@@ -64,7 +64,7 @@ export function workTools(work: WorkService): ToolDefinition[] {
     tool({ name: "append_input", label: "Append input", description: "Send material or a decision to an existing Task, Routine or Ongoing. Set input.id to reference original material (a member ID for a batch). For a new Chief decision within existing authority, supply input.text and optionally input.id. Inline creation and attachment commit together. Returns inputId.",
       parameters: Type.Object({ workId: id, input: Type.Object({ id: Type.Optional(id), text: Type.Optional(Type.String({ minLength: 1, maxLength: 32000 })) }, { minProperties: 1, additionalProperties: false }), note: Type.Optional(id),
         action: Type.Optional(Type.Union([Type.Literal("context"), Type.Literal("update"), Type.Literal("answer"), Type.Literal("resume"), Type.Literal("pause")])),
-        changes: Type.Optional(Type.Partial(Type.Object({ title: definition.title, instruction: definition.instruction, trigger: definition.trigger }, { additionalProperties: false }))),
+        changes: Type.Optional(Type.Partial(Type.Object({ title: workDefinitionFields.title, instruction: workDefinitionFields.instruction, trigger: workDefinitionFields.trigger }, { additionalProperties: false }))),
       }, { additionalProperties: false }),
       async execute(callId, { workId, input, ...args }, signal) {
         signal?.throwIfAborted();

@@ -4,7 +4,7 @@ import { digest } from "../identity.ts";
 import type { InputOrigin } from "../input/model.ts";
 import { resourceRef } from "../input/state.ts";
 import type { TopicResource } from "../topic/model.ts";
-import { readTopicRoot } from "../topic/tree.ts";
+import { readProcessingOwner } from "../topic/scope.ts";
 import { clearCurationSchedule, NOTE_TYPE, NoteNameSchema, NoteNatureSchema, SubjectSchema, WriterResourceSchema, noteVersion, pendingCuration, type NoteResource, type NoteSpec, type NoteStatus } from "./model.ts";
 import { noteReceipt, PruneNoteSchema, requireSummaryOrigin } from "./service.ts";
 import { publishSummaryRevision, type SummaryResource } from "./summary.ts";
@@ -43,7 +43,7 @@ export async function splitNote(resources: ResourceClient, actor: TopicResource,
   if (args.text.length >= source.spec.text.length) throw new Error("Split requires a shorter nonempty remaining body");
   const writer = { resource: WriterResourceSchema.parse(resourceRef(actor)), executionId: actor.status.execution.id };
   const now = new Date().toISOString();
-  const root = await readTopicRoot(resources, writer.resource);
+  const root = await readProcessingOwner(resources, writer.resource);
   const updated = { ...source, spec: { ...source.spec, text: args.text }, status: { ...clearCurationSchedule(source.status), updatedAt: now, writer,
     pruned: { at: now, reason: args.reason, writer }, ...(!source.spec.summaryOf ? { curationRoot: root?.metadata.uid, pendingSince: pendingCuration(source) ?? now } : {}) } };
   const writes: ResourceCommit[] = args.parts.map((part, i) => ({ operation: "create", type: NOTE_TYPE, name: ids[i]!,

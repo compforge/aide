@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Watch } from "@compforge/aide-plugin";
 import type { PluginContext } from "@compforge/aide-plugin";
 import { NOTE_TYPE, noteVersion, pendingCuration, noteMaterial, type NoteResource } from "./model.ts";
-import { readTopicRoot } from "../topic/tree.ts";
+import { readProcessingOwner } from "../topic/scope.ts";
 import type { ResourceRef } from "@compforge/aide-plugin";
 import { resourceRef } from "../input/state.ts";
 
@@ -12,9 +12,9 @@ export async function noteRoot(context: Pick<PluginContext, "resources">, note: 
   const subject = await context.resources.get<unknown, { topic?: ResourceRef }>(note.spec.subject);
   if (!subject || subject.metadata.deletionTimestamp) return;
   const ref = subject.kind === "Topic" ? resourceRef(subject) : subject.status.topic;
-  if (ref) return readTopicRoot(context.resources, ref);
+  if (ref) return readProcessingOwner(context.resources, ref);
   const writer = note.status.writer?.resource;
-  if (writer?.kind === "Topic") return readTopicRoot(context.resources, writer);
+  if (writer?.kind === "Topic") return readProcessingOwner(context.resources, writer);
   return undefined;
 }
 /** @spec Repair the Summary fingerprint or the root index of a draft whose owner moved.

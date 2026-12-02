@@ -11,7 +11,7 @@ export interface RouteTools {
 /** @spec Route alone receives route_input. Catalog and fact reads are bounded and carry no action capability. */
 export function routeTools(port: RouteTools): ToolDefinition[] {
   return [
-    tool({ name: "route_input", label: "Route input", description: "Commit the complete routing decision for one admitted Input. Select one Topic UID; [] selects Default. A successful call acknowledges routing, not business processing.",
+    tool({ name: "route_input", label: "Route input", description: "Commit the complete routing decision for one admitted Input. Select one Topic UID; [] keeps private Gate requests with Gate (global routines, cross-domain questions and coordination), or selects Default for other Inputs. A successful call acknowledges routing, not business processing.",
       parameters: Type.Object({ inputId: text, topicUids: Type.Array(text, { maxItems: 1 }), reason: text }),
       async execute(id, args, signal) { signal?.throwIfAborted(); return result(await port.route(args, id)); } }),
     tool({ name: "list_topics", label: "List topics", description: "Read remaining candidate summaries beyond the current topics context part. Search relevant roots or inspect one parent’s children; do not scan the whole catalog.",

@@ -10,7 +10,7 @@ Work 记录一次 Input 处理结束后仍要推进的事。一次答复可以�
 
 ## 查询与交接
 
-Chief 用 `list_work` 查当前领域子树，可按 kind 筛选，`includeClosed` 可纳入已关闭的 Ongoing；`read_work(id)` 读取详情。Gate 可按 kind 跨 Topic 查询。普通 Task 和 Routine Agent 用 `list_work` 查看相关工作，分别通过 `read_task`、`read_routine` 读取自身目标和状态。[Chief 工具](../../plugins/personal/work/agent/tools.ts) · [Gate 查询](../../plugins/personal/gate/read-tools.ts)
+Chief 用 `list_work` 查当前领域子树，可按 kind 筛选，`includeClosed` 可纳入已关闭的 Ongoing；`read_work(id)` 读取详情。Gate 可按 kind 跨 Topic 查询。普通 Task 和 Routine Agent 用 `list_work` 查看相关工作，分别通过 `read_task`、`read_routine` 读取自身目标和状态。[Chief 工具](../../plugins/personal/work/agent/tools.ts) · [跨领域查询工具](../../plugins/personal/topic/global-read-tools.ts)
 
 Chief 用 `upsert_work` 声明目标、职责或事项。复盘时从原始业务 Input、Note 或 Work 派生责任，可传 `sourceId` 保留依据；同一来源可支持多个不同目标。新的材料通过 `append_input` 关联已有 Work，批次中的原始材料使用成员 Input ID。Input 按 Work UID 保存各自的办理关系。[Input](input.md)
 

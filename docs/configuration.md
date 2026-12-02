@@ -6,9 +6,9 @@ Host 在启动时加载一份配置快照，验证后按职责装配 Connector�
 
 ## Agent Session
 
-`npm start` 默认以 `--agent-session=continue` 启动。Chief 和 Gate 接到 Input 时复用该 Topic 保存的 Session，没有绑定时创建。如果本次发布修改了 agent 指令或工具，可以单次运行 `npm start -- --agent-session=new`。每个 Topic 首次接活时创建并保存新的 Session，随后继续复用。仅重启 Personal Runner 也沿用这个决定。在这次运行中始终空闲的 Topic，下次以 `continue` 启动时仍可接续原 Session。systemd 常驻启动命令使用默认值。
+`npm start` 默认以 `--agent-session=continue` 启动。根及 domain 的 Chief 接到 Input 时复用该 Topic 保存的 Session，没有绑定时创建。如果本次发布修改了 agent 指令或工具，可以单次运行 `npm start -- --agent-session=new`。每个 Topic 首次接活时创建并保存新的 Session，随后继续复用。仅重启 Personal Runner 也沿用这个决定。在这次运行中始终空闲的 Topic，下次以 `continue` 启动时仍可接续原 Session。systemd 常驻启动命令使用默认值。
 
-Input 的投递回执、Note 和 Work 的进展保存在 CRD。启动恢复先按旧回执核对中断的投递。新 Session 从当前 Input 和 CRD 取得业务背景，原 Session 可用于查证。此参数只作用于 Chief 和 Gate。
+Input 的投递回执、Note 和 Work 的进展保存在 CRD。启动恢复先按旧回执核对中断的投递。新 Session 从当前 Input 和 CRD 取得业务背景，原 Session 可用于查证。此参数作用于根及直属 Topic 的 Chief。
 
 ## 沟通渠道
 
@@ -407,4 +407,4 @@ harnesses:
 
 ## Gate
 
-`harnesses.gate.model` 独立选择 Gate 模型，缺省复用 Chief 模型；`harnesses.gate.packages` 配置独立技能包，使用 `aide harness sync gate` 同步。Gate 使用专用会话，不与 Chief 共用上下文。职责及工具边界见 [Gate](personal/gate.md)。
+根 Topic 使用 `harnesses.chief` 的模型和技能配置。旧 `harnesses.gate` 配置可随原文件启动，日志会提示清理。首次办理新 Input 时根 Topic 建立新的 Chief session，历史记录可继续查询。[Chief 会话](personal/chief.md#会话释放)

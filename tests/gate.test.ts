@@ -3,9 +3,9 @@ import { upsertNote } from "../plugins/personal/note/service.ts";
 import { writeSummary } from "../plugins/personal/note/summary.ts";
 import { webAddress } from "../src/channel/address.ts";
 import { TASK_TYPE, type TaskSpec, type TaskStatus } from "../plugins/personal/task/model.ts";
-import { browseGateNotes, browseGateWork } from "../plugins/personal/gate/browse.ts";
+import { browseGateNotes, browseGateWork } from "../plugins/personal/topic/global-browse.ts";
 import { upsertOngoing } from "../plugins/personal/ongoing/service.ts";
-import { isGateTopic } from "../plugins/personal/topic/boundary.ts";
+import { isRootTopic } from "../plugins/personal/topic/boundary.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -17,11 +17,11 @@ import { Aide } from "../src/app.ts";
 import { httpChannel } from "../src/api/index.ts";
 import { fakeOptions } from "./fake-harness.ts";
 import { fixtureIncoming } from "./address-fixture.ts";
-import { ensureGateTopic } from "../plugins/personal/gate/topic.ts";
+import { ensureGateTopic } from "../plugins/personal/topic/root.ts";
 import { TOPIC_TYPE } from "../plugins/personal/topic/model.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
 import { browseTopics } from "../plugins/personal/topic/browse.ts";
-import { gateReadTools } from "../plugins/personal/gate/read-tools.ts";
+import { gateReadTools } from "../plugins/personal/topic/global-read-tools.ts";
 import { canReclaimTopic } from "../plugins/personal/topic/retention.ts";
 import { topicCandidates } from "../plugins/personal/background.ts";
 import { collectTopic } from "../plugins/personal/chief/session.ts";
@@ -41,14 +41,14 @@ test("Gate is persistent, global root with isolated domain Chiefs, outside navig
   const domain = await aide.topics.ensure("domain");
   assert.deepEqual(browseTopics(aide.topics, { selectedId: "gate" }).items.map(t => t.id), ["domain"]);
   assert.equal(browseTopics(aide.topics, { selectedId: "gate" }).path.length, 0);
-  assert.ok(!topicCandidates(aide.personal.store).some(t => isGateTopic(t)));
+  assert.ok(!topicCandidates(aide.personal.store).some(t => isRootTopic(t)));
   for (const index of ["root", "weaveRoot", "weavePending", "weaveReviewed"]) {
     assert.ok(!(await resources.page(TOPIC_TYPE, { limit: 20, matchIndex: { name: index, value: "root" } })).items.some(t => t.metadata.uid === gate.metadata.uid));
   }
   const { parentRef: _parent, ...detached } = domain.spec;
   await assert.rejects(resources.replace(domain, detached, domain.status), /reserved/);
-  assert.ok(isGateTopic(gate));
-  assert.ok(!isGateTopic(domain));
+  assert.ok(isRootTopic(gate));
+  assert.ok(!isRootTopic(domain));
   assert.ok(!("gate" in gate.spec));
   await assert.rejects(resources.replace(gate, { ...gate.spec, parentRef: resourceRef(domain) }, gate.status), /reserved/);
   assert.equal(domain.spec.parentRef?.uid, gate.metadata.uid);
@@ -68,7 +68,7 @@ test("Gate is persistent, global root with isolated domain Chiefs, outside navig
 
 test("Gate Web picks a live Chief by UID and keeps its receipt across renames", async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-gate-picker-"));
-  const aide = new Aide(home, fakeOptions({ async gate() { return "Gate"; }, async chief() { return "Chief"; },
+  const aide = new Aide(home, fakeOptions({ async chief(_prompt, topicId) { return topicId === "gate" ? "Gate" : "Chief"; },
     async execute() { throw new Error("Unexpected Work"); } }, home), log);
   const name = "AS 平台：交付";
   const first = await aide.topics.ensure("as-first", undefined, name);
@@ -91,9 +91,9 @@ test("Gate Web picks a live Chief by UID and keeps its receipt across renames", 
   assert.equal(received.status, 200);
   const { inputId } = await received.json() as { inputId: string };
   const original = aide.topics.inputStore.get(inputId)!;
-  const [copy] = aide.topics.inputStore.query("gateSource", original.metadata.uid);
-  assert.equal(copy?.status.topic?.uid, second.metadata.uid);
-  assert.equal(copy?.spec.text, text);
+  assert.deepEqual(aide.topics.inputStore.query("gateSource", original.metadata.uid).map(i => i.metadata.uid), [original.metadata.uid]);
+  assert.equal(original.status.topic?.uid, second.metadata.uid);
+  assert.equal(original.spec.text, text);
   assert.equal((await participants())[1]!.uid, second.metadata.uid);
   await aide.settled();
   const multi = await send("multi", text + " @Gate");
@@ -107,10 +107,13 @@ test("Gate Web picks a live Chief by UID and keeps its receipt across renames", 
   assert.equal((await send("first", text, first.metadata.uid)).status, 200);
 });
 
-test("Gate Web requests bypass semantic Route, stream replies, deduplicate and resume the Gate session", { timeout: 30_000 }, async t => {
+test("Gate Web with no domain candidates streams replies, deduplicates and resumes the Gate session", { timeout: 30_000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-gate-web-"));
   let gateCalls = 0, chiefCalls = 0;
-  const options = fakeOptions({ async gate() { gateCalls++; return "Gate answer"; }, async chief() { chiefCalls++; return "Domain answer"; },
+  const options = fakeOptions({ async chief(_prompt, topicId) {
+    if (topicId === "gate") { gateCalls++; return "Gate answer"; }
+    chiefCalls++; return "Domain answer";
+  },
     async route() { throw new Error("Explicit requests must not invoke semantic routing"); }, async execute() { throw new Error("No Work expected"); } }, home);
   let aide = new Aide(home, options, log);
   const server = httpChannel(aide, log);
@@ -136,7 +139,7 @@ test("Gate Web requests bypass semantic Route, stream replies, deduplicate and r
   await aide.settled();
   const gate = aide.topics.resource("gate")!;
   assert.equal(gateCalls, 1); assert.equal(chiefCalls, 0);
-  assert.equal(gate.status.agent?.harness, "gate"); assert.ok(gate.status.agent?.sessionId);
+  assert.equal(gate.status.agent?.harness, "chief"); assert.ok(gate.status.agent?.sessionId);
   assert.equal(aide.topics.inputs("gate").length, 1);
   assert.ok(aide.topics.inputs("gate")[0]!.status.assess?.completedAt);
   assert.deepEqual(aide.outputs().map(o => o.target), [{ kind: "channel", channelId: "web", endpoint: "gate" }]);
@@ -200,7 +203,7 @@ test("Gate read tools discover multiple roots and enforce the active owner on ev
     { customType: "aide.ongoing", details: { kind: "ongoing", uid: matter.uid, version: matter.version } });
   assert.ok(!tools.some(tool => tool.name === "upsert_work"));
   assert.equal((await call("list_work", { kind: "routine", q: "domain" })).items[0].id, work.id);
-  await assert.rejects(aide.work("gate").create({ kind: "routine", title: "Forbidden Gate work", instruction: "Must delegate", trigger: { cron: null, timezone: "UTC", event: "check" } }), /cannot own new Work/);
+  await assert.rejects(aide.work("gate").create({ kind: "task", title: "Domain task", instruction: "Must delegate", trigger: null }), /cannot own new Work/);
   await assert.rejects(aide.work("gate").appendInput(work.id, { text: "change domain" }), /Unknown work/);
   assert.ok(!tools.some(t => /^(move|upsert|prune|retire|summarize|delete|create)_/.test(t.name)));
   active = false; await assert.rejects(call("read_topic", { uid: first.metadata.uid }), /Inactive owner/);

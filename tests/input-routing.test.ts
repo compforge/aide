@@ -75,7 +75,7 @@ test("Restart retries rules without replaying completed topic work", async (t) =
 test("A committed Channel Input remains visible without a user Message and recovers through Gate despite the original Topic hint", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "aide-channel-recovery-"));
   let calls = 0;
-  const options = fakeOptions({ async gate(prompt) { assert.doesNotMatch(prompt, /Candidates:/); calls++; return "recovered"; }, async execute() { throw new Error("No Work"); } }, root);
+  const options = fakeOptions({ async chief(prompt) { assert.doesNotMatch(prompt, /Candidates:/); calls++; return "recovered"; }, async execute() { throw new Error("No Work"); } }, root);
   let aide = new Aide(root, options, log);
   t.after(async () => { await aide.close(); rmSync(root, { recursive: true, force: true }); });
   aide.personal;

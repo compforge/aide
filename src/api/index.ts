@@ -1,7 +1,7 @@
-import { gateParticipants, GateParticipantChanged } from "../../plugins/personal/gate/participants.ts";
+import { gateParticipants, GateParticipantChanged } from "../../plugins/personal/topic/participants.ts";
 import { INPUT_ORIGINS } from "../../plugins/personal/input/model.ts";
 import { OngoingInputUnavailable } from "../../plugins/personal/work/service.ts";
-import { browseGateNotes, browseGateWork } from "../../plugins/personal/gate/browse.ts";
+import { browseGateNotes, browseGateWork } from "../../plugins/personal/topic/global-browse.ts";
 import { AddressRefSchema } from "../../plugins/personal/address/model.ts";
 import { browseAddressNotes } from "../../plugins/personal/address/notes.ts";
 import { browseAddresses } from "../../plugins/personal/address/browse.ts";

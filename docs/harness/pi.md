@@ -30,7 +30,7 @@ Agent 不自动发现环境中的扩展、提示词命令或交互主题；装�
 
 ## 当前业务背景
 
-Personal 在首次 prompt、steer 和 followUp 中通过 `aide.input` 投递业务 Input。模型读取正文，Pi 原生条目的 details 保存 deliveryId、各 Input 的身份与来源，以及可选的 Batch ID。Adapter 在原生消息到达时确认应用；Gate 和 Chief 用同一 ID 提交投递回执。重启后按原生记录补回执，旧会话兼容原有 user 消息前缀。定时唤醒继续使用激活指令。Weave 的候选批次和 Route 的 root 目录使用 `aide.topic-directory`，分别标明目录范围。
+Personal 在首次 prompt、steer 和 followUp 中通过 `aide.input` 投递业务 Input。模型读取正文，Pi 原生条目的 details 保存 deliveryId、各 Input 的身份与来源，以及可选的 Batch ID。Adapter 在原生消息到达时确认应用；Chief 在根和领域 Topic 用同一 ID 提交投递回执。重启后按原生记录补回执，旧会话兼容原有 user 消息前缀。定时唤醒通过 `aide.timer` 携带原定 dueAt。Weave 的候选批次和 Route 的 root 目录使用 `aide.topic-directory`，分别标明目录范围。
 
 每次模型请求前，`agent.transformContext` 读取当前 Background，把各部分作为 custom message 注入历史前缀。Chief 读取 `aide.topic`，Task、Routine 还分别读取 `aide.task`、`aide.routine` 委托快照。通用文本背景沿用 `aide.background`。Pi 将正文转换为模型消息；system 继续承载指令和工具。前缀由业务资源重建，覆盖工具后续轮次、followUp、steer 和 resume。原生历史只保留实际投递与读取的记录，当次注入的背景可从请求观察中核对。
 

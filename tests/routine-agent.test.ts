@@ -14,7 +14,8 @@ import { ROUTINE_TYPE, type RoutineResource } from "../plugins/personal/routine/
 import { resourceRef, changeAttempt } from "../plugins/personal/input/state.ts";
 import { reportWork } from "../plugins/personal/work/report.ts";
 import { reconcileRoutine } from "../plugins/personal/routine/reconcile.ts";
-import { finalizeExecution } from "../plugins/personal/execution/loop.ts";
+import { timerMessage } from "../plugins/personal/messages.ts";
+import { finalizeExecution, runInput } from "../plugins/personal/execution/loop.ts";
 import { deliver } from "../plugins/personal/route/delivery.ts";
 const definition = { kind: "routine" as const, title: "Watch", instruction: "Inspect changes", trigger: { cron: null, timezone: "UTC", event: "sample" } };
 const completed = { action: "done" as const, report: "Verified", notification: null, question: null, nextAt: null };
@@ -32,6 +33,16 @@ function setup(t: TestContext) {
   }
   return { aide, resources, context, get, active };
 }
+
+test("a rescheduled Routine keeps its new dueAt when an older timer reaches admission", async t => {
+  const { aide, resources, context, get } = setup(t);
+  const work = await aide.work("me").create({ ...definition, trigger: { cron: "0 9 * * *", timezone: "UTC", event: null } });
+  const dueAt = "2000-01-01T09:00:00Z";
+  const old = await resources.patchStatus(get(work.id), { nextTriggerAt: dueAt });
+  const next = await resources.patchStatus(old, { nextTriggerAt: "2100-01-01T09:00:00Z" });
+  await runInput(context, {} as ReconcileContext, old, "routine", timerMessage("Scheduled briefing", dueAt));
+  assert.deepEqual(get(work.id), next);
+});
 
 /** @case A timer occurrence needs an explicit report even with no Input; done retains the recurring mandate. */
 test("Routine report distinguishes done, ask and wait and preserves a concurrent pause", async t => {

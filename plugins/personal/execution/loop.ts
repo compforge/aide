@@ -22,6 +22,9 @@ export async function runInput(context: PluginContext, execution: ReconcileConte
   const current = await context.resources.get<unknown, LoopStatus>(resourceRef(owner));
   if (!current || current.metadata.deletionTimestamp || current.status.execution) return;
   if (current.kind === "Topic" && !isProcessingRoot(current as import("../topic/model.ts").TopicResource)) return;
+  // A concurrent reschedule or pause invalidates the selected Work activation.
+  const work = current.kind === "Task" || current.kind === "Routine";
+  if (work && current.metadata.resourceVersion !== owner.metadata.resourceVersion) return;
   const inputIds = [...new Set([...(inputId ? [inputId] : []), ...additionalInputIds])];
   if (inputIds.length > 20) throw new Error("Agent admission batch exceeds 20 Inputs");
   const inputs = await Promise.all(inputIds.map(id => context.resources.get<InputSpec, import("../input/model.ts").InputStatus>(inputRef(id))));
@@ -34,6 +37,8 @@ export async function runInput(context: PluginContext, execution: ReconcileConte
   try {
     await commitStatus(context.resources, [
       { operation: "patchStatus", resource: current, patch: { execution: { id: execution.executionId, startedAt, ...(inputs[0] ? { inputOrigin: inputs[0].spec.origin } : {}), admissionRevision: 0, observedGeneration: current.metadata.generation },
+        ...(work ? { waiting: null, idleSince: null, agentStoppedAt: null } : {}),
+        ...(current.kind === "Routine" ? { nextTriggerAt: null } : {}),
         ...(current.kind === "Topic" ? { lastError: null } : {}) } },
       ...(batch ? [] : inputs).map(input => ({ operation: "patchStatus" as const, resource: input!, patch: attemptPatch(input!, resourceRef(current), {
         executionId: execution.executionId, agent: undefined, startedAt, lastError: undefined, errorAt: undefined, retryable: undefined, nextAttemptAt: undefined,
@@ -63,7 +68,7 @@ export async function runInput(context: PluginContext, execution: ReconcileConte
     agent = await prepareAgent(context.resources, execution, current, target);
     if (current.kind === "Topic" && current.status.agent?.sessionId !== agent.sessionId)
       context.logger.info("Topic agent session bound", { attributes: { topicUid: current.metadata.uid, harness: target,
-        executionId: execution.executionId, previousSessionId: current.status.agent?.sessionId ?? null, sessionId: agent.sessionId! } });
+        executionId: execution.executionId, previousHarness: current.status.agent?.harness ?? null, previousSessionId: current.status.agent?.sessionId ?? null, sessionId: agent.sessionId! } });
     for (const input of current.kind === "Topic" && !batch ? inputs as Input[] : []) await changeDelivery(context.resources, input, execution.executionId, { agent });
     if (batch) {
       const admitted = await context.resources.get<BatchSpec, BatchStatus>(resourceRef(batch));
@@ -79,7 +84,7 @@ export async function runInput(context: PluginContext, execution: ReconcileConte
     }
     const material = inputIds.length ? inputMessage(prompt, execution.executionId, inputs as Input[], batch?.metadata.uid) : activation;
     const request = typeof material === "string" ? { prompt } : messagePrompt(material);
-    const result = await execution.verbs.harness({ ...agent, title: current.kind === "Route" ? "Route" : current.kind === "Topic" ? target === "gate" ? "Gate" : "Chief" : current.kind, ...request, timeoutMs: 172800_000 });
+    const result = await execution.verbs.harness({ ...agent, title: current.kind === "Route" ? "Route" : current.kind === "Topic" ? "Chief" : current.kind, ...request, timeoutMs: 172800_000 });
     completed = result.state === "success" && result.value.result.stopReason === "end_turn";
     if (result.agent?.sessionId) await saveAgent(context.resources, current, execution.executionId, result.agent);
     if (!completed) error = `Agent execution did not complete: ${result.state === "success" ? result.value.result.stopReason : result.state}`;

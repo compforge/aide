@@ -59,7 +59,7 @@ test("Usage HTTP serves the role dashboard, scoped SessionView and per-call deta
   const get = (path: string) => fetch("http://127.0.0.1:"+address.port+path);
   for (const asset of ["/usage","/usage.css","/usage.js"]) assert.equal((await get(asset)).status,200);
   const report = await (await get("/usage/report?window=7d&role=route")).json();
-  assert.equal(report.roles.length,6);
+  assert.deepEqual(report.roles.map((entry: { role: string }) => entry.role).sort(), ["chief", "route", "routine", "task", "weave"]);
   assert.equal(report.routeInputs, 1);
   assert.equal(report.minutes.reduce((sum: number, m: {tokens: number}) => sum + m.tokens, 0), 15);
   assert.ok(report.minutes.every((m: {at: number}) => m.at % 60_000 === 0));

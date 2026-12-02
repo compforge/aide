@@ -1,4 +1,4 @@
-import { isGateTopic } from "../topic/boundary.ts";
+import { isRootTopic } from "../topic/boundary.ts";
 import type { PluginContext, ReconcileContext } from "@compforge/aide-plugin";
 import { TOPIC_TYPE, type TopicResource, type TopicSpec, type TopicStatus } from "../topic/model.ts";
 import { topicPolicy } from "../topic/config.ts";
@@ -18,7 +18,7 @@ export async function releaseTopicAgent(context: PluginContext, execution: Recon
  */
 export async function collectTopic(context: PluginContext, topic: TopicResource, execution?: ReconcileContext) {
   const delay = { requeueAfterMs: 60_000 };
-  if (isGateTopic(topic)) return delay; // Gate keeps its conversation identity across idle periods.
+  if (isRootTopic(topic)) return delay; // Gate keeps its conversation identity across idle periods.
   if (topic.status.execution) return delay;
   const remaining = Date.parse(topic.status.lastInputAt ?? topic.metadata.creationTimestamp) + topicPolicy(context.instance.config.topic).idleMs - Date.now();
   if (remaining > 0) return { requeueAfterMs: Math.min(remaining, delay.requeueAfterMs) };

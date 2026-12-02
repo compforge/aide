@@ -7,8 +7,8 @@ import { ResourceAlreadyExists } from "@compforge/aide-plugin";
 import { NOTE_TYPE, type NoteSpec, type NoteStatus } from "../note/model.ts";
 import { noteRoot } from "../note/reconcile.ts";
 import { upsertOngoing } from "../ongoing/service.ts";
-import { readTopicRoot, readTopicInScope } from "../topic/tree.ts";
-import { isGateTopic } from "../topic/boundary.ts";
+import { readProcessingOwner, readTopicInScope } from "../topic/scope.ts";
+import { isRootTopic } from "../topic/boundary.ts";
 import { commitStatus } from "../status.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { TopicResource } from "../topic/model.ts";
@@ -41,7 +41,7 @@ const appendMaterial = z.object({ id: z.string().min(1).optional(), text: decisi
 function chiefDecision(topic: TopicResource, text: string, at: string) {
   const ref = resourceRef(topic);
   return {
-    spec: { origin: "chief" as const, originId: isGateTopic(topic) ? "personal.gate" : "personal.chief", text, topicId: topic.spec.id },
+    spec: { origin: "chief" as const, originId: isRootTopic(topic) ? "personal.gate" : "personal.chief", text, topicId: topic.spec.id },
     status: { topic: ref, route: { completedAt: at, result: { topics: [ref], reason: "Independent Chief decision" } },
       assess: { completedAt: at } },
   };
@@ -219,7 +219,7 @@ export class WorkService {
       }
       const handle = { ...input?.status.handle, [target.metadata.uid]: { resource: resourceRef(target), assignedAt: at, request } };
       try {
-        const root = supplement && !input ? await readTopicRoot(this.store.client, ref) : undefined;
+        const root = supplement && !input ? await readProcessingOwner(this.store.client, ref) : undefined;
         const [, saved] = await commitStatus(this.store.client, [
           { operation: "patchStatus", resource: target, patch: ongoing ? {} : { idleSince: null, agentStoppedAt: null } },
           input ? { operation: "patchStatus", resource: input, patch: { handle } }

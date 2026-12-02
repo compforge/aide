@@ -23,6 +23,7 @@ export function describeInput({ metadata, spec, status }: Input, material = fals
     `Received: ${metadata.creationTimestamp}`,
   ];
   if (!material && status.batchId) lines.push(`Scheduling batch UID: ${status.batchId}\nBatched at: ${status.batchAt}`);
+  if (status.initialTopic && status.initialTopic.uid !== status.topic?.uid) lines.push(`First received by Topic: ${status.initialTopic.uid}`);
   if (status.topic) lines.push(`Material Topic: ${status.topic.uid}`);
   if (status.assess?.topic) lines.push(`Processing Topic: ${status.assess.topic.uid}`);
   if (spec.handoff) lines.push(`Handoff: ${JSON.stringify(spec.handoff)}\nDomain owns this request. Reply with say(respondToInputId=the delegated Input ID). Preserve original user evidence and authorization.`);

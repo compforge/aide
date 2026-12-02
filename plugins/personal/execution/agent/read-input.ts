@@ -1,3 +1,5 @@
+import { isGateInput } from "../../input/conversation.ts";
+import { recentInvitations } from "../../input/invitations.ts";
 import type { ResourceRef } from "@compforge/aide-plugin";
 import { chiefInputs } from "../../chief/inputs.ts";
 import { batchForInput } from "../../batch/view.ts";
@@ -21,7 +23,8 @@ export function readRouteInput(store: Store, owner: ResourceRef, id: string | un
     attention: inputAttention(i.spec), status: attemptOf(i, owner) })), nextOffset: offset + 20 < inputs.length ? offset + 20 : null };
   const input = inputs.find(i => i.metadata.name === id);
   if (!input) throw new Error("Input is not attached to this resource");
-  return { inputId: id, batch: batchForInput(store.resources, input), attention: inputAttention(input.spec),
+  const gate = isGateInput(input.spec) && input.status.initialTopic && store.topics.byRef(input.status.initialTopic);
+  return { ...(gate && { recentInvitations: recentInvitations(store, gate) }), inputId: id, batch: batchForInput(store.resources, input), attention: inputAttention(input.spec),
     status: attemptOf(input, owner), ...evidencePage([input], offset) };
 }
 

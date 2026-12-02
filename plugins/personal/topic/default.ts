@@ -1,4 +1,4 @@
-import { ensureGateTopic } from "../gate/topic.ts";
+import { ensureGateTopic } from "./root.ts";
 import { resourceRef } from "../input/state.ts";
 import type { ResourceClient } from "@compforge/aide-plugin";
 import { digest } from "../identity.ts";

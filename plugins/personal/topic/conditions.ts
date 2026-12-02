@@ -1,4 +1,4 @@
-import { isGateTopic, isGateParent } from "./boundary.ts";
+import { isRootTopic, isRootTopicRef } from "./boundary.ts";
 import type { PluginContext, ResourceClient, Watch } from "@compforge/aide-plugin";
 import { patchStatus } from "../status.ts";
 import { TOPIC_TYPE, type TopicResource, type TopicSpec, type TopicStatus } from "./model.ts";
@@ -15,7 +15,7 @@ export async function refreshTopicActivity(resources: ResourceClient, topic: Top
 
 export function activityWatch(): Watch {
   const parents = (...topics: TopicResource[]) => [...new Map(topics.flatMap(topic =>
-    topic.spec.parentRef && !isGateParent(topic.spec.parentRef) ? [topic.spec.parentRef] : [])
+    topic.spec.parentRef && !isRootTopicRef(topic.spec.parentRef) ? [topic.spec.parentRef] : [])
     .map(ref => [ref.uid, { name: ref.name, namespace: ref.namespace }])).values()];
   return { resourceType: TOPIC_TYPE, handler: {
     create: async ({ object }) => parents(object as TopicResource),
@@ -31,7 +31,7 @@ export function activityWatch(): Watch {
 export function registerTopicObservations(context: PluginContext) {
   context.controllers.register({ name: "activity", resourceType: TOPIC_TYPE, maxConcurrency: 4, watches: [activityWatch()],
     async reconcile(_execution, topic: TopicResource) {
-      if (isGateTopic(topic) || topic.metadata.deletionTimestamp) return;
+      if (isRootTopic(topic) || topic.metadata.deletionTimestamp) return;
       let updated;
       try { updated = await refreshTopicActivity(context.resources, topic); }
       catch (error) {

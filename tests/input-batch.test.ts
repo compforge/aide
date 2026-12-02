@@ -8,7 +8,7 @@ import { secretaryFixture } from "./secretary-fixture.ts";
 import { cancelBatch } from "../plugins/personal/batch/reconcile.ts";
 import { prepareInputs } from "../plugins/personal/secretary/batching.ts";
 import { prepareSecretary } from "../plugins/personal/secretary/reconcile.ts";
-import { selectChiefIntake } from "../plugins/personal/chief/intake.ts";
+import { selectChiefIntake } from "../plugins/personal/secretary/intake.ts";
 import { batchById, batchMembers } from "../plugins/personal/batch/members.ts";
 import { recordDelivery, recoverInputDeliveries } from "../plugins/personal/chief/delivery.ts";
 import { BATCH_TYPE, type BatchSpec, type BatchStatus } from "../plugins/personal/batch/model.ts";

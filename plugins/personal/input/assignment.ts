@@ -1,4 +1,5 @@
-import { followGateHandoff, gateReplyWatch } from "../gate/follow-through.ts";
+import { gateDelegation } from "./conversation.ts";
+import { followGateHandoff, gateReplyWatch } from "./handoff-notice.ts";
 import { batchDelivery } from "../batch/membership.ts";
 import { batchById, batchMembers } from "../batch/members.ts";
 import { BATCH_TYPE, batchFinished, type Batch } from "../batch/model.ts";
@@ -7,7 +8,7 @@ import { retryOnConflict, type PluginContext, type ResourceValidationContext, ty
 import { INPUT_TYPE, deliveryFinished } from "./model.ts";
 import { resourceRef, type Input } from "./state.ts";
 import { patchStatus } from "../status.ts";
-import { readTopicRoot } from "../topic/tree.ts";
+import { readProcessingOwner } from "../topic/scope.ts";
 import { requireProcessingRoot, requireTopic } from "../topic/ownership.ts";
 
 /** @spec Assignment is separate from material ownership and never resets admission or completion.
@@ -19,7 +20,7 @@ export async function assignInput(context: Pick<PluginContext, "resources" | "lo
     const current = await context.resources.get<Input["spec"], Input["status"]>(resourceRef(input));
     if (!current) return;
     if (current.status.batchId || current.metadata.deletionTimestamp || !current.status.topic || !current.status.assess || current.status.assess.completedAt || current.status.assess.executionId) return;
-    const root = await readTopicRoot(context.resources, current.status.topic);
+    const root = await readProcessingOwner(context.resources, current.status.topic);
     if (!root || current.status.assess?.topic?.uid === root.metadata.uid) return;
     await patchStatus(context.resources, current, { assess: { ...current.status.assess, topic: resourceRef(root) } });
     context.logger.info("Input processing assigned", { attributes: { inputId: current.metadata.name,
@@ -60,7 +61,7 @@ export function registerInputs(context: PluginContext) {
   const changed: Watch = { resourceType: INPUT_TYPE, handler: { create: async () => [], delete: async () => [], update: async ({ oldObject, newObject }) => {
     const a = oldObject as Input, b = newObject as Input;
     return a.status.topic?.uid !== b.status.topic?.uid || a.status.batchId !== b.status.batchId ||
-      (b.spec.handoff?.requestId && JSON.stringify(a.status.assess) !== JSON.stringify(b.status.assess)) || (!!a.status.assess?.topic && !b.status.assess?.topic)
+      (gateDelegation(b)?.requestId && JSON.stringify(a.status.assess) !== JSON.stringify(b.status.assess)) || (!!a.status.assess?.topic && !b.status.assess?.topic)
       ? [{ name: b.metadata.name, namespace: b.metadata.namespace }] : [];
   } } };
   const members = async (batch: Batch) => (await batchMembers(context.resources, batch)).map(i => ({ name: i.metadata.name, namespace: i.metadata.namespace }));

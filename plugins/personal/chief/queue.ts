@@ -3,12 +3,12 @@ import { INPUT_TYPE, isInternalInput, InputAttention, deliveryFinished, delivery
 import { inputExpired } from "../input/retention.ts";
 import type { Input } from "../input/state.ts";
 import type { TopicResource } from "../topic/model.ts";
-import { isProcessingRoot, isRootTopic } from "../topic/boundary.ts";
+import { isProcessingRoot, isDomainTopic } from "../topic/boundary.ts";
 
 /** Prepared queue order is shared by initial admission and in-flight delivery. */
 export async function preparedInputs(resources: ResourceReader, owner: Readonly<TopicResource>, limit = 10, businessOnly = false, retryDelayMs = 60_000) {
   if (!isProcessingRoot(owner)) return [];
-  const domain = isRootTopic(owner);
+  const domain = isDomainTopic(owner);
   const result: Input[] = [];
   for (const attention of [InputAttention.Immediate, InputAttention.High, InputAttention.Normal]) {
     const matchIndex = { name: "assessReadyArrival", value: JSON.stringify([owner.metadata.uid, attention]) };

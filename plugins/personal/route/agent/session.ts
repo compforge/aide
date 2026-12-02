@@ -1,4 +1,4 @@
-import { isRootTopic } from "../../topic/boundary.ts";
+import { isDomainTopic } from "../../topic/boundary.ts";
 import { identityBackground } from "../../execution/agent/identity.ts";
 import { topicCandidatePage } from "../../background.ts";
 import { Background as RouteBackground } from "../background.ts";
@@ -33,7 +33,7 @@ export function routeSession(scope: ExecutionScope, config: PiConfig, store: Sto
       plugins.executionVerbs(route.status.execution.id, {});
       return route;
     };
-    return createRouteAgent({ ...options, config, scope: `route:${initial.metadata.uid}`, background: identityBackground(persons, () => { active(); return new RouteBackground(store); }), port: {
+    return createRouteAgent({ ...options, config, owner: { ...ref, uid: ref.uid! }, background: identityBackground(persons, () => { active(); return new RouteBackground(store); }), port: {
       topics: (offset, query, parentUid) => {
         active();
         const page = topicCandidatePage(store, offset, query, parentUid);
@@ -52,10 +52,10 @@ export function routeSession(scope: ExecutionScope, config: PiConfig, store: Sto
         const topics = await resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE);
         const destinations = [...new Set(args.topicUids)].map(uid => {
           const c = topics.find(c => c.metadata.uid === uid && !c.metadata.deletionTimestamp);
-          if (!c || !isRootTopic(c)) throw new Error(`Root Topic no longer exists: ${uid}`);
+          if (!c || !isDomainTopic(c)) throw new Error(`Root Topic no longer exists: ${uid}`);
           return { name: c.metadata.name, uid };
         });
-        if (!destinations.length) destinations.push(await defaultDestination(context));
+        if (!destinations.length) destinations.push(await defaultDestination(context, input));
         await deliver(context, input, destinations, args.reason, agentCall(r.status, toolCallId), true);
         return { routed: args.inputId, topicUids: destinations.map(c => c.uid) };
       },

@@ -1,4 +1,4 @@
-import { isRootTopic } from "../topic/boundary.ts";
+import { isDomainTopic } from "../topic/boundary.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { TopicResource, TopicStatus } from "../topic/model.ts";
 import type { TopicReviewPolicy } from "../topic/config.ts";
@@ -28,7 +28,7 @@ export function idleReviewDelay(config: TopicReviewPolicy, count = 0): number {
 export function idleReviewSchedule(topic: Readonly<TopicResource>, config: TopicReviewPolicy) {
   const status = topic.status;
   const since = status.reviewCheckedAt ?? status.idleSince ?? topic.metadata.creationTimestamp;
-  const enabled = isRootTopic(topic) && !topic.metadata.deletionTimestamp && topicReview(topic.spec.review).enabled;
+  const enabled = isDomainTopic(topic) && !topic.metadata.deletionTimestamp && topicReview(topic.spec.review).enabled;
   let reset = enabled && config.backoff ? status.idleReviewReset ?? null : null;
   if (reset && reset.at <= since) reset = null;
   if (enabled && config.backoff && !reset && status.lastInputAt && status.lastInputAt > since)

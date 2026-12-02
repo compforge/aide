@@ -115,6 +115,8 @@ export interface InputStatus {
   retention?: { successSeconds: number; errorSeconds: number };
   conditions?: import("../conditions.ts").Condition[];
   organization?: import("../topic/ref.ts").Organization;
+  /** First Topic to receive this Input, retained through later transfers. */
+  initialTopic?: ResourceRef & { uid: string };
   /** Current ownership; routing receipts retain the initial decision. */
   topic?: ResourceRef & { uid: string };
   route?: Attempt & {

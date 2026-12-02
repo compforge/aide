@@ -9,6 +9,15 @@ export type InputMessage = {
   details: { deliveryId: string; inputs: InputMaterial[]; batchId?: string };
 };
 
+export type TimerMessage = { content: string; customType: "aide.timer"; details: { dueAt: string } };
+export type Activation =
+  | { kind: "input"; delivery: InputMessage["details"] }
+  | ({ kind: "timer" } & TimerMessage["details"]);
+
+export function timerMessage(content: string, dueAt: string): TimerMessage {
+  return { content, customType: "aide.timer", details: { dueAt } };
+}
+
 type SnapshotMessage<K extends string, D> = { customType: `aide.${K}`; content: string; details: D & { kind: K } };
 type WorkIdentity = { uid: string; version?: string | number };
 export type TopicMessage = SnapshotMessage<"topic", { uid: string; version?: string }>;

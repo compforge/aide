@@ -1,7 +1,7 @@
 import { newHarnessError } from "@compforge/aide-plugin";
 import { deliver } from "../plugins/personal/route/delivery.ts";
 import { routeByRules } from "../plugins/personal/route/rules.ts";
-import { larkAddress } from "../src/channel/address.ts";
+import { larkAddress, webAddress } from "../src/channel/address.ts";
 import { nextInput } from "../plugins/personal/execution/input.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
 import assert from "node:assert/strict";
@@ -59,6 +59,19 @@ test("rules preserve one stable binding and inherit the original Input without c
   assert.ok(aide.topics.input("followup", "a"));
   assert.equal(aide.topics.input("followup", "b"), undefined);
   assert.deepEqual(aide.topics.inputStore.list().filter(i => !i.status.route?.completedAt).map(i => i.metadata.name), []);
+});
+
+test("A terminal semantic routing failure returns the original direct request to Gate", async t => {
+  const { aide } = setup(t);
+  const ctx = context(aide), route = await seedRoute(aide);
+  await aide.topics.ensure("domain");
+  const input = await aide.topics.submit("unrouted", { origin: "channel", originId: "web", text: "我的请求", source: webAddress("gate") });
+  await ctx.resources.patchStatus(input, { route: { executionId: "failed", lastError: "cannot continue", retryable: false } });
+  await reconcileRoute(ctx, route);
+  const saved = aide.topics.inputStore.get("unrouted")!;
+  assert.ok(saved.status.route?.completedAt);
+  assert.equal(saved.status.initialTopic?.uid, aide.topics.resource("gate")!.metadata.uid);
+  assert.equal(saved.status.assess?.topic?.uid, saved.status.initialTopic?.uid);
 });
 
 test("Lark Source creates and reuses explicit topics without model routing or a default reply address", async t => {

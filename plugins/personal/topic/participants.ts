@@ -1,6 +1,6 @@
-import { isGateTopic, isProcessingRoot } from "../topic/boundary.ts";
-import type { TopicStore } from "../topic/store.ts";
-import { TOPIC_TYPE, type TopicSpec, type TopicStatus, type TopicResource } from "../topic/model.ts";
+import { isRootTopic, isProcessingRoot } from "./boundary.ts";
+import type { TopicStore } from "./store.ts";
+import { TOPIC_TYPE, type TopicSpec, type TopicStatus, type TopicResource } from "./model.ts";
 import { INPUT_TYPE, type InputSpec, type InputStatus } from "../input/model.ts";
 
 export interface GateParticipant { uid: string; id: string; name: string }
@@ -11,7 +11,7 @@ export class GateParticipantChanged extends Error {}
 export function selectedParticipant(store: TopicStore, uid: unknown, text: string) {
   const topic = typeof uid === "string" && store.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE, { matchIndex: { name: "uid", value: uid } })[0];
   if (topic && !topic.metadata.deletionTimestamp && isProcessingRoot(topic)) {
-    const name = isGateTopic(topic) ? "Gate" : topic.spec.name || topic.spec.id;
+    const name = isRootTopic(topic) ? "Gate" : topic.spec.name || topic.spec.id;
     const prefix = "@" + name, message = text.trimStart();
     if (message === prefix || (message.startsWith(prefix) && /^[\s，,:：]/u.test(message.slice(prefix.length)))) return name;
   }

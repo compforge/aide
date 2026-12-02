@@ -1,11 +1,11 @@
-import { isGateTopic } from "../topic/boundary.ts";
+import { isRootTopic } from "../topic/boundary.ts";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
 import { retryOnConflict, type PluginContext, type ResourceClient } from "@compforge/aide-plugin";
 import { digest } from "../identity.ts";
 import { resourceRef } from "../input/state.ts";
 import { TOPIC_TYPE, type TopicResource } from "../topic/model.ts";
-import { readTopicRoot } from "../topic/tree.ts";
+import { readProcessingOwner } from "../topic/scope.ts";
 import { topicPolicy } from "../topic/config.ts";
 import { NOTE_TYPE, noteMaxChars, noteVersion, noteTextVersion, type NoteResource } from "./model.ts";
 
@@ -23,7 +23,7 @@ const reference = (n: NoteResource) => ({ noteId: n.metadata.name, version: note
  * @link docs/personal/note.md
  */
 export async function refreshNotePressure(context: Pick<PluginContext, "resources" | "logger" | "instance">, topic: TopicResource) {
-  if (isGateTopic(topic)) return;
+  if (isRootTopic(topic)) return;
   const maxNotes = topic.spec.maxNotes ?? topicPolicy(context.instance.config.topic).maxNotes;
   await retryOnConflict(async () => {
     const current = await context.resources.get<TopicResource["spec"], TopicResource["status"]>(resourceRef(topic));
@@ -32,7 +32,7 @@ export async function refreshNotePressure(context: Pick<PluginContext, "resource
       context.resources.page<NoteResource["spec"], NoteResource["status"]>(NOTE_TYPE, { namespace: "v1", limit: maxNotes + 1, direction: "desc", matchIndex: { name: "pressureSubject", value: current.metadata.uid } }),
       context.resources.page<NoteResource["spec"], NoteResource["status"]>(NOTE_TYPE, { namespace: "v1", limit: 20, direction: "desc", matchIndex: { name: "oversizedSubject", value: current.metadata.uid } }),
     ]);
-    const root = notes.items.length > maxNotes || oversized.items.length ? await readTopicRoot(context.resources, resourceRef(current)) : undefined;
+    const root = notes.items.length > maxNotes || oversized.items.length ? await readProcessingOwner(context.resources, resourceRef(current)) : undefined;
     const previous = current.status.notePressure;
     if (!root) {
       if (previous) await context.resources.patch(current, { type: "json", value: [{ op: "remove", path: "/status/notePressure" }] }, { resourceVersion: current.metadata.resourceVersion });
@@ -63,7 +63,7 @@ export async function dueNotePressure(resources: ResourceClient, root: TopicReso
   for (const topic of page.items) {
     const pressure = topic.status.notePressure!;
     if (Date.parse(pressure.nextAt) > now) continue;
-    if ((await readTopicRoot(resources, resourceRef(topic)))?.metadata.uid !== root.metadata.uid) continue;
+    if ((await readProcessingOwner(resources, resourceRef(topic)))?.metadata.uid !== root.metadata.uid) continue;
     result.push({ uid: topic.metadata.uid, name: topic.spec.name, pressure });
   }
   return result;

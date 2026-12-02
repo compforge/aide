@@ -1,15 +1,15 @@
-import { isProcessingRoot, isGateParent } from "./boundary.ts";
+import { isProcessingRoot, isRootTopicRef } from "./boundary.ts";
 import { isDeepStrictEqual } from "node:util";
 import { INPUT_TYPE } from "../input/model.ts";
-import { readTopicRoot } from "./tree.ts";
+import { readProcessingOwner } from "./scope.ts";
 import { resourceRef } from "../input/state.ts";
 import type { PluginContext, Watch } from "@compforge/aide-plugin";
 import { TOPIC_TYPE, type TopicResource } from "./model.ts";
 
 export function topicWatch(context: PluginContext): Watch {
   const rootRequests = async (topic: TopicResource, previous?: TopicResource) => {
-    const refs = [!isProcessingRoot(topic) && topic.spec.parentRef ? topic.spec.parentRef : resourceRef(topic), ...(previous?.spec.parentRef && !isGateParent(previous.spec.parentRef) ? [previous.spec.parentRef] : [])];
-    const roots = await Promise.all(refs.map(ref => readTopicRoot(context.resources, ref)));
+    const refs = [!isProcessingRoot(topic) && topic.spec.parentRef ? topic.spec.parentRef : resourceRef(topic), ...(previous?.spec.parentRef && !isRootTopicRef(previous.spec.parentRef) ? [previous.spec.parentRef] : [])];
+    const roots = await Promise.all(refs.map(ref => readProcessingOwner(context.resources, ref)));
     return [...new Map([topic, ...(await Promise.all(refs.map(ref => context.resources.get<TopicResource["spec"], TopicResource["status"]>(ref)))), ...roots].filter((r): r is TopicResource => !!r).map(r => [r.metadata.uid, { name: r.metadata.name, namespace: r.metadata.namespace }])).values()];
   };
   return { resourceType: TOPIC_TYPE, handler: {

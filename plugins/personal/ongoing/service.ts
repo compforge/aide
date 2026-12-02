@@ -3,8 +3,8 @@ import { ResourceAlreadyExists, type ResourceClient } from "@compforge/aide-plug
 import { digest } from "../identity.ts";
 import { resourceRef } from "../input/state.ts";
 import { ResourceRefSchema } from "../topic/ref.ts";
-import { isGateTopic } from "../topic/boundary.ts";
-import { readTopicInScope } from "../topic/tree.ts";
+import { isRootTopic } from "../topic/boundary.ts";
+import { readTopicInScope } from "../topic/scope.ts";
 import type { TopicResource } from "../topic/model.ts";
 import { DEFAULT_CHECK_INTERVAL_MS, ONGOING_TYPE, OngoingSpecSchema, OngoingStatusSchema, ongoingView, type OngoingSpec, type OngoingStatus } from "./model.ts";
 
@@ -16,7 +16,7 @@ const UpdateSchema = z.object({
 
 export async function readOngoing(resources: ResourceClient, actor: TopicResource, id: string) {
   const matter = await resources.get<OngoingSpec, OngoingStatus>({ ...ONGOING_TYPE, namespace: "v1", name: id });
-  if (!matter || matter.metadata.deletionTimestamp || (!isGateTopic(actor) && !await readTopicInScope(resources, actor, matter.spec.topic.uid)))
+  if (!matter || matter.metadata.deletionTimestamp || (!isRootTopic(actor) && !await readTopicInScope(resources, actor, matter.spec.topic.uid)))
     throw new Error("Ongoing is unavailable in this Chief's scope");
   return matter;
 }
