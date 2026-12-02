@@ -12,7 +12,7 @@ Note 为主题与人物的长期认识、主题组织提供依据，提炼主线
 
 Chief 先决定当前 Input 是否需要回应或行动。预期还有下文、值得持续跟进的事项用 Ongoing 承接；Task 和 Routine 通过办理报告记录本轮结果。办理中遇到值得留存的事实或方法，Chief 可顺手写一篇普通 Note 草稿。分类明确时填写 nature，拿不准时留空。即使已填写 nature，这个版本也要等 curate 核对后才算梳理过。
 
-Secretary 把同一 root Topic 下有实质变化的普通 Note 放进同一份梳理议程。默认攒到 8 篇或最早一篇等满 15 分钟就申请一次 `aide:curate`。正文、归属、关联对象、披露范围、nature 变化都值得再看。改名或调整篇幅预算沿用上次梳理结果。工作量、子摘要变化与预算压力也可以触发梳理。
+Secretary 把同一 domain Topic 下有实质变化的普通 Note 放进同一份梳理议程。默认攒到 8 篇或最早一篇等满 15 分钟就申请一次 `aide:curate`。正文、归属、关联对象、披露范围、nature 变化都值得再看。改名或调整篇幅预算沿用上次梳理结果。工作量、子摘要变化与预算压力也可以触发梳理。
 
 Chief 处理 `aide:curate` 时，对照相关 Input、Work 和其他 Note 核对事实，为保留的内容选定 `nature`，按需纠正早先的判断、拆开混杂的事项或合并重复记录。若现有内容和分类已经恰当，核对后即可确认当前版本。Chief 在 `confirm_curated_notes` 中提交实际梳理过的普通 Note 及其最终版本，包括拆分、合并的目标。如果草稿里还有要办的事，先查已有 Work。在授权范围内追加材料、更新 Ongoing，或引用这篇 Note 创建合适的责任。确认 Work 已承接后，保留 Note 中仍有独立价值的事实与方法；整篇仅重复工作安排时可以退役。
 
@@ -88,7 +88,7 @@ recent 展示排除 summaryOf 非空的 Note，摘要通过独立位置展示；
 
 ## 工具与并发
 
-Chief 的 upsert_note 新建时可指定 topicId，目标必须在当前责任树内；省略时挂在当前 Chief 的 root Topic。更新已有 noteId 时只编辑内容与分类、人物等关联，保留原 subject，不因 Chief 当前在 root 执行而迁移；改变归属使用 move_note。此语义不随 Input.origin 改变。Work Agent 默认并且只可写自身。people 省略保留已有值，[] 明确清空；不能凭姓名猜测 UID。
+Chief 的 upsert_note 新建时可指定 topicId，目标必须在当前责任树内；省略时挂在当前 domain Topic。更新已有 noteId 时只编辑内容与分类、人物等关联，保留原 subject，不因 domain Chief 当前的执行位置而迁移；改变归属使用 move_note。此语义不随 Input.origin 改变。Work Agent 默认并且只可写自身。people 省略保留已有值，[] 明确清空；不能凭姓名猜测 UID。
 
 不传 noteId 时创建，不需要版本；同一执行内相同 tool-call identity 使用同一 Note 名称，重试返回已有 Note，不能覆盖较新的进展。传 noteId 时必须提交该 Note 的 version，由 UID、完整 spec 和内容更新时间计算。不存在或已淘汰的 ID 拒绝更新。相同内容不刷新年龄或版本。
 
@@ -104,7 +104,7 @@ Topic understandingVersion 纳入其查询窗口中 Note 的 UID 和版本。回
 
 ## 事项归位与提炼回顾
 
-move_note 接受 noteId、version、目标 subject 和 reason。当前 root Chief 可在责任树内移动 Note，来源和目标均在写入事务内校验，目标可以是 Topic / Task / Routine。移动保留 ID、正文、people 和内容更新时间，记录组织调整；subject 改变使内容版本变化。upsert_note 专注内容维护，已有 Note 的归位使用 move_note。
+move_note 接受 noteId、version、目标 subject 和 reason。当前 domain Chief 可在责任树内移动 Note，来源和目标均在写入事务内校验，目标可以是 Topic / Task / Routine。移动保留 ID、正文、people 和内容更新时间，记录组织调整；subject 改变使内容版本变化。upsert_note 专注内容维护，已有 Note 的归位使用 move_note。
 
 curate 核对普通 Note 的证据与分类，organize 调整材料在 Topic 树中的归属。Chief 通过 `aide:summary` 单独复核某个对象的默认认识。对新材料，判断下次因另一件事接触这个对象时是否值得默认读到；对已有摘要，核对每项判断的依据、适用范围和确定程度。仍然准确时，完成复核即可。
 

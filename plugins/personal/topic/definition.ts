@@ -99,7 +99,7 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
       throw new Error("Topic understanding changed before organization");
     if (previous.spec.id !== current.spec.id || previous.spec.topicKey !== current.spec.topicKey) throw new Error("Topic identity is immutable");
     if (!isProcessingRoot(current) && current.status.execution && current.status.execution.id !== previous.status.execution?.id)
-      throw new Error("Only a root Topic can start Chief");
+      throw new Error("Only the root Topic or a domain Topic can start a Chief");
     validateDefault(current, context, previous);
     guardTopicOrganization(current, context, previous);
   }, delete: (resource, context) => {

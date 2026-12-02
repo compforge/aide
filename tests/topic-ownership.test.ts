@@ -109,7 +109,7 @@ test("Concurrent grouping fences Chief material moves without partial ownership 
     }
     return f.resources.commit(writes);
   } };
-  await assert.rejects(moveMaterial(resources, f.root(), { kind: "Input", id: "race", topicUid: child.metadata.uid, reason: "Move" }), /active root Chief/);
+  await assert.rejects(moveMaterial(resources, f.root(), { kind: "Input", id: "race", topicUid: child.metadata.uid, reason: "Move" }), /active domain Chief/);
   assert.deepEqual(f.aide.topics.inputStore.get("race")!.status.topic, fact.status.topic);
 });
 
@@ -179,7 +179,7 @@ test("Transaction checks detect changed intermediate ancestry and expired Chief 
       } else await f.resources.patchStatus(f.root(), { execution: { id: "replacement", startedAt: new Date().toISOString() } });
       return f.resources.commit(writes);
     } };
-    await assert.rejects(moveMaterial(resources, f.root(), { kind: "Input", id: input.metadata.name, topicUid: target.metadata.uid, reason: "Move" }), /outside the current root|active root Chief/);
+    await assert.rejects(moveMaterial(resources, f.root(), { kind: "Input", id: input.metadata.name, topicUid: target.metadata.uid, reason: "Move" }), /outside the current root|active domain Chief/);
     assert.deepEqual(f.aide.topics.inputStore.get(input.metadata.name)!.status.topic, input.status.topic);
   }
 });

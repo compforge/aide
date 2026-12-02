@@ -52,7 +52,7 @@ export function routeSession(scope: ExecutionScope, config: PiConfig, store: Sto
         const topics = await resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE);
         const destinations = [...new Set(args.topicUids)].map(uid => {
           const c = topics.find(c => c.metadata.uid === uid && !c.metadata.deletionTimestamp);
-          if (!c || !isDomainTopic(c)) throw new Error(`Root Topic no longer exists: ${uid}`);
+          if (!c || !isDomainTopic(c)) throw new Error(`Domain Topic no longer exists: ${uid}`);
           return { name: c.metadata.name, uid };
         });
         if (!destinations.length) destinations.push(await defaultDestination(context, input));

@@ -22,7 +22,7 @@ import { ReplayTimeoutSchema, settleMs } from "./config.ts";
 export const replayTools = new Set([
   "read_input", "say", "list_topics", "read_topic", "group_topics", "route_input",
   "list_persons", "read_person", "upsert_note", "list_work", "read_work", "list_connectors",
-  "read_message", "read_chat_messages", "read_thread_messages", "memory_search", "session_search",
+  "read_message", "read_chat_messages", "read_thread_messages",
 ]);
 
 /** @spec Only snapshot reads and local Personal mutations are callable. No native filesystem/shell, work mutation or external delivery.

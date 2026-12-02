@@ -230,7 +230,7 @@ test("Weave advances only the bounded snapshot and retries interrupted analysis"
 
 
 
-test("Root Chief admits urgent and observed business as separate bounded tasks with independent receipts", async t => {
+test("Domain Chief admits urgent and observed business as separate bounded tasks with independent receipts", async t => {
   const f = fixture(t);
   for (let i = 0; i < 10; i++) await f.input(`batch-${i}`, "batch");
   const root = f.aide.topics.byKey("batch")!;

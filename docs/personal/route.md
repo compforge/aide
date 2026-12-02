@@ -38,9 +38,9 @@ agent 保存原生会话引用，execution 保存当前执行。待路由材料�
 
 “持续运行”指复用同一原生上下文，没有输入时可以空闲。空闲时通过 harness verb 的 prompt 启动；运行中，默认 Controller 先保存 Input 的 execution 接纳记录，再经同一个 verb 调用原生 followUp，immediate 则调用 steer。多条 Input 可以在同一 invocation 中分别通过 route_input 完成。明确拒绝才释放接纳记录，结果不确定时保留证据；当前大部分 immediate 带明确 topicKey 或 topicId，会先被规则直接分派。模型等待不阻塞默认 Controller 的规则处理。
 
-Gate 单聊先记录首次接收方，唯一点名直接投给目标，普通消息走语义路由，全局职责留给 Gate。语义路由进入不可重试的失败状态时，协调器把原 Input 交回 Gate，并保留失败记录。其余来源先处理 Input.topicKey：复用一个可接纳 Topic，缺失时创建独立 ID 的来源 Topic。显式 topicId 用于 Web 选择；新 Web 主题可创建，其他显式引用必须存在。无 key 和显式目标时，可以继承 originalInputId 的稳定归属；否则从 root 候选做语义路由。前置 Input 尚未决定只表示证据缺失，不构成等待依赖。
+Gate 单聊先记录首次接收方，唯一点名直接投给目标，普通消息走语义路由，全局职责留给 Gate。语义路由进入不可重试的失败状态时，协调器把原 Input 交回 Gate，并保留失败记录。其余来源先处理 Input.topicKey：复用一个可接纳 Topic，缺失时创建独立 ID 的来源 Topic。显式 topicId 用于 Web 选择；新 Web 主题可创建，其他显式引用必须存在。无 key 和显式目标时，可以继承 originalInputId 的稳定归属；否则从 候选 domain Topic做语义路由。前置 Input 尚未决定只表示证据缺失，不构成等待依赖。
 
-Channel 与 Source 的同源 key 使用相同规则，详见 [Lark](../connector/lark-messages.md#topic-创建与归属)。有 key 的来源 Topic 不自动获得默认回复地址。规则未命中且没有存活非 Default root 时直接投给 Default；没有 Default 时建立它。
+Channel 与 Source 的同源 key 使用相同规则，详见 [Lark](../connector/lark-messages.md#topic-创建与归属)。有 key 的来源 Topic 不自动获得默认回复地址。规则未命中且没有存活非 Default 的 domain Topic 时直接投给 Default；没有 Default 时建立它。
 
 ### 恢复、重试与保留
 
@@ -56,26 +56,25 @@ Input 自身保护未完成的 route、assess、handle。全部完成后才进�
 
 | 工具 | 用途 |
 | --- | --- |
-| `list_topics({ offset?, query?, parentUid? })` | 默认返回根主题；支持按名称/摘要搜索，以及某个父主题的直接子节点 |
+| `list_topics({ offset?, query?, parentUid? })` | 默认返回 domain Topic；支持按名称/摘要搜索，以及某个父主题的直接子节点 |
 | `read_input({ inputId?, offset? })` | 分页查看事实或待路由项及尝试记录 |
 | `route_input({ inputId, topicUids, reason })` | 原子提交完整路由决定；空目标数组对 Gate 单聊表示 Gate，对其他来源表示 Default |
-| `memory_search`、`session_search` | 检索共享记忆与历史 |
 
-`route_input` 仅提供给 Route。工具验证本次 execution 确实接纳了 Input，目标必须是现存 Topic UID。一次事务写入 `Input.status.topic`、`Input.status.route.result`、completedAt 和一条全局空 `assess`；status.initialTopic 固定首次接收方，status.topic 是唯一的当前归属，route.result 保存初次路由判断。沿 parentRef 找 root，Weave 归组不搬迁 Input，Chief 可以在树内细化归属；建立 assess 即完成路由，Chief 接纳另由 Topic Reconcile 竞争。目标版本检查与写入处于同一事务，删除或替换目标不能导致误投。
+`route_input` 仅提供给 Route。工具验证本次 execution 确实接纳了 Input，目标必须是现存 Topic UID。一次事务写入 `Input.status.topic`、`Input.status.route.result`、completedAt 和一条全局空 `assess`；status.initialTopic 固定首次接收方，status.topic 是唯一的当前归属，route.result 保存初次路由判断。沿 parentRef 找到负责办理的 Topic，Weave 归组不搬迁 Input，Chief 可以在树内细化归属；建立 assess 即完成路由，Chief 接纳另由 Topic Reconcile 竞争。目标版本检查与写入处于同一事务，删除或替换目标不能导致误投。
 
 已完成的重复调用不改分派结果、不重置 assess。工具调用成功才表示路由完成；模型结束或说“已分派”不算确认。运行时确认 Chief 收到材料，`say` 另行产生 Output。
 
 ### 连续上下文与记忆
 
-Route 与 Chief 隔离原生上下文、共用 Hermes 长期记忆；Route 只读检索，Chief 可积累记忆。当前资源事实和用户纠正优先于历史；记忆和外部输入不授予执行权限。原生历史、压缩和恢复由 Harness 管理；Route Operator 在 `status.agent` 保存下次调用所需的配置名和原生会话引用。
+Route 读取当前 Topic 目录和 summary 来判断归属，Route 与 Chief 各自续接原生会话。当前资源事实和用户纠正优先于历史；记忆和外部输入不授予执行权限。原生历史、压缩和恢复由 Harness 管理；Route Operator 在 `status.agent` 保存下次调用所需的配置名和原生会话引用。
 
 ### Context View
 
-system 包含助理身份、归属约束与 Route 固定规则；user 背景包含 Me 身份认识和 root 候选，随后是本轮 Input。以下大纲展示动态背景与历史的关系。
+system 包含助理身份、归属约束与 Route 固定规则；user 背景包含 Me 身份认识和 候选 domain Topic，随后是本轮 Input。以下大纲展示动态背景与历史的关系。
 
 #### 上下文组织与优化
 
-每个候选 root 占一个条目：身份 UID，以及有则展示的名称、summary、近期活动和[近期相关人物](chief.md#近期相关人物)预览。名称最多 200 字符、summary 最多 2000 字符；近期活动从子树 Input、Work 进展和 Topic Note 中选最近 3 条，每条最多 240 字符。通过归属与父子关系索引查询，自动上下文不加载历史正文；目录同时受分页条数和字符预算限制，缺失详情按需读取。
+每个候选 domain Topic 占一个条目：身份 UID，以及有则展示的名称、summary、近期活动和[近期相关人物](chief.md#近期相关人物)预览。名称最多 200 字符、summary 最多 2000 字符；近期活动从子树 Input、Work 进展和 Topic Note 中选最近 3 条，每条最多 240 字符。通过归属与父子关系索引查询，自动上下文不加载历史正文；目录同时受分页条数和字符预算限制，缺失详情按需读取。
 
 上下文组织是后续效果优化的重点。固定职责属于 system；会变化的候选信息属于业务背景，以 Pi custom message 投影，LLM 侧是 user；业务 Input 以独立的 aide.input 进入会话，在模型侧呈现为 user 消息。当前按以下结构准备每次模型请求，v1 / v2 只表示内容变化，不是 CRD 版本字段：
 
@@ -105,7 +104,7 @@ Route 使用本资源目录下的 [Background](../../plugins/personal/route/back
 
 背景前缀在每次模型请求前从资源刷新，覆盖连续调用中的工具后续轮次、followUp 和 steer。内容不变时前缀不变；变化后替换旧材料，不在历史中反复追加快照。它不进入 transcript 或历史摘要，压缩和重启后重新从资源构建。`system.sections` 仍可用于固定系统结构，业务数据不因常驻而成为系统指令。机制见 [Pi 当前业务背景](../harness/pi.md#当前业务背景)。
 
-默认候选来自存活、未处于准备/交接状态的 root Topic，按 UID 稳定排序，每个 summary 最多预览 2000 字符；快照按 20 项和约 16000 个 JSON 字符限制，附 total / nextOffset，通过 list_topics 搜索相关候选或下钻子主题，不要求遍历全目录。catalogFingerprint 根据已加载的 Topic 目录与认识版本计算；fingerprint 只覆盖本页实际返回内容。活动和人物名称仅为当前页候选按需查询，未展示项的派生变化不要求全目录展开。需要依赖旧页时重新读取，指纹不持久化，也不表示模型已经阅读。目标提交时仍检查当前资源，名称和 summary 都不授予权限。
+默认候选来自存活、未处于准备/交接状态的 domain Topic，按 UID 稳定排序，每个 summary 最多预览 2000 字符；快照按 20 项和约 16000 个 JSON 字符限制，附 total / nextOffset，通过 list_topics 搜索相关候选或下钻子主题，不要求遍历全目录。catalogFingerprint 根据已加载的 Topic 目录与认识版本计算；fingerprint 只覆盖本页实际返回内容。活动和人物名称仅为当前页候选按需查询，未展示项的派生变化不要求全目录展开。需要依赖旧页时重新读取，指纹不持久化，也不表示模型已经阅读。目标提交时仍检查当前资源，名称和 summary 都不授予权限。
 
 没有非 Default 候选时通过确定性规则分派。其它场景的优化重点是：是否反复读取未变的目录、是否遗漏候选变化、是否被旧 summary 误导，以及每条 Input 的模型调用、上下文 token、缓存表现和完成耗时。动态前缀会影响缓存，当前只保证结构和内容稳定，不承诺具体 provider 的缓存命中率。
 

@@ -362,7 +362,7 @@ Input 的时间策略位于 `plugins.personal.input.retention`：`successSeconds
 
 去重回执独立限量并在窗口到期后清理。窗口内的重复 Input 只确认已接收，不重新创建或执行；窗口外不承诺永久去重。源水位与待提交引用共同保护 Source 的恢复过程。
 
-这些阈值约束持久 Resource 的逻辑载荷。SQLite 页、索引、WAL，以及 Connector 调用日志、诊断日志、原生 Harness 历史和 Hermes 记忆有各自的存储生命周期；它们不计入此处的 Resource 字节数。
+这些阈值约束持久 Resource 的逻辑载荷。SQLite 页、索引、WAL，以及 Connector 调用日志、诊断日志、原生 Harness 历史有各自的存储生命周期；它们不计入此处的 Resource 字节数。
 
 ## Route 连续分类与模型
 
@@ -375,7 +375,7 @@ plugins:
 
 规则命中立即投递；未命中交给持续复用原生上下文的 Route loop。contextChars 限制新 Input 预览；read_input 提供全文，list_topics 分页读取当前目录。route_input 在同一事务提交唯一当前归属、首次路由回执和 assess，具体契约见 [Route](personal/route.md)。
 
-`harnesses.route.model` 可以独立选择模型，字段同 Pi 的 model；未声明时复用 Chief 启动配置。Route 不可设为 defaultHarness，只拥有路由、目录和共享记忆检索工具，不加载业务执行工具或技能。纯分类失败按输入退避重试，已经完成路由的输入不重复分派。
+`harnesses.route.model` 可以独立选择模型，字段同 Pi 的 model；未声明时复用 Chief 启动配置。Route 不可设为 defaultHarness，只拥有路由、Topic 目录和 Input 读取工具，不加载业务执行工具或技能。纯分类失败按输入退避重试，已经完成路由的输入不重复分派。
 
 
 ## Weave 主题整理
@@ -403,7 +403,7 @@ harnesses:
 
 [Topic 阈值](#topic-定时协调与回顾)只统计直属材料。maxUnfiledInput 包含已研判、无 topicKey 的业务 Input。maxInput 保留配置，当前策略使用 maxUnfiledInput。超限后 Secretary 通过 `aide:organize` 请求空闲 Chief 整理，同种请求去重并按 capacityCooldownSeconds 冷却。`aide:summary` 每 15 分钟检查一次，本轮需求持续等待可升 High。[容量与维护请求](personal/secretary.md#容量与维护请求)
 
-[Weave 的 maxRoots](#weave-主题整理)统计 Default 以外的领域 root。独立子树有 15 分钟观察期；没有合适归组时可以超过软目标。已有来源 topicKey 继续定位到原来的主题。[Topic](personal/topic.md)
+[Weave 的 maxRoots](#weave-主题整理)统计 Default 以外的domain Topic。独立子树有 15 分钟观察期；没有合适归组时可以超过软目标。已有来源 topicKey 继续定位到原来的主题。[Topic](personal/topic.md)
 
 ## Gate
 

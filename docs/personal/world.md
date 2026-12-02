@@ -6,7 +6,7 @@
 
 ## 从哪里进入这个世界
 
-所有 Topic 形成一棵树。Gate 是根，直属孩子是 domain，各领域可继续细分。Input、Note 和 Work 挂在对应位置。0.3.0 为控制唤醒成本，只让 Gate 和 domain 独立接收 Topic 层的工作，更深的 Topic 由所属 domain 的 Chief 承接。这是当前调度策略，树深和知识归属不受两层限制。
+所有 Topic 形成一棵树。Gate 是唯一的 root Topic，处理它的 Chief 称为 root Chief。每个直属孩子都是 domain Topic，处理它的 Chief 称为 domain Chief。各 domain Topic 可继续细分。Input、Note 和 Work 挂在对应位置。0.3.0 为控制唤醒成本，只让 Gate 和 domain 独立接收 Topic 层的工作，更深的 Topic 由所属 domain 的 Chief 承接。这是当前调度策略，树深和知识归属不受两层限制。
 
 | 组成 | 进入后能得到什么 | 持久位置 |
 | --- | --- | --- |
