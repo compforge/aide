@@ -185,6 +185,8 @@ export class Personal {
       if (topic.status.execution.inputOrigin === "aide:stow") return { accepted: false, reason: "not_running" };
       if (args.operation === "steer" && batch.some(i => !immediate(i.spec))) throw new Error("Only Immediate Inputs may steer Chief");
       const deliveryId = `${topic.status.execution.id}:${input.metadata.uid}`;
+      // @spec Input receipts retain the native binding. Context maintenance state belongs to the Topic.
+      const binding = topic.status.agent && { harness: topic.status.agent.harness, sessionId: topic.status.agent.sessionId };
       const startedAt = new Date().toISOString();
       try {
         await commitStatus(resources, [
@@ -192,7 +194,7 @@ export class Personal {
             execution: { ...topic.status.execution, admissionRevision: (topic.status.execution.admissionRevision ?? 0) + 1 },
           } },
           ...batch.map(i => ({ operation: "patchStatus" as const, resource: i, patch: { assess: { ...i.status.assess,
-            executionId: topic.status.execution!.id, startedAt, deliveryId, agent: topic.status.agent, lastError: undefined, errorAt: undefined, retryable: undefined,
+            executionId: topic.status.execution!.id, startedAt, deliveryId, agent: binding, lastError: undefined, errorAt: undefined, retryable: undefined,
           } } })),
         ]);
       } catch (error) { if (/processing assignment changed/.test(String(error))) {
