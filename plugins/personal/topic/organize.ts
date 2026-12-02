@@ -25,7 +25,7 @@ async function scope(resources: ResourceClient, actor: TopicResource) {
   const topics = await readProcessingScope(resources, resourceRef(actor));
   const root = topics[0];
   if (!root || !isDomainTopic(root) || !root.status.execution || root.status.execution.id !== actor.status.execution?.id)
-    throw new Error("Organization requires the active root Chief");
+    throw new Error("Organization requires the active domain Chief");
   return { root, topics };
 }
 export async function createChildTopic(resources: ResourceClient, actor: TopicResource, args: { parentUid?: string; name: string; reason: string }, callId: string) {

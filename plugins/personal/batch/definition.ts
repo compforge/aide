@@ -21,7 +21,7 @@ export const BatchDefinition: ResourceDefinition<BatchSpec, BatchStatus> = {
   validator: {
     create(batch, context) {
       if (batch.metadata.namespace !== "v1") throw new Error("Batch uses the Personal global namespace");
-      if (!isDomainTopic(requireTopic(batch.spec.topic, context))) throw new Error("Only a domain root can own a Batch");
+      if (!isDomainTopic(requireTopic(batch.spec.topic, context))) throw new Error("Only a domain Topic can own a Batch");
       if (batch.status.phase !== "preparing" || batch.status.assess) throw new Error("Batch must be created preparing");
     },
     update(previous, current, context) {

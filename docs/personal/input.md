@@ -91,7 +91,7 @@ Input Reconcile 监听 Batch 终态，按 batchId 将完成或失败回执投影
 
 Batch.status.phase 表达准备与调度阶段，status.assess 与 Input 使用同一执行、完成及错误回执结构；不另设 summary、error 或 finishedAt 同义字段。
 
-Chief 的首次 prompt、`list_inputs` 与 `read_input` 共用一个 inputId。普通项沿用 Input name，组批项使用 Batch UID，列表按项分页，详情按页展开成员证据。向已有委托转交材料时，以成员 inputId 指明原始来源。原生投递明确拒绝时仅将尚未完成的 Batch 退回 ready；结果不明时核对原生投递事实；已提交的 Batch 完成回执不会被覆盖。领域 root 拥有 Batch，由该领域的 Chief Reconcile 触发 Agent。
+Chief 的首次 prompt、`list_inputs` 与 `read_input` 共用一个 inputId。普通项沿用 Input name，组批项使用 Batch UID，列表按项分页，详情按页展开成员证据。向已有委托转交材料时，以成员 inputId 指明原始来源。原生投递明确拒绝时仅将尚未完成的 Batch 退回 ready；结果不明时核对原生投递事实；已提交的 Batch 完成回执不会被覆盖。domain Topic 拥有 Batch，由对应的 domain Chief Reconcile 触发 Agent。
 
 #### 保留与恢复
 
@@ -125,7 +125,7 @@ Task / Routine Watch Input.handle 并按自身 UID 索引读取未完成记录�
 
 ### 归属与 Chief 通知
 
-Input 由 Route 确定初始 Topic，Chief 可在树内调整当前归属。明确规则允许直接绑定子 Topic；无规则时 Route 只选择当前 root。Weave 不迁移绑定或研判记录。
+Input 由 Route 确定初始 Topic，Chief 可在树内调整当前归属。明确规则允许直接绑定子 Topic；无规则时 Route 在可选 domain Topic 中判断归属，Gate 的全局请求可留在 root Topic。Weave 不迁移绑定或研判记录。
 
 秘书通过 `assessReadyArrival` 按负责人、attention 和顺序查询未接纳 Input，跳过仍在重试冷却期的条目。
 
@@ -133,7 +133,7 @@ Input 由 Route 确定初始 Topic，Chief 可在树内调整当前归属。明�
 
 投递明确失败时，原条目按 Topic 的 trigger 间隔重试。Batch 冷却期间其他就绪 Batch 可以先行。已投递的条目保留首次时间，后续 provider 异常只影响 execution。重启恢复先核对资源回执和原生会话中的投递标识。已派发且缺少确认依据的条目保留结果未知的错误记录，供核查。
 
-`tests/input-admission.test.ts` 覆盖跨 root 竞争、初始 prompt 与 followUp 竞争、批次重选、明确拒绝、未知结果保留、重启恢复和归组后按树查询材料。
+`tests/input-admission.test.ts` 覆盖跨领域竞争、初始 prompt 与 followUp 竞争、批次重选、明确拒绝、未知结果保留、重启恢复和归组后按树查询材料。
 
 ## 读取、展示与保留
 
@@ -172,18 +172,18 @@ Output 只在其 inputIds 显式包含当前 Input 时关联，不按相邻顺�
 Input v1alpha6 使用 AddressRef 保存来源位置，并将内容归属和处理分派分开，投递检查使用 Note 的最终分类，Input 分类提供来源依据。Input 通过 sender 表示发言人，通过 source 表示场合，不声明 receivers。
 
 1. 挂载：明确定位或 Route 分类写入 status.topic（topic1），保留首次 route 回执。
-2. 分派：沿 topic1 的 parent 链找到当前 root，写入 status.assess.topic（topic2）。Route 完成后立即尝试确定性分派；独立 Input Reconcile 恢复中断、处理后续归属变化，不调用模型；直接交给 Routine 的订阅事件没有 assess 阶段，不因此额外触发 Chief。
+2. 分派：沿 topic1 的 parent 链找到负责接单的 Topic，写入 status.assess.topic（topic2）。Route 完成后立即尝试确定性分派；独立 Input Reconcile 恢复中断、处理后续归属变化，不调用模型；直接交给 Routine 的订阅事件没有 assess 阶段，不因此额外触发 Chief。
 3. 执行：唤醒 topic2，按分派索引有界选择待办；事务领取 executionId 后才向 Chief 投递，完成后保留 completedAt/result。
 
-`status.topic` 是归属事实，沿 parent 链计算当前 root 的成本为 O(h)。未领取 Input 的 `assess.topic` 是最终一致的负责人缓存，也是 root 查询待办的索引键。Input Reconcile 在缓存为空或与真实 root 不同时修正；领取事务沿真实祖先链校验，拒绝过期负责人并持久化缓存失效，随后重新分派。
+`status.topic` 是归属事实，沿 parent 链计算负责接单的 Topic 的成本为 O(h)。未领取 Input 的 `assess.topic` 是最终一致的负责人缓存，也是负责接单的 Topic 查询待办的索引键。Input Reconcile 在缓存为空或与当前负责人不同时修正；领取事务沿真实祖先链校验，拒绝过期负责人并持久化缓存失效，随后重新分派。
 
 每个 Topic 的接收 Reconcile 在固定周期及启动时检查祖先 UID/generation 指纹，发现变化后持久化 `assignmentRefresh`，通过 live 分页每轮最多检查 40 条直属未领取 Input，清空负责人后保存游标。指纹包含祖先 generation，连续移走又移回也会重新检查；中途再发生结构变化就按新指纹重开刷新。每个后代独立检查当前祖先链，不在 Watch 中执行子树扫描或一次性广播。parentRef/generation 本身是持久化的变化事实，漏掉通知也会由周期检查发现。
 
 刷新进度使用 Topic CAS，失败页面可以重复；已领取和已完成 Input 排除在刷新集合之外。缓存清空触发 Input Watch，Topic 每轮也按直属 unassigned 索引修复最多 40 条缺失缓存，覆盖通知丢失。普通材料移动将挂载变化与未领取缓存失效一起提交；这样在 live 游标之前移入的待办也可通过 unassigned 索引恢复。分派收敛的及时性受 Topic 协调周期和待办规模影响。
 
-`executionId / completedAt` 是处理事实。领取后保留实际接纳 Topic，结构变化不改写其负责人或执行记录，旧执行按原 executionId 收尾；新 root 不再自动领取。结果未知保留接纳身份，明确拒绝投递才可撤回该次领取。已处理材料下沉不重新研判，现有树内材料移动仍要求在途研判先完成。
+`executionId / completedAt` 是处理事实。领取后保留实际接纳 Topic，结构变化不改写其负责人或执行记录，旧执行按原 executionId 收尾；新的负责 Topic 不再自动领取。结果未知保留接纳身份，明确拒绝投递才可撤回该次领取。已处理材料下沉不重新研判，现有树内材料移动仍要求在途研判先完成。
 
-验证：tests/input-assignment.test.ts 覆盖分派恢复、祖先换 root 与移回、分批刷新中断恢复、缓存失效 Watch 与周期补偿、事务拒绝过期分派、旧执行收尾、直属容量和无树扫描的待办查询。
+验证：tests/input-assignment.test.ts 覆盖分派恢复、祖先改挂领域 与移回、分批刷新中断恢复、缓存失效 Watch 与周期补偿、事务拒绝过期分派、旧执行收尾、直属容量和无树扫描的待办查询。
 
 ### 输入事件身份
 

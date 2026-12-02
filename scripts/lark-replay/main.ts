@@ -13,7 +13,7 @@ const help = `Lark historical replay (private artifacts; no external delivery)
   npm run replay:lark -- report --run <directory>
 
 model.json uses Aide's Pi model schema; supply credentials through apiKeyEnv.
-Replay uses fresh Pi/Hermes state and no live connectors. Run directories must not already exist.
+Replay uses fresh Pi state and no live connectors. Run directories must not already exist.
 Batch timeout includes quiet confirmation and must be at least 5000ms.
 `;
 const required = (value: string | undefined, name: string) => {
@@ -71,15 +71,12 @@ export async function main(args = process.argv.slice(2)) {
     const previousUmask = process.umask(0o077), previousAgentDir = process.env.PI_CODING_AGENT_DIR;
     let initialized = false;
     // @spec Before the manifest is committed, initialization failure releases only this invocation's directory.
-    // @why Hermes needs isolation before runtime imports; restore globals on every exit and retain started-run evidence.
+    // @why Pi needs its run directory before runtime imports; restore globals on every exit and retain started-run evidence.
     // @link docs/e2e-lark-replay.md
     // @case tests/lark-replay.test.ts
     try {
       for (const sub of ["pi", "workspace", "state"]) mkdirSync(join(directory, sub), { mode: 0o700 });
       process.env.PI_CODING_AGENT_DIR = join(directory, "pi");
-      writeFileSync(join(directory, "pi", "hermes-memory-config.json"), JSON.stringify({
-        userMessageCustomTypes: ["aide.input"], reviewEnabled: false, correctionDetection: false, flushOnCompact: false, flushOnShutdown: false,
-      }));
       const { resolvePiConfig, PiModelConfigSchema } = await import("../../src/host/harness/pi/config.ts");
       const selection = PiModelConfigSchema.parse(modelInput);
       if (!selection.apiKeyEnv) throw new Error("Replay requires model.apiKeyEnv and fresh credentials, not ambient Pi auth");

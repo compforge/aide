@@ -14,7 +14,7 @@ Me 是被服务的人。Chief 和各专属 Agent 都以 Aide 的身份工作，�
 
 外部发生了什么、涉及谁、发生在哪里，分别由 [Input](input.md)、[Person](person.md) 和 [Address](address.md) 记录。Aide 处理这些材料后，值得复用的事实与方法沉淀为 [Note](note.md)，还要继续推进的事项记为 [Work](work.md)，决定对外表达的内容记为 [Output](output.md)。一条输入可以带来多种结果，也可以读过即止。
 
-[Topic](topic.md) 把相关材料和处理结果串在一起。同一个人或场合可以参与多个主题。外部来源可随 Input 提供稳定的 `topicKey`，Route 据此找到或建立 Topic。Aide 也可以为新事项创建主题，或把相关主题组织到同一个领域。领域 root 的 Chief 结合整个子树里的材料判断下一步。
+[Topic](topic.md) 把相关材料和处理结果串在一起。同一个人或场合可以参与多个主题。外部来源可随 Input 提供稳定的 `topicKey`，Route 据此找到或建立 Topic。Aide 也可以为新事项创建主题，或把相关主题组织到同一个领域。domain Chief 结合整个子树里的材料判断下一步。
 
 ![从本轮研判到下轮研判的两条泳道。办理线上，Chief 可当轮办妥、委托 Agent 或记录待跟进事项，按需对外沟通。认识线上，普通 Note 供下次按需查证，对象的 Summary Note 提供默认背景。](../assets/personal-flow.svg)
 
@@ -53,7 +53,7 @@ Chief 空闲时，Secretary 安排 `aide:summary` 复核一个 Topic、Person �
 | --- | --- |
 | 接收与归位 | [Route](route.md) 确定 Input 的 Topic。[Secretary](secretary.md) 将适合一起处理的 Deferred Input 组成 [Batch](input.md#batch)。 |
 | 处理与沟通 | [根 Topic 的 World](world.md) 承接 Me 的跨领域请求。[Chief](chief.md) 处理领域输入，按需沟通、安排 Work 或留下 Note 草稿。 |
-| 主题整理 | [Weave](weave.md) 组织相关领域。[Topic](topic.md) 保存父子关系，每个领域 root 的 Chief 处理其子树。 |
+| 主题整理 | [Weave](weave.md) 组织相关领域。[Topic](topic.md) 保存父子关系，每个 domain Chief 处理其子树。 |
 
 ## 角色与协作
 

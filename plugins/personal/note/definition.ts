@@ -168,7 +168,7 @@ export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
       const actor = context.get(writer.resource, writer.resource.uid);
       if (actor?.kind !== "Topic" || !after.status.organization || after.status.organization.reason.trim() === ""
         || !equalResourceValue(after.status.organization.from, before.spec.subject) || !equalResourceValue(after.status.organization.to, after.spec.subject))
-        throw new Error("Note move requires an active root Chief and an organization reason");
+        throw new Error("Note move requires an active domain Chief and an organization reason");
       const source = context.get(before.spec.subject, before.spec.subject.uid);
       const target = context.get(after.spec.subject, after.spec.subject.uid);
       if (!source || !target) throw new Error("Note move subject no longer exists");

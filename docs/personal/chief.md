@@ -28,7 +28,7 @@ Chief 有两个研判时机。**业务 Input 受理**从刚收到的消息、观
 
 Secretary 在根空闲时选择业务 Input，在 domain 空闲时选择业务 Input、就绪 Batch 或内部维护。选中维护才生成对应 Input。Chief 接收所选事项，按 origin 装配工具并办理。
 
-运行时在同一事务中占用 root execution 并接纳所选 Input 或 Batch。材料进入原生上下文时写入投递回执。执行结束后清除 execution，Topic Watch 触发秘书重新选单。会话和投递恢复见 [Input](input.md#归属与-chief-通知)。
+运行时在同一事务中占用接活 Topic 的 execution 并接纳所选 Input 或 Batch。材料进入原生上下文时写入投递回执。执行结束后清除 execution，Topic Watch 触发秘书重新选单。会话和投递恢复见 [Input](input.md#归属与-chief-通知)。
 
 Chief 运行中直接接收业务 Input，Immediate 使用 `steer`，High 和 Normal 使用 `followUp`。每份投递进入原生上下文时，Chief 按其 origin 与材料重新绑定工具和任务说明。上一条 Input 的实时回复流在此结束，新的 Immediate Channel 消息使用自己的回复流和收件地址。等待接纳的 Input 保留原回执。Secretary 同期可以封好 Deferred Batch；封批和派单见 [Secretary](secretary.md#deferred-归组)。
 
@@ -50,13 +50,13 @@ Chief 不为 Secretary 增加结果确认阶段。Batch 的终态由 Input Recon
 
 ### 会话释放
 
-Chief 按 `plugins.personal.topic.idleMs` 释放静默的原生会话，保留 Topic 的认识和树结构。删除或由 root 变为 child 时，关闭旧会话；运行中的旧执行先完成再交接。Gate 保留自己的对话身份，不参与领域静默回收。Topic 的淘汰资格与删除事务见 [Topic 生命周期](topic.md#生命周期)。
+Chief 按 `plugins.personal.topic.idleMs` 释放静默的原生会话，保留 Topic 的认识和树结构。领域被删除或改挂到另一领域时，关闭旧会话；运行中的旧执行先完成再交接。Gate 保留自己的对话身份，不参与领域静默回收。Topic 的淘汰资格与删除事务见 [Topic 生命周期](topic.md#生命周期)。
 
 ## Agent
 
 ### 与 Reconciler 的协作
 
-Route 确定归属。接收 Controller 刷新材料归属，agent Controller 按 root 串行选单并运行会话。Chief 按需维护 Note、Work 或创建 Output。
+Route 确定归属。接收 Controller 刷新材料归属，agent Controller 按接活 Topic 串行选单并运行会话。Chief 按需维护 Note、Work 或创建 Output。
 
 所有 Topic 共用 Chief 配置。Chief 的 Host session 工厂根据调用 scope 的 ResourceRef 校验 Topic UID，装配限定该会话范围的 WorkService 与工具。工具每次执行都重新确认当前 execution，不捕获过期 verbs。
 
@@ -64,7 +64,7 @@ Route 确定归属。接收 Controller 刷新材料归属，agent Controller 按
 
 ### 按 Input 选择工具
 
-同一 root 的业务响应、回顾与整理共用一个 Chief 和一个原生 session。每个 Chief 工具在定义旁声明 `inputOrigins`，装配层依据当前 Input.origin 选择工具；Input.attention 独立决定调度紧迫性。不增加 mode 字段，也不维护 Respond / Review 等独立工具集合。共享工具声明全部 origin；原生 Pi 与 Hermes 工具的支持范围由 Chief 装配层声明，通用 Pi 不认识 Personal 的 Input。
+同一 domain Topic 的业务响应、回顾与整理共用一个 Chief 和一个原生 session。每个 Chief 工具在定义旁声明 `inputOrigins`，装配层依据当前 Input.origin 选择工具；Input.attention 独立决定调度紧迫性。不增加 mode 字段，也不维护 Respond / Review 等独立工具集合。共享工具声明全部 origin；原生 Pi 工具的支持范围由 Chief 装配层声明，通用 Pi 不认识 Personal 的 Input。
 
 这样每次模型请求只暴露当前任务需要的工具，减少无关选择，让 LLM 更聚焦。切换时同时投影当前 origin、任务指令与已接纳 Input，明确此前维护任务仍是背景，不能继续使用旧工具或替它确认完成。执行前再次校验当前 execution和工具的授权范围。
 
@@ -72,7 +72,7 @@ Route 确定归属。接收 Controller 刷新材料归属，agent Controller 按
 | --- | --- |
 | channel / source / chief | say、cite_output、Work 创建和请求、文件与 CLI 操作 |
 | aide:followup | 跟进需要回应的事项。按 Ongoing 保存的时间核实指定问题，或复核事项是否仍需回应。有证据就记录结论，缺少决定性信息就通过 ask_me 私下询问 Me |
-| aide:curate | 复核普通 Note 与三类 Work，按证据调整认识与责任、Topic 回收许可、Hermes memory/skill 写入 |
+| aide:curate | 复核普通 Note 与三类 Work，按证据调整认识与责任、Topic 回收许可 |
 | aide:organize | 创建或移动 Topic，归位 Input、Work 和 Note。跨 Topic 的 Note 先写目标再削减或退役来源。|
 | aide:summary | 复核指定 Topic、Person 或 Address 的默认认识，按需修订其摘要 |
 
@@ -80,7 +80,7 @@ Route 确定归属。接收 Controller 刷新材料归属，agent Controller 按
 
 Pi 的 `setActiveToolsByName` 替换可用工具，Chief 在首轮 prompt 前初始化，在下一次业务或维护执行开始时重新选择。Pi 负责生成下一请求的工具声明；当前任务指令通过不持久化的 context projection 注入，原生历史继续共享。日志记录 executionId、origin、Input IDs、实际工具名与数量。
 
-另一种选择是每类任务一个 Agent，各自有工具与 session。它能直接分隔工具，但多个 Agent 写同一 Topic tree 需要 root Reconcile 协调；互斥会让 Immediate 等待维护结束，独立 session 还需补传上下文。单 Chief 复用串行 loop，避免这组 Agent 之间的并行写入与上下文交接；Note、Topic 的版本和事务校验仍处理 Web、Work、Weave 等其他写入方的竞争。
+另一种选择是每类任务一个 Agent，各自有工具与 session。它能直接分隔工具，但多个 Agent 写同一 Topic tree 需要该 Topic 的 Reconciler 协调；互斥会让 Immediate 等待维护结束，独立 session 还需补传上下文。单 Chief 复用串行 loop，避免这组 Agent 之间的并行写入与上下文交接；Note、Topic 的版本和事务校验仍处理 Web、Work、Weave 等其他写入方的竞争。
 
 ### 主动判断与沟通
 
@@ -147,14 +147,13 @@ assistant / tool：结合新进展回答或交接，避免重复创建工作
 
 ### 上下文与记忆
 
-root Chief 可维护来源 Topic 的局部认识和 root 的综合认识。子节点没有独立 Chief，局部 summary 仍由当前 root Chief 维护。Input 的投递回执标记材料何时进入 Chief 上下文，summary 仅在长期认识变化时修订；持续跟进由 Ongoing 承接。静默处理一条 Input 不要求修订认识。
+domain Chief 维护所属 domain Topic 的综合认识，也维护其后代 Topic 的局部 summary。root Chief 维护 Gate 的全局认识。Input 的投递回执标记材料何时进入 Chief 上下文，summary 仅在长期认识变化时修订；持续跟进由 Ongoing 承接。静默处理一条 Input 不要求修订认识。
 
 原生会话通过 Harness 支持的方式初始化、持久化与恢复。新父 Topic 的 Chief 读取子主题认识，不拼接、改写子 Chief 的原生会话文件，不重放已完成 Input。模型请求前的业务背景使用 [Background](../harness/pi.md#当前业务背景) 通道；完整的知识维护和回收约束见 [Topic](topic.md#主题认识与汇总)。
 
 Chief 独立处理一条原生 `aide:curate` Input 并正常收尾时，zone compactor 在同一会话写入 Pi checkpoint。fixed 区域的系统指令与当前 Topic 背景继续由原有机制提供。history 收敛为一条定长回查提示，Chief 可按 Topic 用 `list_inputs`、`list_notes` 找回业务材料。下一条 Input 及其工具调用组成 active 区域。curate 中途收到其它 Input、仍有排队消息，或最终答复失败、取消、截断时保留现场。checkpoint 写入原生会话，重启按同一边界恢复，原始事件仍可观察。整个过程无需模型生成摘要。
 
-Aide 组合开源产品的通用记忆能力。Chief 内置固定版本的 [pi-hermes-memory](https://github.com/chandra447/pi-hermes-memory)，由 Pi 的扩展加载器显式加载。
-事实与方法由 Note 承载，主题、人物、场合和工作的长期认识由各自 summary 承载，Topic tree 保存主题组织关系；Hermes 提供通用记忆与检索。职责与沉淀主线见 [Personal](README.md#从-input-到认识与成果)。
+事实与方法由 Note 承载，主题、人物、场合和工作的长期认识由各自 summary 承载，Topic tree 保存主题组织关系。职责与沉淀主线见 [Personal](README.md#从-input-到认识与成果)。
 
 Chief 处理 `aide:summary` 时通读所选对象的摘要及相关证据。Person 与 Address 的认识可以来自多个领域；修订时保留其他领域仍然有效的内容和用户修正，遇到版本冲突重新读取。各对象的内容职责见 [作为 summary 的 Note](note.md#作为-summary-的-note)。
 
@@ -163,60 +162,23 @@ Chief 处理 `aide:summary` 时通读所选对象的摘要及相关证据。Pers
 Chief 每轮读取共享目录中的 Me，将姓名、用户明确修正和精简后的当前认识放入上下文。其它人物通过 list_persons / read_person 按需查询；工具读取完整资料和最新版本。Topic 背景中的[近期相关人物](chief.md#近期相关人物)只提供引用与名称，供 Chief 发现需要进一步读取的人物，不自动携带所有人的认识。
 
 read_person 提供人物摘要 Note 的 id 和 version，供 aide:summary 按需修订。近期计划、交往和参与事项通过统一 upsert_note 的 people 关联 Person，保留实际作者和确认状态，不从他人的表达推断本人意图。详见[有界认识与近期依据](README.md#有界认识与近期依据)。
-工具只更新人物认识，无法改写外部身份或 Me 标记。用户修正直接保存到同一个 summary，Chief 继续维护时应保留其含义。发生版本冲突时重新读取并合并；Web 编辑与其它会话更新在下一轮可见。用户的明确修正优先于历史推断和 Hermes 记忆。
+工具只更新人物认识，无法改写外部身份或 Me 标记。用户修正直接保存到同一个 summary，Chief 继续维护时应保留其含义。发生版本冲突时重新读取并合并；Web 编辑与其它会话更新在下一轮可见。用户的明确修正优先于历史推断。
 
 sent 提供本人表达的线索，仍需辨别引用与代发；received 和 observed 不代表本人认可或授权。混合讨论逐条核对作者。人物认知用于理解和服务，不产生新的执行委托，也不向其它聊天参与者披露私密画像。
 
-人物资料的唯一存储来源是 Person CRD，Web Persons 提供编辑入口。人物维护使用专用工具，普通文件工具和 Hermes 不承担这份资料的维护。
+人物资料的唯一存储来源是 Person CRD，Web Persons 提供编辑入口。人物维护使用专用工具，由 Chief 维护对应的 summary。
 
 连续上下文由 Pi SDK 管理历史、压缩与恢复。每轮只提供选中事项的预览，Chief 可按需回读。
 
-Hermes 提供 `memory_add`、`memory_replace`、`memory_remove`、`memory_search`、`session_search` 等工具。默认 policy-only 模式注入使用策略，按需检索记忆；固定用户要求、后台学习、纠错捕获、压缩前和退出时整理均沿用扩展自己的实现与配置。Topic summary 承载主题的长期认识，并作为判断新输入的背景；Hermes 的记忆与检索由扩展维护。Personal 通过 Harness 调用 Agent，由 Agent 使用相应工具维护认识。
-
-#### 记忆如何参与判断
-
-记忆提供可复用的用户偏好、背景事实和执行经验，帮助 Chief 理解输入、关联工作和减少重复询问。工作是否完成、某个动作是否已经生效，应读取 Work、执行记录或外部系统。与最新事实冲突时先核对来源，纠正过期信息；不能用记忆中的印象覆盖业务事实。
-
-Chief 使用上游记忆工具维护有长期价值的信息，保留足以理解其来源与适用范围的上下文，并响应用户的纠正和删除要求。临时猜测不直接作为稳定事实使用。记忆能力的选型与效果优化属于 Chief Harness，Personal 继续通过相同的 Harness 契约调用它。
-
-#### 存储与配置
-
-默认根目录是 `~/.pi/agent`，Hermes 在模块加载时读取进程级 `PI_CODING_AGENT_DIR`，可用它切换根目录。只修改工厂的 `agentDir` 不会改变 Hermes 的目录；需要在启动 Aide 前设置环境变量，不能按会话修改进程环境。
-
-```text
-~/.pi/agent/
-├── hermes-memory-config.json       # Hermes 原生配置
-├── pi-hermes-memory/
-│   ├── MEMORY.md                   # 长期事实的 Markdown 存储/导出
-│   ├── USER.md                     # 用户画像
-│   ├── STANDING.md                 # 用户明确固定的要求
-│   ├── sessions.db                 # SQLite 记忆与会话检索
-│   └── skills/                     # 扩展维护的技能
-├── projects-memory/<project>/      # Hermes 按工作目录识别的项目记忆
-└── sessions/                       # Pi 原生会话
-```
-
-要让 Hermes 把 Aide 的原生 Input 计入用户轮次、纠错和会话索引，在上述 `hermes-memory-config.json` 的 `userMessageCustomTypes` 数组中加入 `aide.input`，保留已有类型和其它配置，然后重启 Aide。最小配置为：
-
-```json
-{ "userMessageCustomTypes": ["aide.input"] }
-```
-
-Hermes 默认的类型列表为空。启用后，符合保留策略的已有会话会由增量回填更新，也可以运行 `/memory-index-sessions` 手动重建索引。
-
-`hermes-memory-config.json` 中的 `memoryDir` 可单独更改全局记忆目录；其它选项和文件由 [上游配置文档](https://github.com/chandra447/pi-hermes-memory#configuration) 定义。依赖随 `npm install` 安装，不需要另运行 `pi install` 或 `aide sync`。
-
-此处全局记忆由同一进程根目录下的 Chief 共享，项目记忆按 Hermes 的 cwd 规则划分，**不按 Aide Session 或 Topic 隔离**。不同群的原生对话上下文仍独立，但扩展的长期记忆和会话检索可能跨会话使用。不要把 Topic 分组理解为记忆访问边界。
+Chief 每轮读取 Topic Summary Note，按需用 `list_notes` 和 `read_note` 查询普通 Note。Pi 原生 session 保存对话历史。
 
 #### 扩展生命周期
 
-PiAdapter 在 open 时绑定无 TUI 的扩展运行环境并触发 `session_start`；Pi 在执行中驱动提示词、工具和压缩钩子；close 先取消正在执行的调用，再等待 `session_shutdown`，最后 dispose 原生会话。这样 Hermes 能完成整理与数据库清理。扩展加载或启动失败会阻止本次 Harness open，并记录错误；运行期钩子错误通过 `pi.extension` 日志报告。
-
-自动学习和压缩/退出整理可能产生额外模型调用与等待，遵循 Hermes 自己的策略、期限和失败处理。这些内部维护调用不作为 Personal Work 或独立 Aide HarnessInvocation 展示。
+PiAdapter 在 open 时绑定无 TUI 的扩展运行环境并触发 `session_start`；Pi 在执行中驱动提示词、工具和压缩钩子；close 先取消正在执行的调用，再等待 `session_shutdown`，最后 dispose 原生会话。扩展加载或启动失败会阻止本次 Harness open，并记录错误；运行期钩子错误通过 `pi.extension` 日志报告。
 
 ### 与 Route 的协作
 
-输入分派契约见 [Route](route.md)。Chief 可以研判当前 Topic 子树的材料并按需交给 Work；Route 与 Chief 隔离原生上下文，共用 Hermes 长期记忆，Route 只检索、Chief 可以维护。Default 的 Chief 按普通话题规则判断，不因兜底身份获得额外授权。
+输入分派契约见 [Route](route.md)。Chief 可以研判当前 Topic 子树的材料并按需交给 Work；Route 与 Chief 隔离原生上下文，通过 Topic summary 和 Input 共享路由所需的认识。Default 的 Chief 按普通话题规则判断，不因兜底身份获得额外授权。
 
 ### 近期相关人物
 
@@ -240,7 +202,7 @@ maxChars 默认 4000，是普通 Note 与 summary Note 共用的篇幅软预算�
 
 ## 验证
 
-`tests/pi-agent.test.ts` 使用真实 Pi SDK、Hermes 扩展、临时 Markdown/SQLite 存储和模拟模型，验证 Chief 工具与策略注入、跨全新原生会话写入和召回，以及通用 Pi 不自动获得记忆工具。Adapter 的扩展启动/退出与失败处理也有契约验证。测试关闭扩展的自动模型整理，避免影响脚本化模型请求。
+`tests/pi-agent.test.ts` 使用真实 Pi SDK 和模拟模型验证 Chief 和 Route 的工具、原生会话恢复以及扩展生命周期。
 
 同一测试还验证 Chief 通过真实 Pi 工具调用 read_person，以及续轮、跨会话和用户纠正后的刷新。人物目录与 Web API 的版本、身份和回收边界见 tests/person-catalog.test.ts。
 `tests/person.test.ts` 与消息 Source 测试验证身份作用域、机器人与本人区分、关系持久化和混合上下文逐条归因。

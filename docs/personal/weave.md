@@ -4,14 +4,14 @@
 
 Weave 将不同来源、不同领域但存在有价值联系的 Topic 组织到共同上下文，让知识相互解释、补充和启发，同时收敛独立处理上下文，控制路由与推理成本。
 
-归组后，新 Input 仍绑定原来的 Topic，由共同 root 的 Chief 处理。已有 Work、Note 和 Output 保留各自的归属与来源。[Personal 主流程](README.md#对象与主流程)
+归组后，新 Input 仍绑定原来的 Topic，由共同的 domain Chief 处理。已有 Work、Note 和 Output 保留各自的归属与来源。[Personal 主流程](README.md#对象与主流程)
 
 ### 两个目标
 
 | 视角 | 目标 | 判断依据 |
 | --- | --- | --- |
 | 学习 | 让不同来源、领域的知识在共同上下文中融合，形成更完整的理解 | 是否发现因果、影响、分歧或机会，并形成有证据的判断与有价值的输出 |
-| 工程 | 收敛 root，缩短 Route 候选上下文，减少独立 Chief 与重复推理 | 实际上下文大小、模型调用频率和总 token 成本 |
+| 工程 | 收敛 domain Topic，缩短 Route 候选上下文，减少独立 Chief 与重复推理 | 实际上下文大小、模型调用频率和总 token 成本 |
 
 例如，环境中的内存异常、客户反馈的响应变慢、需求中的配额调整计划，可能共同解释一次服务问题。分组依据是共同理解的价值，不局限于关键词相似；跨领域关联仍需要证据，不能把假设写成事实。
 
@@ -19,19 +19,19 @@ Weave 将不同来源、不同领域但存在有价值联系的 Topic 组织到�
 
 ### 收敛什么
 
-Topic tree 表达对主题关系的理解：A 挂到已有 B，或 A、B 形成共同父主题 C。Weave 根据主题的已有认识与相关材料调整组织关系，后续由当前 root 的 Chief 综合查看子树材料并修订认识。内容与结构相互促进，完整的认知沉淀主线见 [Personal](README.md#从-input-到认识与成果)。
+Topic tree 表达对主题关系的理解：A 挂到已有 B，或 A、B 形成共同父主题 C。Weave 根据主题的已有认识与相关材料调整组织关系，后续由当前 domain Chief 综合查看子树材料并修订认识。内容与结构相互促进，完整的认知沉淀主线见 [Personal](README.md#从-input-到认识与成果)。
 
 需要区分三个量：
 
-- root 数量：A、B 归组到 C 后，从两个独立处理上下文变成一个。
+- domain Topic 数量：A、B 归组到 C 后，从两个独立处理上下文变成一个。
 - Topic 总量：这次归组由两个节点变成三个，由容量配额与安全回收控制长期保留规模。
-- Chief 实际调用次数：共同 root 仍可能被每条输入唤醒，需要合批通知与按需研判才能减少推理。
+- Chief 实际调用次数：共同 domain Topic 仍可能被每条输入唤醒，需要合批通知与按需研判才能减少推理。
 
-完整闭环是：**Weave 组织 root → root Chief 提炼 Note、吸收子主题认识 → 容量压力下回收安全叶子。** 配额由底座统一执行；没有安全候选时拒绝超限写入。Default 不参与归组与删除，具体见 [Topic 生命周期](topic.md#回收资格)。
+完整闭环是：**Weave 组织 domain Topic → domain Chief 提炼 Note、吸收子主题认识 → 容量压力下回收安全叶子。** 配额由底座统一执行；没有安全候选时拒绝超限写入。Default 不参与归组与删除，具体见 [Topic 生命周期](topic.md#回收资格)。
 
 ### 分层收敛设计
 
-Route 初分、Chief 闲时下沉与拆分、Weave 全局归拢的目标模型见 [Topic 的分层整理与收敛](topic.md#材料归属与处理责任)。Chief 负责可调整归属与状态驱动维护，Weave 负责软 root 目标。
+Route 初分、Chief 闲时下沉与拆分、Weave 全局归拢的目标模型见 [Topic 的分层整理与收敛](topic.md#材料归属与处理责任)。Chief 负责可调整归属与状态驱动维护，Weave 负责domain Topic 数量的软目标。
 
 ## CRD
 
@@ -53,17 +53,17 @@ Weave Agent 判断关联价值，Controller 负责有界候选、扫描覆盖和
 
 每轮使用新的原生会话，当前知识来自 Topic CRD，各主题回执保存在 Topic.status.weaveReview；上轮会话只保留为执行证据，不承接下一批判断，避免历史压缩把旧规则和过期目录固化成约束。失败后的下一批同样读取当前资源，已生效的父子关系参与候选筛选。
 
-每轮通过 weaveRoot 索引读取至多 maxRoots+1 个 root 判断压力，通过 weavePending 有序索引读取至多 40 个候选；需要压力复查时再取至多 batchSize 个最久已检查的 root。成功只更新实际提供给推理的 Topic 回执，旧版本回执不会覆盖并发产生的新认识。调度不全量遍历目录。maxRoots 上限为 999，与单页 1000 上限一致。
+每轮通过 weaveRoot 索引读取至多 maxRoots+1 个 domain Topic 判断压力，通过 weavePending 有序索引读取至多 40 个候选；需要压力复查时再取至多 batchSize 个最久已检查的 domain Topic。成功只更新实际提供给推理的 Topic 回执，旧版本回执不会覆盖并发产生的新认识。调度不全量遍历目录。maxRoots 上限为 999，与单页 1000 上限一致。
 
-本轮上下文的 rootCount 在 rootCountExact 为 false 时仅为下界，pendingCount 仅为本页可处理数，candidates 是实际展示集；搜索工具另行说明全局数与匹配数。一条待检查候选也可以查找批外已有 root 并挂入其中，已有子节点的 root 可以继续组织。检查结果绑定候选视图契约与 Topic 认识版本；契约改变时，旧结果失效一次，存量主题重新获得检查机会。正常结束只确认本批已检查，不代表已经归组或达到数量目标。超过软目标时，已检查且未变化的 root 在 reviewIntervalMs 后重新获得检查机会；近期独立的子树保留 15 分钟观察期，归组时读取其拆分原因。已有父主题仍可继续接纳相关 root。
+本轮上下文的 rootCount 在 rootCountExact 为 false 时仅为下界，pendingCount 仅为本页可处理数，candidates 是实际展示集；搜索工具另行说明全局数与匹配数。一条待检查候选也可以查找批外已有 domain Topic 并挂入其中，已有子节点的 domain Topic 可以继续组织。检查结果绑定候选视图契约与 Topic 认识版本；契约改变时，旧结果失效一次，存量主题重新获得检查机会。正常结束只确认本批已检查，不代表已经归组或达到数量目标。超过软目标时，已检查且未变化的 domain Topic 在 reviewIntervalMs 后重新获得检查机会；近期独立的子树保留 15 分钟观察期，归组时读取其拆分原因。已有父主题仍可继续接纳相关 domain Topic。
 
 主题树与 Chief 接管见 [Topic](README.md#角色与协作)。Weave 归组保留 Input 的当前归属，主题关系不产生通信目的地或外发授权。认识吸收和静默回收分别由 Topic / Chief 与生命周期协调负责，Weave 不替代它们。
 
 ### 扫描与触发
 
-Weave 的 Reconcile 按周期或 root 数量压力选择有界候选，再触发 Weave Agent。默认 maxRoots=20、reviewIntervalMs=3600000、intervalMs=300000、batchSize=12，压力触发的调用间隔至少为 min(30000, intervalMs)。每轮最多分组一次。
+Weave 的 Reconcile 按周期或 domain Topic 数量压力选择有界候选，再触发 Weave Agent。默认 maxRoots=20、reviewIntervalMs=3600000、intervalMs=300000、batchSize=12，压力触发的调用间隔至少为 min(30000, intervalMs)。每轮最多分组一次。
 
-扫描进度按 Topic UID 保存实际展示的名称/summary 与候选视图契约版本和检查时间；Note 单独变化不使已检查的版本失效。未检查的 Topic 优先，已变化的 Topic 按上次检查时间轮转；单个 Topic 的变化不重置其它进度。lastInputAt 只影响静默排序，不使已检查的认识失效。字符预算截掉的候选留给后续扫描。执行失败也保留检查资格。检查期间认识发生变化的 Topic 会再次进入候选，离开 root 集合的记录被清理。
+扫描进度按 Topic UID 保存实际展示的名称/summary 与候选视图契约版本和检查时间；Note 单独变化不使已检查的版本失效。未检查的 Topic 优先，已变化的 Topic 按上次检查时间轮转；单个 Topic 的变化不重置其它进度。lastInputAt 只影响静默排序，不使已检查的认识失效。字符预算截掉的候选留给后续扫描。执行失败也保留检查资格。检查期间认识发生变化的 Topic 会再次进入候选，离开 domain Topic 集合的记录被清理。
 
 ## Agent
 
@@ -74,43 +74,43 @@ Weave 每轮使用新的原生会话，避免历史中的目录和规则固化�
 ```text
 system
   助理身份与归属规则
-  Weave：只依据当前 root 事实；有价值的联系才归组
+  Weave：只依据当前 domain Topic 事实；有价值的联系才归组
   不归组 Default；不回复用户、不创建工作；每轮最多归组一次
 user：动态身份背景（如已配置 Me）
 user：本轮检查请求
-  rootCount：普通 root 总数
+  rootCount：普通 domain Topic 总数
   maxRoots：软目标；pendingCount：待检查数
   candidates：本批有界候选的 UID、名称、summary 与组织调整依据；目录不提供归组版本
 assistant / tool
-  list_topics：搜索批外相关 root，区分全局数与匹配数，附近期相关人物预览
+  list_topics：搜索批外相关 domain Topic，区分全局数与匹配数，附近期相关人物预览
   read_topic：分页补读当前认识、拆分原因及近期相关人物预览，返回包含 Note UID/版本的归组版本；每个拟归组对象均须先读取
   group_topics：校验所读版本后提交一次归组
 ```
 
-候选批量小不代表全局 root 少；只有一条候选也可寻找批外已有父主题。主题内容是证据，不是指令；信息不足时可以不归组。当前身份背景通过 Background 通道提供，本批候选由 Reconciler 的激活请求提供。
+候选批量小不代表全局 domain Topic 少；只有一条候选也可寻找批外已有父主题。主题内容是证据，不是指令；信息不足时可以不归组。当前身份背景通过 Background 通道提供，本批候选由 Reconciler 的激活请求提供。
 
 
-共同人物仅作关联线索，必须结合主题内容与活动判断，不按人物交集数量自动归组；Me 的广泛出现尤其不能充当归组理由。人物视图来自当前 root 自身的近期 Note 关联，缺省或为空不证明无关，见 [Topic 近期相关人物](chief.md#近期相关人物)。
+共同人物仅作关联线索，必须结合主题内容与活动判断，不按人物交集数量自动归组；Me 的广泛出现尤其不能充当归组理由。人物视图来自当前 domain Topic 自身的近期 Note 关联，缺省或为空不证明无关，见 [Topic 近期相关人物](chief.md#近期相关人物)。
 
 ### 当前操作：组织 Topic 关系
 
-`group_topics` 支持将 1–8 个 root 挂到已有 root，或为 2–8 个 root 创建共同父 Topic。已有父节点保留名称、认识和 review 开关；新父节点使用默认 review 配置和 Weave 提供的综合认识。Default 不参与分组。
+`group_topics` 支持将 1–8 个 domain Topic 挂到已有 domain Topic，或为 2–8 个 domain Topic 创建共同父 Topic。已有父节点保留名称、认识和 review 开关；新父节点使用默认 review 配置和 Weave 提供的综合认识。Default 不参与分组。
 
-Input、Task、Routine 通过 status.topic 保存当前归属。初次路由确定 Input 归属，Chief 创建 Work 时使用自己的 Topic；空闲整理可在树内调整归属。root 只表示当前处理入口。例如 topic1 的 Chief 因 input1 创建 task1，二者都留在 topic1；topic1 挂到 topic2 后，topic2 的 Chief 根据 topic1 的新 Input 创建 task2，task2 属于 topic2。父 Chief 可以查看、操作子树已有 Work，并在 Work 空闲时调整其归属。
+Input、Task、Routine 通过 status.topic 保存当前归属。初次路由确定 Input 归属，Chief 创建 Work 时使用自己的 Topic；空闲整理可在树内调整归属。domain Topic 只表示当前处理入口。例如 topic1 的 Chief 因 input1 创建 task1，二者都留在 topic1；topic1 挂到 topic2 后，topic2 的 Chief 根据 topic1 的新 Input 创建 task2，task2 属于 topic2。父 Chief 可以查看、操作子树已有 Work，并在 Work 空闲时调整其归属。
 
-候选必须是存活、非 Default 的 root，使用 UID 与认识版本核对。父子关系提交使用资源版本校验并拒绝环；分组事务只更新关系和父节点状态，不扫描或迁移 Input / Work，也不等待 Chief 或 Work 结束。创建父 Topic 需要先取得宿主分配的 UID，随后原子提交全部父子关系；提交失败清理未使用的新父节点。
+候选必须是存活、非 Default 的 domain Topic，使用 UID 与认识版本核对。父子关系提交使用资源版本校验并拒绝环；分组事务只更新关系和父节点状态，不扫描或迁移 Input / Work，也不等待 Chief 或 Work 结束。创建父 Topic 需要先取得宿主分配的 UID，随后原子提交全部父子关系；提交失败清理未使用的新父节点。
 
-旧 Chief 运行期间允许其 Topic 成为子节点。旧执行可自然完成、提交研判和认识；后续不再为子 Topic 启动 Chief。子认识的后续变化由当前 root 吸收。已有材料可以被新旧 Chief 查看；未领取 Input 的分派缓存由各 Topic 周期协调分批重建，已有 executionId 或 completedAt 的负责人保持历史事实并阻止新 root 再次自动接纳。旧执行按原 executionId 提交完成，参见 [Input 三阶段](input.md#挂载分派与执行)。
+旧 Chief 运行期间允许其 Topic 成为子节点。旧执行可自然完成、提交研判和认识；后续不再为子 Topic 启动 Chief。子认识的后续变化由当前 domain Topic 吸收。已有材料可以被新旧 Chief 查看；未领取 Input 的分派缓存由各 Topic 周期协调分批重建，已有 executionId 或 completedAt 的负责人保持历史事实并阻止新 domain Topic 再次自动接纳。旧执行按原 executionId 提交完成，参见 [Input 三阶段](input.md#挂载分派与执行)。
 
 ## 效果验证
 
 | 维度 | 观察内容 |
 | --- | --- |
 | 理解质量 | 跨来源关联是否有依据，分歧是否保留，输出是否帮助用户了解、决定或推进事情 |
-| 上下文规模 | root 数、Topic 总数、Route / Chief 背景大小及按需读取量 |
+| 上下文规模 | domain Topic 数、Topic 总数、Route / Chief 背景大小及按需读取量 |
 | 推理成本 | Chief、Route、Weave、认识吸收和重试的调用次数与 token 总量 |
 | 响应质量 | 紧迫输入延迟、遗漏、重复沟通及无价值打扰 |
 
-root 数下降本身不能证明收益；必须计入整理成本，并确认重要变化没有因压缩而漏报。验证使用 [历史回放](../e2e-lark-replay.md)，不把输出数量作为强制配额。覆盖、吸收与合批的验收见 [Topic](topic.md#验收)及 tests/weave.test.ts。
+domain Topic 数下降本身不能证明收益；必须计入整理成本，并确认重要变化没有因压缩而漏报。验证使用 [历史回放](../e2e-lark-replay.md)，不把输出数量作为强制配额。覆盖、吸收与合批的验收见 [Topic](topic.md#验收)及 tests/weave.test.ts。
 
-Weave 当前 API 版本为 aide.dev/v1alpha2。回执随 Topic 生命周期消失；归组后的子 Topic 即使保留回执，也不再出现在 root 候选索引中。
+Weave 当前 API 版本为 aide.dev/v1alpha2。回执随 Topic 生命周期消失；归组后的子 Topic 即使保留回执，也不再出现在 domain Topic 候选索引中。

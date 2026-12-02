@@ -59,5 +59,5 @@ export function validateReviewRequest(input: { metadata: { name: string }; spec:
       throw new Error("Chief has queued work");
   }
   if (input.spec.origin === "aide:curate" && (!isDomainTopic(topic) || (!topicReview(topic.spec.review).enabled && !["understanding", "note_pressure", "notes_changed"].includes(String(input.spec.observation?.trigger)))))
-    throw new Error("Review requires an eligible root Topic");
+    throw new Error("Review requires an eligible domain Topic");
 }

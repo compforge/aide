@@ -32,7 +32,6 @@ import { OutputStore } from "../plugins/personal/output/store.ts";
 import { openPersonCatalog } from "../plugins/personal/person/catalog.ts";
 import { LOCAL_ME } from "../plugins/personal/person/model.ts";
 import type { Persons } from "../plugins/personal/person/service.ts";
-import { memoryAgentDir } from "./pi-memory-fixture.ts";
 import { Aide } from "../src/app.ts";
 import { createResourceClient } from "../src/host/plugin/resource/client.ts";
 import { TopicStore } from "./topic-fixture.ts";
@@ -847,38 +846,18 @@ test("Chief profiles people through tools and refreshes shared user corrections 
   assert.equal(existsSync(reader.personFile), false);
 });
 
-/** @case Hermes tools and policy run inside Chief; native dialogue and persistent memory have independent lifetimes. */
-test("Chief uses bundled Hermes memory across fresh native sessions while generic Pi stays unchanged", { timeout: 30_000 }, async (t) => {
-  const marker = `AideMemory${Date.now()}`;
-  const writer = await setup(t, (_request, index) => index === 0
-    ? { tool: "memory_add", args: { target: "user", content: `${marker}: prefers concise Chinese answers.` } }
-    : { text: "已记住。" }, "chief");
-  const written = await writer.run("Remember my response preference.", "memory-write");
-  assert.equal(written.stopReason, "end_turn");
-  assert.match(readFileSync(join(memoryAgentDir, "pi-hermes-memory", "USER.md"), "utf8"), new RegExp(marker));
-  assert.match(JSON.stringify(writer.requests[0]!.messages), /memory-policy/);
-  const names = (writer.requests[0]!.tools as { function: { name: string } }[]).map((tool) => tool.function.name);
-  for (const name of ["memory_add", "memory_replace", "memory_remove", "memory_search", "session_search", "upsert_work"]) assert.ok(names.includes(name), name);
-  await writer.adapter.close(writer.ref());
-
-  const reader = await setup(t, (_request, index) => index === 0
-    ? { tool: "memory_search", args: { query: marker, target: "user" } }
-    : { text: "已找到偏好。" }, "chief");
-  assert.notEqual(writer.binding().identity.id, reader.binding().identity.id);
-  assert.doesNotMatch(JSON.stringify(reader.requests), /prefers concise Chinese answers/);
-  await reader.run("Find my saved response preference.", "memory-read");
-  const result = (reader.requests[1]!.messages as { role: string; content: unknown }[]).filter((message) => message.role === "tool");
-  assert.match(JSON.stringify(result), new RegExp(marker));
-  assert.match(JSON.stringify(result), /prefers concise Chinese answers/);
-  assert.equal(reader.work.list().length, 0);
-  const router = await setup(t, (_request, index) => index === 0
-    ? { tool: "memory_search", args: { query: marker, target: "user" } } : { text: "Retrieved shared preference" }, "route");
-  await router.run("Retrieve the shared preference for routing", "route-memory");
-  assert.match(JSON.stringify(router.requests[1]!.messages), new RegExp(marker));
+test("Domain Chief uses Note tools without loading Hermes policy or tools", async t => {
+  const fixture = await setup(t, request => {
+    const names = (request.tools as { function: { name: string } }[]).map(tool => tool.function.name);
+    assert.ok(names.includes("read_note"));
+    assert.ok(!names.includes("memory_search"));
+    assert.doesNotMatch(JSON.stringify(request.messages), /memory-policy/);
+    return { text: "ok" };
+  }, "chief");
+  await fixture.run("Read current knowledge.", "notes");
 });
 
-/** @case The provider and Hermes see one user message while the native session retains delivery identity. */
-test("Hermes session search indexes a native Input as a user message after close", { timeout: 30_000 }, async t => {
+test("Pi preserves native Input identity across reopen and projects it to one user message", async t => {
   const token = `Zircon${Date.now()}`;
   const text = `The field receipt for ${token} is violet quartz.`;
   const deliveryId = `private-delivery-${token}`;
@@ -892,30 +871,6 @@ test("Hermes session search indexes a native Input as a user message after close
   const entries = SessionManager.open(file).getEntries();
   assert.equal(entries.filter(e => e.type === "custom_message" && e.customType === "aide.input" && e.content === text).length, 1);
   assert.ok(!entries.some(e => e.type === "message" && e.message.role === "user" && JSON.stringify(e.message.content).includes(text)));
-  const reader = await setup(t, (_request, index) => index === 0
-    ? { tool: "session_search", args: { query: token, role: "user" } } : { text: "Found it." }, "chief");
-  await reader.run("Look up the receipt.", "lookup");
-  const result = (reader.requests[1]!.messages as { role: string; content: unknown }[]).find(m => m.role === "tool");
-  assert.match(JSON.stringify(result), /violet quartz/);
-  assert.ok(!JSON.stringify(result).includes(deliveryId));
-});
-
-test("Hermes correction detection reads a native Input and its raw branch history", { timeout: 20_000 }, async t => {
-  const configPath = join(memoryAgentDir, "hermes-memory-config.json");
-  const saved = readFileSync(configPath, "utf8");
-  const fixture = await (async () => {
-    writeFileSync(configPath, JSON.stringify({ ...JSON.parse(saved), correctionDetection: true, reviewTransport: "direct" }));
-    try {
-      return await setup(t, (_request, index) => ({ text: index === 0 ? "Acknowledged." : '{"operations":[]}' }), "chief");
-    } finally { writeFileSync(configPath, saved); }
-  })();
-  const text = "Actually, use the violet ticket instead.";
-  await fixture.run(text, "correction", { customType: "aide.input", details: { deliveryId: "hidden-correction-id" } });
-  const correction = fixture.requests.find(request => JSON.stringify(request.messages).includes("--- User Correction to Save ---"));
-  assert.ok(correction, "native Input should trigger the Hermes correction handler");
-  const messages = JSON.stringify(correction.messages);
-  assert.ok(messages.includes(`[USER]: ${text}`));
-  assert.ok(!messages.includes("hidden-correction-id"));
 });
 
 /** @case Explicit Pi extensions initialize on open and finish shutdown even when startup fails. */
@@ -1026,13 +981,13 @@ test("Pi applies immediate steer at the next safe boundary", { timeout: 20_000 }
 });
 
 /** @case The real SDK sends Route policy and zero execution tools, independently of Chief. */
-test("Route exposes only routing, catalog and shared-memory retrieval tools", async t => {
+test("Route exposes only routing, catalog and Input retrieval tools", async t => {
   const answer = JSON.stringify({ decisions: [{ inputId: "one", topicUids: [], reason: "unmatched" }] });
   const fixture = await setup(t, (request, index) => {
     assert.match(JSON.stringify(request.messages), /You are Route/);
     const names = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name);
-    for (const name of ["route_input", "list_topics", "read_input", "memory_search"]) assert.ok(names.includes(name), name);
-    for (const name of ["say", "upsert_work", "bash", "memory_add", "memory_replace", "memory_remove"]) assert.equal(names.includes(name), false, name);
+    for (const name of ["route_input", "list_topics", "read_input"]) assert.ok(names.includes(name), name);
+    for (const name of ["say", "upsert_work", "bash", "memory_search", "session_search", "memory_add", "memory_replace", "memory_remove"]) assert.equal(names.includes(name), false, name);
     if (index === 0) return { tool: "list_topics", args: {} };
     return { text: answer };
   }, "route");
@@ -1663,7 +1618,7 @@ test("Chief selects tools and records Usage for successive executions on the sam
     const names = (request.tools as { function: { name: string } }[]).map(tool => tool.function.name);
     assert.ok(!names.includes("write"), "task switches must retain caller tool restrictions");
     if (index < 3) {
-      assert.ok(names.includes("maintenance_action")); assert.ok(names.includes("memory_add"));
+      assert.ok(names.includes("maintenance_action")); assert.ok(!names.includes("memory_add"));
       assert.ok(!names.includes("say")); assert.ok(!names.includes("bash"));
     } else {
       assert.ok(names.includes("say")); assert.ok(names.includes("bash"));
@@ -1753,7 +1708,7 @@ test("Chief restores the same session with the new execution's Input tools", { t
     await resumed.prompt("Business input");
     assert.equal(resumed.sessionId, sessionId);
     const names = (index: number) => (fixture.requests[index]!.tools as { function: { name: string } }[]).map(tool => tool.function.name);
-    assert.ok(names(0).includes("memory_add")); assert.ok(names(0).includes("upsert_work"));
+    assert.ok(names(0).includes("upsert_work"));
     assert.ok(names(1).includes("upsert_work")); assert.ok(!names(1).includes("memory_add"));
     const transcript = JSON.stringify(fixture.requests[1]!.messages);
     assert.doesNotMatch(transcript, /Review input/); assert.match(transcript, /Business input/);

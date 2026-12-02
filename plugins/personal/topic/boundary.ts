@@ -5,7 +5,7 @@ import { GATE_TOPIC_ID, TOPIC_TYPE, type TopicSpec } from "./model.ts";
 type TopicTreeNode = { spec: Pick<TopicSpec, "parentRef"> };
 export const isRootTopicRef = (ref: ResourceRef | undefined): boolean => !!ref && ref.apiVersion === TOPIC_TYPE.apiVersion
   && ref.kind === TOPIC_TYPE.kind && ref.namespace === "v1" && ref.name === digest(GATE_TOPIC_ID);
-/** @spec Gate is the unique parentless Topic; its direct children own independent Chiefs and knowledge.
+/** @spec The root Chief serves Gate, the unique parentless Topic. Each direct child is a domain Topic served by its domain Chief.
  * @link docs/personal/topic.md
  */
 export const isRootTopic = (topic: TopicTreeNode | undefined): boolean => !!topic && !topic.spec.parentRef;

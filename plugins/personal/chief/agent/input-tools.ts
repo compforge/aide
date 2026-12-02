@@ -30,9 +30,8 @@ const instructions: Record<InputOrigin, string> = {
 };
 // Bundled tools have no Personal metadata upstream; their capabilities are declared at this assembly boundary.
 const bundled: { name: string; inputOrigins: readonly InputOrigin[] }[] = [
-  ...["read", "grep", "find", "ls", "memory_search", "session_search"].map(name => ({ name, inputOrigins: INPUT_ORIGINS })),
+  ...["read", "grep", "find", "ls"].map(name => ({ name, inputOrigins: INPUT_ORIGINS })),
   ...["bash", "edit", "write"].map(name => ({ name, inputOrigins: BUSINESS_INPUT_ORIGINS })),
-  ...["memory_add", "memory_replace", "memory_remove", "skill_manage"].map(name => ({ name, inputOrigins: ["aide:curate"] as const })),
 ];
 export function toolsForInput(tools: readonly { name: string; inputOrigins: readonly InputOrigin[] }[], origin: InputOrigin): string[] {
   return tools.filter(tool => tool.inputOrigins.includes(origin)).map(tool => tool.name);

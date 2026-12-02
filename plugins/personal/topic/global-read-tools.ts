@@ -37,7 +37,7 @@ export function gateReadTools(store: Store, active: () => unknown): ToolDefiniti
     return value;
   };
   const tools: ToolDefinition[] = [
-    tool({ name: "list_topics", label: "Find Topics", description: "Search root Topics by name/summary, or list one parent's children. Gate is excluded. Follow nextOffset for more; search before browsing all roots.",
+    tool({ name: "list_topics", label: "Find Topics", description: "Search domain Topics by name/summary, or list one parent's children. Gate is excluded. Follow nextOffset for more; search before browsing all domains.",
       parameters: Type.Object({ q: Type.Optional(Type.String({ maxLength: 500 })), parentUid: Type.Optional(text), offset }),
       async execute(_id, args) {
         const page = topicCandidatePage(store, args.offset, args.q, args.parentUid);

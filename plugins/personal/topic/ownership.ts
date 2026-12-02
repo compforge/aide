@@ -55,7 +55,7 @@ export function guardInputTopic(previous: Resource<InputSpec, InputStatus>, curr
 export function requireOrganization(organization: Organization | undefined, context: ResourceValidationContext, topics: readonly TopicResource[]) {
   const actor = organization && context.get<TopicSpec, TopicStatus>(TOPIC_TYPE, organization.actorUid);
   if (!actor || isRootTopic(actor) || topics.some(t => isRootTopic(t)) || actor.metadata.deletionTimestamp || !isDomainTopic(actor) || !organization?.executionId
-    || actor.status.execution?.id !== organization.executionId) throw new Error("Organization requires the active root Chief");
+    || actor.status.execution?.id !== organization.executionId) throw new Error("Organization requires the active domain Chief");
   for (const topic of topics) {
     let current = topic;
     const seen = new Set<string>();

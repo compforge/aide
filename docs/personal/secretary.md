@@ -6,8 +6,8 @@
 
 <a id="reconciler"></a>
 
-1. **唤醒。** 资源变化、定时到期，或 root Topic 清除本轮执行状态，都会让秘书重新检查。
-2. **看闲忙。** 秘书重读 root 的 `status.execution`。已有执行时，Chief 继续手头的事，秘书可以独立封批、更新 Note 的容量信息。
+1. **唤醒。** 资源变化、定时到期，或 接活的 Topic 清除本轮执行状态，都会让秘书重新检查。
+2. **看闲忙。** 秘书重读接活 Topic 的 `status.execution`。已有执行时，Chief 继续手头的事，秘书可以独立封批、更新 Note 的容量信息。
 3. **列出候选。** 在工作窗口内，秘书根据各项规则观察事件、条件和经过的时间，给满足规则的内部事项指定 Attention 和等待起点。
 4. **选择并投递。** Chief 空闲时，待投递 Input、就绪 Batch 和内部候选按同一顺序选单。已有 Input 或 Batch 直接复用；选中的内部候选才创建 Input、登记本轮材料并投递。其余需求留在原资源上，下次按最新事实判断。
 
@@ -41,15 +41,15 @@ Chief 忙时，秘书仍可为它准备下一批材料。兼容的 Deferred Inpu
 
 ### 摘要复核
 
-Gate 保存全局的 15 分钟时钟。每到整刻钟，优先选有 Summary 或相关普通 Note、且尚未复核的对象，其次选最久未复核的对象。Topic 交给当前领域的 root Chief，Person 和 Address 交给默认领域的 Chief。Chief 忙或其他候选胜出时保留本轮复核机会。派单成功或检查确无对象，Gate 才推进时钟。复核完成可以保留原文。[摘要复核实现](../../plugins/personal/secretary/summary.ts)
+Gate 保存全局的 15 分钟时钟。每到整刻钟，优先选有 Summary 或相关普通 Note、且尚未复核的对象，其次选最久未复核的对象。Topic 交给所属 domain Chief，Person 和 Address 交给默认领域的 Chief。Chief 忙或其他候选胜出时保留本轮复核机会。派单成功或检查确无对象，Gate 才推进时钟。复核完成可以保留原文。[摘要复核实现](../../plugins/personal/secretary/summary.ts)
 
 ## 一轮结束与工作窗口
 
-材料成功进入 Chief 上下文时，运行时记录投递回执；Chief 结束整轮执行时，root 才清除 `status.execution`。前者确认这件材料已经送达，后者唤醒秘书选择下一件。因此，即便材料已经送达，Chief 仍然可能在使用工具处理它。投递结果不明确时，沿用原记录核实。[Chief 的完成与重试](chief.md#完成与重试)
+材料成功进入 Chief 上下文时，运行时记录投递回执；Chief 结束整轮执行时，接活的 Topic 才清除 `status.execution`。前者确认这件材料已经送达，后者唤醒秘书选择下一件。因此，即便材料已经送达，Chief 仍然可能在使用工具处理它。投递结果不明确时，沿用原记录核实。[Chief 的完成与重试](chief.md#完成与重试)
 
 ### 工作窗口
 
-每棵领域树的工作窗口从 root 最近一次外部 Input 的到达时间（`status.lastInputAt`）起持续 30 分钟。Channel、Source、Gate 转交和用户对 Ongoing 的补充都属于外部活动。内部 Input 保留原来的活动时间。领域从未收到外部 Input 时，窗口关闭。
+每棵领域树的工作窗口从 domain Topic 最近一次外部 Input 的到达时间（`status.lastInputAt`）起持续 30 分钟。Channel、Source、Gate 转交和用户对 Ongoing 的补充都属于外部活动。内部 Input 保留原来的活动时间。领域从未收到外部 Input 时，窗口关闭。
 
 窗口内，各类内部工作按自身条件参与选单。窗口外，秘书继续封批和投递就绪业务，暂停新派内部 Input。Ongoing 的预约即使已到期，也留到下次外部 Input 到来后再判断。已经开始的执行继续完成，窗口结束本身不会派单。
 

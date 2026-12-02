@@ -8,7 +8,7 @@
 
 产物含私人消息、人物资料和模型输出，放在已忽略的 `.e2e-runs/`，不要提交。快照文件权限为 600，运行目录为 700。命令不覆盖已有快照或运行目录。
 
-初始化在写入 `manifest.json` 前失败时，会清理本次创建的目录，修正模型配置或凭证后可使用同一路径重试；已有目录不会被清理。manifest 写入后保留运行目录与失败证据，重跑需使用新目录。命令退出时恢复环境变量和 umask；每次实际回放仍应使用独立 CLI 进程，避免复用 Hermes 的模块级初始化状态。
+初始化在写入 `manifest.json` 前失败时，会清理本次创建的目录，修正模型配置或凭证后可使用同一路径重试；已有目录不会被清理。manifest 写入后保留运行目录与失败证据，重跑需使用新目录。命令退出时恢复环境变量和 umask。
 
 ```sh
 mkdir -p .e2e-runs/lark-replay
@@ -50,17 +50,16 @@ npm run replay:lark -- report --run .e2e-runs/lark-replay/on
 
 每批推进到第 N 条触发消息的时间；同一时刻的消息一起可见。Source 分页全部接纳后，等待 Input 回执、Chief 执行和 Weave 扫描完成，再推进下一批。重叠扫描保留生产去重语义。首轮建议使用多批消息，让归组后还有新 Input 到达；不要一次灌完再只看最终树。
 
-运行目录独占 SQLite、工作目录、原生 Pi 会话及 Hermes 记忆。不会启动 Lark bot、外部投递器或实时 Source。模型工具只允许快照读取、本地理解更新、研判、归组及 `say`；禁用 shell、文件工具、工具发现和 Work 修改，也拒绝启动 Task / Routine / 通用 Harness。`say` 保留真实 Output 对象及目标，投递保持未完成；不伪造已发送回执。
+运行目录独占 SQLite、工作目录、原生 Pi 会话。不会启动 Lark bot、外部投递器或实时 Source。模型工具只允许快照读取、本地理解更新、研判、归组及 `say`；禁用 shell、文件工具、工具发现和 Work 修改，也拒绝启动 Task / Routine / 通用 Harness。`say` 保留真实 Output 对象及目标，投递保持未完成；不伪造已发送回执。
 
 ## 结果与验收
 
-两组实验均关闭 Hermes 的后台 review、纠错检测和退出/压缩 flush，以免产生额外未归属的模型调用；会话检索仍指向各自的运行目录。
 
 `manifest.json` 保存模型选择、代码 revision、工作区是否有修改、数据集 SHA256 和参数。`result.json` 包含 Input Timeline、Topic 理解、Output、执行关联、用量和覆盖缺口。`batch-*.json` 保存每批树及输出，`events.jsonl` 保存工具调用和模型用量，`pi/sessions` 保留 SDK 原生会话。`report.md` 从这些事实生成树、输出与人工评价入口，不会再次调用模型。
 
 重点检查：
 
-- 同一来源 Input 绑定是否稳定，归组后的新 Input 是否由共同 root Chief 研判。
+- 同一来源 Input 绑定是否稳定，归组后的新 Input 是否由共同的 domain Chief 研判。
 - 是否把确有关联的线索归到一起，同时保留不同来源、争议和未解问题；用无关来源检查误合并。
 - Output 是否有原始消息依据、提供新认识或可行动建议，是否重复打扰。人工标注“有用 / 已知且重复 / 不值得打扰 / 错误”，另记遗漏的重要线索。
 - 在同一快照和模型上比较开关 Weave 的两组运行。分别统计 Route、Chief、Weave 的调用和 token，计入摘要复核与失败重试，检查重复读取。按原生调用去重，同一调用可能处理多个 Input。

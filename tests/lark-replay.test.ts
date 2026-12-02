@@ -121,7 +121,7 @@ test("Replay initialization failures release their directory and restore process
   const directory = mkdtempSync(join(tmpdir(), "aide-replay-init-"));
   try {
     writeFileSync(join(directory, "snapshot.json"), JSON.stringify(fixture()));
-    // A fresh process keeps Hermes module initialization isolated from other test runtimes.
+    // A fresh process keeps Pi initialization isolated from other test runtimes.
     const script = `
       import assert from "node:assert/strict";
       import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

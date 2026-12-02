@@ -84,7 +84,7 @@ test("Gate accepts individual Inputs even when Deferred materials reach the batc
   assert.equal((await f.resources.list(BATCH_TYPE)).length, 0);
   assert.deepEqual((await preparedIntake(f.resources, gate, true)).inputs.map(i => i.metadata.name), ["coordination"]);
   await assert.rejects(f.resources.create<BatchSpec, BatchStatus>(BATCH_TYPE, { name: "gate-batch",
-    spec: { topic, attention: InputAttention.Normal, oldestAt: gate.metadata.creationTimestamp }, status: { phase: "preparing" } }), /Only a domain root/);
+    spec: { topic, attention: InputAttention.Normal, oldestAt: gate.metadata.creationTimestamp }, status: { phase: "preparing" } }), /Only a domain Topic/);
 });
 
 test("Single Deferred ages into a Batch independently of Chief activity", async t => {
