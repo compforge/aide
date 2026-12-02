@@ -320,7 +320,7 @@ test("Deferred batches remain ready until the running Chief finishes", async t =
   await running(f, root);
   for (let i = 0; i < 10; i++) await f.input(`batch-${i}`, [root], InputAttention.Deferred);
   await prepareInputs(f.context, f.current(root), topicPolicy());
-  const { selectChiefIntake } = await import("../plugins/personal/chief/intake.ts");
+  const { selectChiefIntake } = await import("../plugins/personal/secretary/intake.ts");
   assert.equal((await selectChiefIntake(f.context, f.current(root))).intake, undefined);
   const [batch] = await f.resources.list<BatchSpec, BatchStatus>(BATCH_TYPE);
   assert.equal(batch!.status.phase, "ready");

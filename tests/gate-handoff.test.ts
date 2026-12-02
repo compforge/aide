@@ -26,7 +26,10 @@ const log = pino({ level: "silent" });
 test("only Me bot DM enters Gate; Me group mention and other senders remain domain inputs", async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-gate-dm-"));
   let gateCalls = 0, chiefCalls = 0;
-  const options = fakeOptions({ async gate() { gateCalls++; return "private reply"; }, async chief() { chiefCalls++; return "domain reply"; }, async execute() { throw new Error("No Work"); } }, home, [], home, "cli_test");
+  const options = fakeOptions({ async chief(_prompt, topicId) {
+    if (topicId === "gate") { gateCalls++; return "private reply"; }
+    chiefCalls++; return "domain reply";
+  }, async execute() { throw new Error("No Work"); } }, home, [], home, "cli_test");
   options.config.channels.test = { ...options.config.channels.test!, me: { openId: "ou_me" } };
   const aide = new Aide(home, options, log);
   t.after(async () => { await aide.close(); rmSync(home, { recursive: true, force: true }); });
@@ -151,8 +154,10 @@ test("Gate forwards each user Input once per root and domain replies return to i
 test("exact @root skips Gate inference, leaves the original message and reply in Gate; @Gate uses Gate", async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-gate-mention-"));
   let gateCalls = 0, chiefCalls = 0;
-  const aide = new Aide(home, fakeOptions({ async gate() { gateCalls++; return "Gate reply"; },
-    async chief() { chiefCalls++; return "Domain reply"; }, async execute() { throw new Error("No Work"); } }, home), log);
+  const aide = new Aide(home, fakeOptions({ async chief(_prompt, topicId) {
+    if (topicId === "gate") { gateCalls++; return "Gate reply"; }
+    chiefCalls++; return "Domain reply";
+  }, async execute() { throw new Error("No Work"); } }, home), log);
   t.after(async () => { await aide.close(); rmSync(home, { recursive: true, force: true }); });
   const as = await aide.topics.ensure("as");
   const ask = (id: string, text: string) => aide.receive({ id, text, channelId: "web", topicId: "gate", source: webAddress("gate") });

@@ -34,7 +34,7 @@ test("Web receives scoped progress before final reply, reconnects with a snapsho
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   const emitters = new Map<string, { sink: HarnessEventSink; turnId: string }>();
-  const options = fakeOptions({ async chief() { await gate; return "最终答复"; }, async gate() { await gate; return "最终答复"; }, async execute() { throw new Error("Unexpected Work"); } }, root);
+  const options = fakeOptions({ async chief() { await gate; return "最终答复"; }, async execute() { throw new Error("Unexpected Work"); } }, root);
   const log = pino({ level: "silent" });
   const aide = new Aide(root, { ...options, createAdapter(target, ports) {
     const adapter = options.createAdapter(target);
@@ -123,8 +123,8 @@ test("Web receives scoped progress before final reply, reconnects with a snapsho
   const progress = first.views.at(-1)!;
   assert.equal(progress.blocks.filter((block) => block.parent_id).length, 0, "Transcript SSE never carries process detail");
   assert.equal(progress.blocks.find((block) => block.type === "execution")!.status, "running");
-  assert.equal(progress.blocks.find((block) => block.type === "execution")!.harness, "gate");
-  assert.equal(progress.blocks.find((block) => block.type === "execution")!.icon, HARNESS_IDENTITIES.gate.icon);
+  assert.equal(progress.blocks.find((block) => block.type === "execution")!.harness, "chief");
+  assert.equal(progress.blocks.find((block) => block.type === "execution")!.icon, HARNESS_IDENTITIES.chief.icon);
   const channel = progress.blocks.find((block) => block.role === "user")!;
   assert.equal(channel.originId, CHANNELS.web.id, "HTTP selects its own Channel identity");
   assert.equal(channel.label, CHANNELS.web.label);
@@ -175,7 +175,7 @@ test("Web receives scoped progress before final reply, reconnects with a snapsho
   assert.equal(completed.blocks.find((block) => block.role === "user")!.group_id, groupId);
   assert.equal(completed.blocks.find((block) => block.role === "user")!.origin, "channel");
   assert.equal(completed.blocks.find((block) => block.role === "user")!.inputId, aide.personal.topics.inputs("gate")[0]!.metadata.name);
-  assert.equal(completed.blocks.find((block) => block.type === "execution")!.harness, "gate");
+  assert.equal(completed.blocks.find((block) => block.type === "execution")!.harness, "chief");
   assert.equal(completed.blocks.find((block) => block.type === "thought")!.content, "先检查资料");
   assert.match(completed.blocks.find((block) => block.type === "tool")!.detail!, /\/tmp\/README/);
   assert.doesNotMatch(JSON.stringify(completed), /另一会话/);
@@ -358,7 +358,7 @@ test("Category icon assignments remain fixed independently of lookup order", () 
 test("Bound Channels preserve distinct input identities and rebuild user/source history without Message copies after restart", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "aide-bound-inputs-"));
   const prompts: string[] = [];
-  const options = fakeOptions({ async chief(prompt) { prompts.push(prompt); return "处理完成"; }, async gate(prompt) { prompts.push(prompt); return "处理完成"; },
+  const options = fakeOptions({ async chief(prompt) { prompts.push(prompt); return "处理完成"; },
     async execute() { throw new Error("No Work expected"); } }, root, [], root, "bot");
   let aide = new Aide(root, options, pino({ level: "silent" }));
   t.after(async () => { await aide.close(); rmSync(root, { recursive: true, force: true }); });

@@ -47,7 +47,7 @@ test("Chief config validates model and package declarations without echoing valu
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-for (const harness of ["pi", "chief", "gate", "task", "routine"] as const)
+for (const harness of ["pi", "chief", "task", "routine"] as const)
 test(`${harness}: resolves nested package skills relative to config and rejects missing packages without installing`, async () => {
   const home = mkdtempSync(join(tmpdir(), "aide-harness-packages-"));
   const file = join(home, "config.yaml");
@@ -71,7 +71,7 @@ test(`${harness}: resolves nested package skills relative to config and rejects 
 });
 
 /** @case An interrupted sync leaves a dead holder; the next invocation recovers without a manual retry. */
-for (const harness of ["pi", "chief", "gate", "task", "routine"] as const)
+for (const harness of ["pi", "chief", "task", "routine"] as const)
 test(`${harness}: sync CLI recovers a stale service lock, excludes a live holder and accepts empty packages`, async () => {
   const home = mkdtempSync(join(tmpdir(), "aide-harness-cli-"));
   writeFileSync(join(home, "config.yaml"), JSON.stringify({ harnesses: { [harness]: { packages: [] } } }));
@@ -97,7 +97,7 @@ test(`${harness}: sync CLI recovers a stale service lock, excludes a live holder
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-for (const harness of ["pi", "chief", "gate", "task", "routine"] as const)
+for (const harness of ["pi", "chief", "task", "routine"] as const)
 test(`${harness}: Git packages install explicitly and a changed ref cannot silently load the cached checkout`, async () => {
   const home = mkdtempSync(join(tmpdir(), "aide-harness-git-"));
   const repo = join(home, "origin");
@@ -189,11 +189,13 @@ test("startup resolves independent Pi and Chief models with explicit package ski
   const definition = { provider: "fixture", api: "openai-completions", baseUrl: "http://127.0.0.1:1/v1", apiKeyEnv: "TEST_MODEL_KEY", contextWindow: 64000, maxTokens: 8192 };
   try {
     writeFileSync(file, JSON.stringify({ harnesses: {
+      gate: { packages: ["./removed-gate-package"] },
       pi: { model: { ...definition, id: "work-model" }, packages: [] },
       chief: { model: { ...definition, id: "chief-model" }, packages: [] },
     } }));
     const config = loadConfig(file);
     const resolved = await resolveHarnessConfigs(config, { home, cwd: home, file, environment: { TEST_MODEL_KEY: "fixture-key" }, log });
+    expect(resolved).not.toHaveProperty("gate");
     expect(resolved.pi!.model.id).toBe("work-model");
     expect(resolved.chief.model.id).toBe("chief-model");
     expect(resolved.route.model.id).toBe("chief-model");

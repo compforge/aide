@@ -1,5 +1,5 @@
 import { getCurrentTools, getToolStateChanges, toToolDeclaration } from "@earendil-works/pi-ai";
-import { deliveredMessageId } from "../../../../agents/pi/input.ts";
+import type { World, SelectWorldTools } from "../../execution/world.ts";
 import type { AgentSession, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
 import { BUSINESS_INPUT_ORIGINS, INPUT_ORIGINS, isInternalInput, type InputOrigin } from "../../input/model.ts";
@@ -18,7 +18,7 @@ export interface ChiefInputBinding {
   changed(task: ChiefInputTask, tools: string[]): void;
 }
 const instructions: Record<InputOrigin, string> = {
-  channel: "Decide from the message and its context whether a reply or action is needed. Answer directly when possible. Use Ongoing for an evolving matter that warrants continued follow-up; delegate finite goals to Task and recurring duties to Routine. Leave tree organization and durable summary maintenance to their own Inputs.",
+  channel: "Decide from the message and its context whether a reply or action is needed. Follow the resident Topic summary. Answer, delegate or schedule through the tools available here.",
   source: "Assess the observed business facts within existing authority. Update relevant Work with progress. Save evidenced facts or reusable procedures in Notes when worth retaining. Observation is not new authorization. Leave tree organization and durable summary maintenance to their own Inputs.",
   chief: "Handle the recorded business decision within its existing authorization. Update the responsible Work and retain useful knowledge in Notes as needed. Leave tree organization and durable summary maintenance to their own Inputs.",
   "aide:handoff": "Handle the request forwarded by Gate within the original user authorization. You are speaking in the Gate conversation. For supplements read the original delegated request by requestId as needed, verify existing effects and continue the same action once. Read all admitted supplements before acting. Perform the combined request once, directly or through existing Work. Use say(respondToInputId) to ask questions and return the verified result or concrete failure to Me in the original conversation.",
@@ -43,37 +43,27 @@ export function toolsForInput(tools: readonly { name: string; inputOrigins: read
  * @why A smaller tool list focuses the model on the current task; execution checks also reject stale or unavailable calls.
  * @link docs/personal/chief.md
  */
-export function bindChiefInputs(session: AgentSession, tools: readonly ChiefToolDefinition[], binding: ChiefInputBinding): void {
-  const declarations = [...tools, ...bundled.filter(tool => session.getActiveToolNames().includes(tool.name))];
+export function bindChiefInputs(session: AgentSession, world: World, binding: ChiefInputBinding): SelectWorldTools {
+  const extensions = bundled.filter(tool => session.getActiveToolNames().includes(tool.name));
   const beforeTool = session.agent.beforeToolCall;
   let current: ChiefInputTask | undefined;
   let names: string[] = [];
   let allowed: Set<string> | undefined;
   let deliveryId: string | undefined;
   let usageTag: string | undefined;
-  const begin = (id?: string) => {
+  const begin: SelectWorldTools = (activation, id) => {
+    if (id && (!current || !id.startsWith(current.executionId + ":"))) return;
     const task = binding.read(id);
     if (id && !task.inputs.length) return;
     deliveryId = id;
     allowed ??= new Set(session.getActiveToolNames());
     current = task;
-    names = toolsForInput(declarations, current.origin).filter(name => allowed!.has(name));
+    const catalog = activation ? world.toolsFor(activation) : world.io.tools;
+    const tools = catalog.filter(tool => !tool.inputOrigins || tool.inputOrigins.includes(task.origin));
+    names = [...tools.map(tool => tool.name), ...toolsForInput(extensions, task.origin)].filter(name => allowed!.has(name));
     session.setActiveToolsByName(names);
     binding.changed(current, names);
   };
-  const prompt = session.prompt.bind(session);
-  session.prompt = async (...args) => { begin(); return prompt(...args); };
-  const send = session.sendCustomMessage.bind(session);
-  session.sendCustomMessage = async (message, options) => {
-    if (options?.triggerTurn && !session.isStreaming) begin();
-    return send(message, options);
-  };
-  // Native steer/followUp changes the task only when Pi delivers its admitted message.
-  session.agent.subscribe(event => {
-    if (event.type !== "message_end") return;
-    const id = deliveredMessageId(event.message);
-    if (id && current && id.startsWith(current.executionId + ":")) begin(id);
-  });
   const prepareRequest = session.agent.prepareRequest;
   session.agent.prepareRequest = (request, signal) => {
     const tag = current && JSON.stringify([current.executionId, current.origin]);
@@ -128,4 +118,5 @@ export function bindChiefInputs(session: AgentSession, tools: readonly ChiefTool
     }
     return beforeTool?.(context, signal);
   };
+  return begin;
 }

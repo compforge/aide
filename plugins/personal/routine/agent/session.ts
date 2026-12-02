@@ -67,6 +67,6 @@ export function routineSession(scope: ExecutionScope, config: PiConfig, store: S
       const reads = gateReadTools(store, current), names = new Set(reads.map(t => t.name));
       tools.splice(0, tools.length, ...tools.filter(t => !names.has(t.name)), ...reads);
     }
-    return createRoutineAgent({ ...options, config, scope: `routine:${ref.uid}`, tools, background: identityBackground(persons, () => new Background(store, current())) });
+    return createRoutineAgent({ ...options, config, owner: { ...ref, uid: ref.uid! }, tools, background: identityBackground(persons, () => new Background(store, current())) });
   };
 }

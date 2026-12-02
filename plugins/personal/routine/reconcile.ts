@@ -1,3 +1,4 @@
+import { timerMessage } from "../messages.ts";
 import { workPhase, workDueAt, workBlocked } from "../work/status.ts";
 import { patchStatus } from "../status.ts";
 import { assignedTopicId } from "../topic/ownership.ts";
@@ -46,14 +47,15 @@ export async function reconcileRoutine(context: PluginContext, execution: Reconc
   if (!routine) return;
   const blocked = workBlocked(routine);
   const input = await nextInput(context.resources, routine);
-  const due = workPhase(routine) === "scheduled" && !!workDueAt(routine) && Date.parse(workDueAt(routine)!) <= Date.now();
+  const dueAt = workDueAt(routine);
+  const due = workPhase(routine) === "scheduled" && !!dueAt && Date.parse(dueAt) <= Date.now();
   if (!blocked && (input || due)) {
-    routine = await patchStatus(context.resources, routine, { waiting: null, nextTriggerAt: null, idleSince: null, agentStoppedAt: null });
+    const topicId = await assignedTopicId(context.resources, routine.status.topic);
     const prompt = `Use the current resource context for your entrusted work; read_routine, read_input and read_topic supply missing or truncated evidence. Verify existing effects before handling failed inputs.
-Activation: ${JSON.stringify({ routineId: routine.metadata.name, topicId: await assignedTopicId(context.resources, routine.status.topic), inputId: input?.metadata.name, kind: input ? "input" : "timer" })}
+Activation: ${JSON.stringify({ routineId: routine.metadata.name, topicId, inputId: input?.metadata.name, kind: input ? "input" : "timer", ...(!input && { dueAt }) })}
 ${input ? inputPreview(input) : ""}
 Report handled inputs and progress using report_work; use say for useful user communication.`;
-    await runInput(context, execution.withContext({ topicId: await assignedTopicId(context.resources, routine.status.topic), routineId: routine.metadata.name }), routine, "routine", prompt, input?.metadata.name);
+    await runInput(context, execution.withContext({ topicId, routineId: routine.metadata.name }), routine, "routine", input ? prompt : timerMessage(prompt, dueAt!), input?.metadata.name);
     return { requeueAfterMs: 1 };
   }
   if (workPhase(routine) === "running") {

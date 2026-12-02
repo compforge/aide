@@ -2,7 +2,7 @@
 
 ## 整体定位
 
-Chief 是 Aide 在领域 root 上处理 Input／Batch 的角色：结合上下文快速判断，当轮能处理的问题直接回答或调用工具完成；需要独立推进、等待和跟踪的事情，优先关联已有 Work，再按需要创建 Task 或 Routine。分流依据是是否需要独立的工作生命周期，复杂度只是参考，调用工具不必先创建工作。
+Chief 在根 Topic Gate 和直属 domain 上执行。根的 World 提供跨域查询、交办和全局 Routine 管理。在 domain 中，Chief 处理 Input／Batch，结合上下文快速判断，当轮能处理的问题直接回答或调用工具完成；需要独立推进、等待和跟踪的事情，优先关联已有 Work，再按需要创建 Task 或 Routine。分流依据是是否需要独立的工作生命周期，复杂度只是参考，调用工具不必先创建工作。
 
 Route 将用户消息或外部观察归入话题后，Chief 结合话题中的 Work 判断下一步；Secretary 根据处理事实与压力准备回顾等维护 Input。输入分配到 Topic、Task 或 Routine，本质是让一件事进入能解释它、承接它的上下文，具体模型见 [Personal 的主动性与上下文](README.md#主动性与上下文)。Chief 可直接处理、创建或删除工作，或通过 `append_input` 向已有 Work 交接输入；Work Reconcile 决定如何改变状态与推进。需要用户决定时询问，没有值得打扰的新情况时保持安静。Chief 的判断质量，尤其是提示词、上下文组织与记忆机制，是 Personal Agent 的持续优化重点。
 
@@ -26,7 +26,7 @@ Chief 有两个研判时机。**业务 Input 受理**从刚收到的消息、观
 
 ### 接纳与连续执行
 
-Secretary 在领域 root 空闲时选择一条业务 Input、一个就绪 Batch 或一项内部维护。选中维护才生成对应 Input。Chief 接收所选事项，按 origin 装配工具并办理。
+Secretary 在根空闲时选择业务 Input，在 domain 空闲时选择业务 Input、就绪 Batch 或内部维护。选中维护才生成对应 Input。Chief 接收所选事项，按 origin 装配工具并办理。
 
 运行时在同一事务中占用 root execution 并接纳所选 Input 或 Batch。材料进入原生上下文时写入投递回执。执行结束后清除 execution，Topic Watch 触发秘书重新选单。会话和投递恢复见 [Input](input.md#归属与-chief-通知)。
 

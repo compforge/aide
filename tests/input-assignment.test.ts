@@ -15,7 +15,7 @@ import { assignInput, registerInputs } from "../plugins/personal/input/assignmen
 import { INPUT_TYPE, InputAttention, type InputSpec, type InputStatus } from "../plugins/personal/input/model.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
 import { TOPIC_TYPE, type TopicResource } from "../plugins/personal/topic/model.ts";
-import { selectChiefIntake } from "../plugins/personal/chief/intake.ts";
+import { selectChiefIntake } from "../plugins/personal/secretary/intake.ts";
 import { ensureOrganizationInput } from "./maintenance-fixture.ts";
 import { type maintenanceAgenda } from "../plugins/personal/secretary/maintenance.ts";
 import { topicPolicy } from "../plugins/personal/topic/config.ts";

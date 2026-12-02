@@ -51,23 +51,23 @@ await withAsyncFileLock(path, async () => {
       catch (err) { log.warn({ err, scope, sessionId, entryId: entry.id }, "Could not record model usage"); }
     },
   });
-  const harnesses = { ...resolved, gate: observed(resolved.gate), chief: observed(resolved.chief), route: observed(resolved.route), weave: observed(resolved.weave),
+  const harnesses = { ...resolved, chief: observed(resolved.chief), route: observed(resolved.route), weave: observed(resolved.weave),
     task: observed(resolved.task), routine: observed(resolved.routine), pi: resolved.pi && observed(resolved.pi) };
-  const sessionConfigs: Record<string, PiConfig | undefined> = { gate: harnesses.gate, chief: harnesses.chief, route: harnesses.route, weave: harnesses.weave,
+  const sessionConfigs: Record<string, PiConfig | undefined> = { chief: harnesses.chief, route: harnesses.route, weave: harnesses.weave,
     task: harnesses.task, routine: harnesses.routine, pi: harnesses.pi };
   try {
     const transports = new Map(Object.values(config.channels).filter(c => c.enabled).map(c => [c.appId, larkTransport(c, log.child({ appId: c.appId }))]));
     const aide: Aide = new Aide(home, {
       usageStore, agentSession, config, connectors, connectorCatalog: await connectors.list(),
       readSession: (agent, expectedScopeRole) => {
-        const selected = sessionConfigs[agent.harness];
+        // Historical receipts can still reference the retired harness in the same native Pi directory.
+        const selected = agent.harness === "gate" ? harnesses.chief : sessionConfigs[agent.harness];
         if (!selected) throw new Error("Session observation is not supported for this Harness");
         return observation.read(cwd, selected, agent.sessionId, expectedScopeRole);
       },
       cwd, timezone, defaultHarnessConfig: harnesses.defaultHarnessConfig,
       createAdapter: (target, ports) => createHarnessAdapter(target, { ...ports, rootDir: home,
-        targetConfig: target.harness === "gate" ? { harness: "gate" } : target.harness === "weave" ? { harness: "weave" } : target.harness === "routine" ? { harness: "routine" } : target.harness === "task" ? { harness: "task" } : target.harness === "route" ? { harness: "route" } : target.harness === "chief" ? { harness: "chief" } : harnesses.defaultHarnessOptions,
-        ...(target.harness === "gate" ? { gateSession: aide.gateSession(ports.scope, harnesses.gate) } : {}),
+        targetConfig: target.harness === "weave" ? { harness: "weave" } : target.harness === "routine" ? { harness: "routine" } : target.harness === "task" ? { harness: "task" } : target.harness === "route" ? { harness: "route" } : target.harness === "chief" ? { harness: "chief" } : harnesses.defaultHarnessOptions,
         ...(target.harness === "weave" ? { weaveSession: aide.weaveSession(ports.scope, harnesses.weave) } : {}),
         ...(target.harness === "route" ? { routeSession: aide.routeSession(ports.scope, harnesses.route) } : {}),
         ...(target.harness === "pi" ? { piConfig: harnesses.pi } : {}),

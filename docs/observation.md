@@ -45,7 +45,7 @@ observation:
 
 Usage 有总览、角色、模型三个视图，共用滚动 24 小时或 7 天窗口。总览展示已观测 tokens、调用次数、按记录时间归入自然分钟的用量和角色占比。分钟峰值反映 Aide 收到的用量记录，provider 的限流窗口和计数口径由其独立决定。模型视图可以按 provider/model 进入角色用量。角色详情展示所选范围内用量最高的 20 个 Session，支持分页查看调用和打开原生 SessionView；Chief 详情按触发来源分组，Route 详情在有成功回执时展示路由效率。
 
-Gate、Route、Chief、Weave、Task、Routine 运行时，Host 在 Pi 追加带用量的条目后把计数写入 `$AIDE_HOME/usage.sqlite`。记录包含时间、角色、模型、Session ID、entry ID 和可用的触发来源。计量身份为 Session ID 和原生 entry ID。多个 Input 共享一次模型调用时，这次用量只计一次。报表与调用明细查询 SQLite。原生 SessionView 仍按需读取 Pi 文件。用量统计独立于 `captureRequests`，数据从升级后首次调用开始积累。
+Route、Chief、Weave、Task、Routine 运行时，Host 在 Pi 追加带用量的条目后把计数写入 `$AIDE_HOME/usage.sqlite`。记录包含时间、角色、模型、Session ID、entry ID 和可用的触发来源。计量身份为 Session ID 和原生 entry ID。多个 Input 共享一次模型调用时，这次用量只计一次。报表与调用明细查询 SQLite。原生 SessionView 仍按需读取 Pi 文件。用量统计独立于 `captureRequests`，数据从升级后首次调用开始积累。
 
 - 每条原生 Assistant 响应计一次可观测调用，包括有用量的失败响应。窗口按原生记录时间确定。有用量的调用数除以可观测调用数表示覆盖率，缺失或全零 usage 的响应保留在分母中。provider 未返回记录的尝试无法从 Session 还原。
 - Input、Output、Cache read、Cache write 使用 Pi 适配器归一化的计数。单次输入规模为 Input 加 Cache read 和 Cache write，P50、P95 取有计数的响应。压缩、分支摘要和缓存预热等原生辅助记录中显式报告的用量也计入 token 总量，另列辅助 token。单条摘要可能涵盖多次请求，辅助记录单独展示类型。模型未记录时显示 unknown。

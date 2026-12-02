@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { secretaryFixture } from "./secretary-fixture.ts";
 import { prepareSecretary } from "../plugins/personal/secretary/reconcile.ts";
-import { selectChiefIntake } from "../plugins/personal/chief/intake.ts";
+import { selectChiefIntake } from "../plugins/personal/secretary/intake.ts";
 import { reconcileChief } from "../plugins/personal/chief/reconcile.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
 import { InputAttention } from "../plugins/personal/input/model.ts";

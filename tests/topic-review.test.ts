@@ -23,7 +23,7 @@ import { idleReviewSchedule } from "../plugins/personal/secretary/review.ts";
 import { topicReview } from "../plugins/personal/topic/review.ts";
 import { TOPIC_TYPE, type TopicSpec, type TopicStatus } from "../plugins/personal/topic/model.ts";
 import { reconcileAssignments } from "../plugins/personal/topic/assignment.ts";
-import { selectChiefIntake } from "../plugins/personal/chief/intake.ts";
+import { selectChiefIntake } from "../plugins/personal/secretary/intake.ts";
 import { reconcileChief, reconcileChiefIntake } from "../plugins/personal/chief/reconcile.ts";
 import { INPUT_TYPE, InputAttention, type InputSpec, type InputStatus } from "../plugins/personal/input/model.ts";
 import { finalizeExecution } from "../plugins/personal/execution/loop.ts";

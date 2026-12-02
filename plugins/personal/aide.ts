@@ -53,8 +53,6 @@ import { digest } from "./identity.ts";
 import { TopicDeletionBlocked, type TopicDeletion } from "./topic/model.ts";
 import { TopicStore } from "./topic/store.ts";
 import type { InputStore } from "./input/store.ts";
-import { gateSession } from "./gate/agent/session.ts";
-import { type ChiefAgentOptions } from "./chief/agent/agent.ts";
 import type { PiSessionFactory } from "../../src/host/harness/pi/adapter.ts";
 import type { ConnectorClient } from "@compforge/aide-plugin";
 import { channelRelation } from "./person/relation.ts";
@@ -88,10 +86,6 @@ export class Personal {
   }
 
   /** @spec Persistent native tools resolve the live execution on each call, never capture a completed invocation's verbs. */
-  gateSession(scope: ExecutionScope, config: ChiefAgentOptions["config"]): PiSessionFactory {
-    return gateSession(scope, config, this.store, this.plugins, this.log, this.options.persons, this.mailSender);
-  }
-
   chiefSession(scope: ExecutionScope, config: PiConfig): PiSessionFactory {
     return chiefSession(scope, config, { store: this.store, plugins: this.plugins, log: this.log, persons: this.options.persons,
       connectors: this.connectors, mailSender: this.mailSender, policy: topicPolicy(this.options.topic) });
@@ -211,7 +205,7 @@ export class Personal {
       const budget = topicPolicy(this.options.topic).contextChars;
       const items = chiefPreviews(batch, budget - 2000);
       let prompt = `New Inputs:\n${JSON.stringify({ inputId: items[0]!.inputId, inputIds: items.map(i => i.inputId) })}\n${items.map(i => i.description).join("\n\n")}`;
-      if (!isGateTopic(topic) && input.spec.origin === "channel" && immediate(input.spec) && input.spec.source)
+      if (input.spec.origin === "channel" && immediate(input.spec) && input.spec.source)
         prompt += "\nReply in the live Output for this Input. Use cite_output for Notes used by this reply.";
       try {
         const result = await this.plugins.executionVerbs(scope.executionId, scope.attributes ?? {}).harness({

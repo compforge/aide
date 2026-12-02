@@ -1,6 +1,6 @@
 # Gate：全局信息域与行动范围
 
-Gate Topic / Agent 代表 Aide 的全局信息域和行动范围，目前由 Me 与 Aide 独享。Web `/gate` 汇集双方单聊的对话、跨领域认识与工作；Me 在群里 @ Aide、其他人的消息以及 Source 观察仍归领域 Topic / Chief。
+根 Topic Gate 代表 Aide 的全局信息域和行动范围，目前由 Me 与 Aide 独享。Web `/gate` 汇集双方单聊的对话、跨领域认识与工作；Me 在群里 @ Aide、其他人的消息以及 Source 观察仍归领域 Topic / Chief。
 
 ## 树与责任边界
 
@@ -18,7 +18,7 @@ Channel 先确定作者与会话事实，Personal 决定路由。Web 是本机 M
 
 单聊先记入 Gate，`status.initialTopic` 固定为 Gate。入口的会话坐标用于回复。普通消息按无业务 key 交给 Route，选择一个 domain 或留给 Gate。用户在原入口查看答复。消息保留原 Address 和回复坐标，跨渠道共享连续性不改变投递目的地。
 
-Gate 使用独立 `plugins/personal/gate/agent/`、`gate` Harness、提示词、工具及 `gate:<Topic UID>` 原生 session scope，不组合 Chief Agent。双方复用 Pi、Harness 执行、Input 接纳和会话恢复底座。`harnesses.gate.model` 可独立配置，缺省复用 Chief 的已解析模型；`harnesses.gate.packages` 独立配置，通过 `aide harness sync gate` 安装。
+秘书为 Gate 和直属 domain 选择待办，两者通过同一个 Chief Harness 接纳和执行，各自的 session 绑定 Topic UID。升级时，旧 Gate 在第一次接活时创建 Chief session。此前的 Input、Output、Note、Work 和原生会话仍可查询。根的职责与 I/O 范围见 [World](world.md)。
 
 ## 查询与交办
 

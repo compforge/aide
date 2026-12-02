@@ -1,6 +1,9 @@
+import type { ReadBackground } from "../../../../agents/background.ts";
+import { openWorld, resourceWorld } from "../../execution/world.ts";
+import type { ResourceOwnerReference } from "@compforge/aide-plugin";
 import { assistantInstructions, attributionInstructions } from "../../execution/agent/identity.ts";
 import { fileURLToPath } from "node:url";
-import { createPiAgent, type PiAgentOptions } from "../../../../agents/pi/agent.ts";
+import type { PiAgentOptions } from "../../../../agents/pi/agent.ts";
 import { routeTools, type RouteTools } from "./tools.ts";
 export const routeInstructions = `You are Route, Aide's input routing agent. Reuse your context while classifying newly arriving inputs.
 Use the current topics context part before deciding. Use list_topics to search relevant roots or inspect selected children; do not scan the entire catalog; each candidate has its identity and optional name, summary and bounded recent activity. People associated with recent Notes are supporting clues, not complete audiences or routing rules. Shared people alone do not determine a destination. Use both lasting understanding and current activity; read missing evidence on demand. Use route_input to commit each complete decision as soon as it is ready; choose one destination, [] keeps private Gate requests with Gate (global routines, cross-domain questions and coordination), or selects Default for other Inputs.
@@ -13,9 +16,12 @@ Finish naturally when all admitted inputs have been routed. Final text is intern
  * @ideal A Jev-like decision model may learn from recent routing decisions and corrections; preserve the route_input decision and delivery contract.
  * @link docs/personal/route.md#长期演进方向
  */
-export function createRouteAgent(options: Pick<PiAgentOptions, "cwd" | "sessionFile" | "sessionId" | "config" | "background"> & { port: RouteTools; scope?: string }) {
-  const { port, scope = "personal:route", ...pi } = options;
-  return createPiAgent({ ...pi, config: { ...pi.config, skillPaths: [] }, scope, systemPrompt: [assistantInstructions, attributionInstructions, routeInstructions].join("\n\n"),
-    nativeTools: [], tools: routeTools(port), extensionPaths: [fileURLToPath(import.meta.resolve("pi-hermes-memory"))],
-    extensionToolNames: ["memory_search", "session_search"], extensionFactories: [] });
+export function createRouteAgent(options: Pick<PiAgentOptions, "cwd" | "sessionFile" | "sessionId" | "config" | "background"> & { port: RouteTools; owner: ResourceOwnerReference; background: ReadBackground }) {
+  const { port, owner, ...pi } = options;
+  const world = resourceWorld(owner, pi.sessionId, pi.background, {
+    tools: routeTools(port), nativeTools: [], extensionPaths: [fileURLToPath(import.meta.resolve("pi-hermes-memory"))],
+    extensionToolNames: ["memory_search", "session_search"],
+  });
+  return openWorld(world, { ...pi, config: { ...pi.config, skillPaths: [] },
+    systemPrompt: [assistantInstructions, attributionInstructions, routeInstructions].join("\n\n") });
 }

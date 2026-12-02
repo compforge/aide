@@ -1,6 +1,6 @@
 import { topicTools } from "../plugins/personal/chief/agent/topic-tools.ts";
 import { reclamationVersion } from "../plugins/personal/topic/retention.ts";
-import { selectChiefIntake } from "../plugins/personal/chief/intake.ts";
+import { selectChiefIntake } from "../plugins/personal/secretary/intake.ts";
 import { isRootTopic } from "../plugins/personal/topic/boundary.ts";
 import { newHarnessError } from "@compforge/aide-plugin";
 import { summaryText } from "../plugins/personal/note/summary.ts";

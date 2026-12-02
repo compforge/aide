@@ -14,7 +14,9 @@
 | Session / History | 同一职责可以续接原生会话。新 session 从资源恢复当前认识，按需回看事实、答复与办理回执。 | 承担职责的 Topic、Route、Task 或 Routine 的 `status.agent.sessionId`，以及 Input / Output 等资源 |
 | I/O tools | Route 可以提交分派，领域 Chief 可以处理领域工作，Gate 可以读跨领域证据并维护全局 Routine。调用时按当前 execution 和目标资源校验。 | Harness 按角色和资源绑定的工具 |
 
-World 是已有资源和能力在一个职责下的组合。无需新建 World 资源，也无需让所有角色共用一段聊天记录。
+[World 接口](../../plugins/personal/execution/world.ts) 在 Host 按 owner UID 装配。Route、Topic、Task 和 Routine 各自保存 session。秘书为根及直属 Topic 选活，Chief 进入所选 Topic 的 World。根的常驻 Summary 记录全局职责，工具提供跨领域查询、交办和全局 Routine 管理。领域 World 提供本领域的执行与知识维护工具。
+
+Activation 表达本次唤醒的原因。Input 投递携带 deliveryId、成员身份、origin 和可选 batchId。Task 或 Routine 的 timer 携带原定 dueAt。运行中的新消息在被原生 session 接纳时切换当前材料与工具。World 每次推理前读取当前 Knowledge，权属和工具范围由执行层校验。
 
 ## 一条请求的去向
 

@@ -1,3 +1,4 @@
+import { timerMessage } from "../messages.ts";
 import { workPhase, workDueAt, workBlocked } from "../work/status.ts";
 import { patchStatus } from "../status.ts";
 import { assignedTopicId } from "../topic/ownership.ts";
@@ -46,14 +47,15 @@ export async function reconcileTask(context: PluginContext, execution: Reconcile
   if (!task) return;
   const blocked = workBlocked(task);
   const input = await nextInput(context.resources, task);
-  const due = workPhase(task) === "scheduled" && !!workDueAt(task) && Date.parse(workDueAt(task)!) <= Date.now();
+  const dueAt = workDueAt(task);
+  const due = workPhase(task) === "scheduled" && !!dueAt && Date.parse(dueAt) <= Date.now();
   if (!blocked && (input || due)) {
-    task = await patchStatus(context.resources, task, { waiting: null, idleSince: null, agentStoppedAt: null });
+    const topicId = await assignedTopicId(context.resources, task.status.topic);
     const prompt = `Use the current resource context for your entrusted work; read_task, read_input and read_topic supply missing or truncated evidence. Verify existing effects before handling failed inputs.
-Activation: ${JSON.stringify({ taskId: task.metadata.name, topicId: await assignedTopicId(context.resources, task.status.topic), inputId: input?.metadata.name, kind: input ? "input" : "timer" })}
+Activation: ${JSON.stringify({ taskId: task.metadata.name, topicId, inputId: input?.metadata.name, kind: input ? "input" : "timer", ...(!input && { dueAt }) })}
 ${input ? inputPreview(input) : ""}
 Report handled inputs and progress using report_work; use say for useful user communication.`;
-    await runInput(context, execution.withContext({ topicId: await assignedTopicId(context.resources, task.status.topic), taskId: task.metadata.name }), task, "task", prompt, input?.metadata.name);
+    await runInput(context, execution.withContext({ topicId, taskId: task.metadata.name }), task, "task", input ? prompt : timerMessage(prompt, dueAt!), input?.metadata.name);
     return { requeueAfterMs: 1 };
   }
   if (workPhase(task) === "running") {

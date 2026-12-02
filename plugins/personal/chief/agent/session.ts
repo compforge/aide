@@ -4,7 +4,9 @@ import { bindInputDelivery, recordDelivery } from "../delivery.ts";
 import { readOngoing } from "../../ongoing/service.ts";
 import { BATCH_TYPE, type BatchSpec, type BatchStatus } from "../../batch/model.ts";
 import { chiefPreviews } from "../inputs.ts";
-import { isGateTopic } from "../../topic/boundary.ts";
+import { resourceRef } from "../../input/state.ts";
+import { rootContext } from "../../gate/world.ts";
+import { isGateTopic, isProcessingRoot } from "../../topic/boundary.ts";
 import type { MailSender } from "../../stream/sender.ts";
 import { Addresses } from "../../address/service.ts";
 import { addressReadTools } from "../../address/tools.ts";
@@ -23,7 +25,7 @@ import type { Manager } from "../../../../src/host/plugin/manager.ts";
 import { WorkService } from "../../work/service.ts";
 import type { Store } from "../../work/store.ts";
 import { TOPIC_TYPE } from "../../topic/model.ts";
-import { INPUT_ORIGINS } from "./input-tools.ts";
+import { INPUT_ORIGINS, type ChiefInputBinding } from "./input-tools.ts";
 import { chiefTools } from "./chief-tools.ts";
 import { createChiefAgent } from "./agent.ts";
 import type { PiSessionFactory } from "../../../../src/host/harness/pi/adapter.ts";
@@ -43,14 +45,15 @@ export function chiefSession(scope: ExecutionScope, config: PiConfig, dependenci
   if (scope.pluginInstanceId !== "personal" || ref?.kind !== TOPIC_TYPE.kind || ref.apiVersion !== TOPIC_TYPE.apiVersion || !ref.uid) throw new Error("Chief requires a Topic resource scope");
   return async (options) => {
     const initial = store.resources.get<TopicSpec, TopicStatus>(TOPIC_TYPE, ref.name, ref.namespace);
-    if (isGateTopic(initial) || initial.metadata.uid !== ref.uid || initial.metadata.deletionTimestamp) throw new Error("Chief Topic is missing or replaced");
+    if (!isProcessingRoot(initial) || initial.metadata.uid !== ref.uid || initial.metadata.deletionTimestamp) throw new Error("Chief Topic is missing or replaced");
     const topicId = initial.spec.id;
     const active = () => {
       const c = store.topics.resource(topicId);
-      if (!c || c.metadata.uid !== initial.metadata.uid || !c.status.execution) throw new Error("Chief execution is not active");
+      if (!c || c.metadata.deletionTimestamp || !isProcessingRoot(c) || c.metadata.uid !== initial.metadata.uid || !c.status.execution) throw new Error("Chief execution is not active");
       plugins.executionVerbs(c.status.execution.id, { topicId });
       return c;
     };
+    const owner = resourceRef(initial);
     const confirm = async (input: NoteConfirmation) => {
       const c = active();
       const result = await confirmCuratedNotes(plugins.resourceClient("personal"), c, c.status.execution!.id, input);
@@ -69,7 +72,7 @@ export function chiefSession(scope: ExecutionScope, config: PiConfig, dependenci
       return readChiefInput(store, c, id, offset, policy.maxChars);
     }, confirm, notes => mailSender.cite(active().status.execution!.id, notes));
     let inputOrigin: import("../../input/model.ts").InputOrigin = "chief";
-    const session = await createChiefAgent({ ...options, scope: `chief:${initial.metadata.uid}`, config: { ...config,
+    const observedConfig: PiConfig = { ...config,
       observeEntry(scope, sessionId, entry, origin) {
         config.observeEntry?.(scope, sessionId, entry, origin);
         let promptTokens: number | null;
@@ -86,7 +89,9 @@ export function chiefSession(scope: ExecutionScope, config: PiConfig, dependenci
           ? (current.status.agent.stowInputId ? undefined : current.status.agent.stowSince) ?? new Date().toISOString() : null;
         store.resources.patchStatus(TOPIC_TYPE, current.metadata.name, { agent: { promptTokens, stowSince, stowInputId: null } },
           { expectedUid: current.metadata.uid, expectedResourceVersion: current.metadata.resourceVersion });
-      } }, inputBinding: {
+      },
+    };
+    const inputBinding: ChiefInputBinding = {
       onUsageError: err => log.warn({ err, topicId }, "Chief usage origin unavailable"),
       read: deliveryId => {
         const c = active(), execution = c.status.execution!;
@@ -115,12 +120,28 @@ export function chiefSession(scope: ExecutionScope, config: PiConfig, dependenci
         log.info({ topicId, executionId: task.executionId, inputOrigin: task.origin,
         inputIds: task.inputs.map(i => i.id), tools, toolCount: tools.length }, "Chief Input tools selected");
       },
-    }, work: new WorkService(store, topicId, log), persons: persons, tools: [...tools, ...addressReadTools(new Addresses(store.resources.storage.home), active, ref => store.topics.outputStore.deliveryCapability(ref)).map(tool => ({ ...tool, inputOrigins: INPUT_ORIGINS })), ...topicTools(store, active, log, () => inputOrigin)], background: () => new TopicBackground(store, active(), topicId), readNote: id => readNote(plugins.resourceClient("personal"), id), topicNote: async (input, callId) => {
-      const c = active();
-      const result = await upsertTopicNote(plugins.resourceClient("personal"), c, c.status.execution!.id, input, callId, policy.maxChars, inputOrigin);
-      log.info({ topicId, targetTopicId: input.topicId, noteId: result.noteId, version: result.version, sensitivity: result.sensitivity, visibility: result.visibility }, "Topic Note updated");
-      return result;
-    }, beforeWorkMutation: () => { active(); } });
+    };
+    const session = await createChiefAgent(isGateTopic(initial)
+      ? { ...options, owner, config, inputBinding, root: rootContext(active, store, plugins, log, persons, mailSender) }
+      : {
+        ...options, owner, config: observedConfig, inputBinding, persons, work: new WorkService(store, topicId, log),
+        tools: [
+          ...tools,
+          ...addressReadTools(new Addresses(store.resources.storage.home), active, ref => store.topics.outputStore.deliveryCapability(ref))
+            .map(tool => ({ ...tool, inputOrigins: INPUT_ORIGINS })),
+          ...topicTools(store, active, log, () => inputOrigin),
+        ],
+        background: () => new TopicBackground(store, active(), topicId),
+        readNote: id => readNote(plugins.resourceClient("personal"), id),
+        topicNote: async (input, callId) => {
+          const c = active();
+          const result = await upsertTopicNote(plugins.resourceClient("personal"), c, c.status.execution!.id, input, callId, policy.maxChars, inputOrigin);
+          log.info({ topicId, targetTopicId: input.topicId, noteId: result.noteId, version: result.version,
+            sensitivity: result.sensitivity, visibility: result.visibility }, "Topic Note updated");
+          return result;
+        },
+        beforeWorkMutation: () => { active(); },
+      });
     session.subscribe(event => {
       if (event.type === "entry_appended" && event.entry.type === "compaction" && event.entry.fromHook) {
         log.info({ topicId, sessionId: session.sessionId, entryId: event.entry.id, tokensBefore: event.entry.tokensBefore },

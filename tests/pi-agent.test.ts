@@ -1,3 +1,4 @@
+import { TOPIC_TYPE } from "../plugins/personal/topic/model.ts";
 import { replayClock } from "./fixtures/clock.ts";
 import { receiveDomain } from "./address-fixture.ts";
 import { isRootTopic } from "../plugins/personal/topic/boundary.ts";
@@ -52,8 +53,8 @@ import type { HarnessEvent, HarnessSessionReference } from "../src/host/harness/
 
 type Reply = { text: string; usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number }; stop?: string; thought?: string; pause?: Promise<void> } | { tool: string; args: unknown; pause?: Promise<void> } | { error: true } | { hold: true };
 
-/** @case Gate uses its independent native session, reads domain evidence and delegates a Task whose cited result returns to Gate. */
-test("Gate native loop reads across roots, delegates analysis and resumes after restart", { timeout: 45_000 }, async t => {
+/** @case The root Chief uses its Topic session, reads domain evidence and delegates a Task whose cited result returns to Gate. */
+test("Root Chief reads across domains, delegates analysis and resumes after restart", { timeout: 45_000 }, async t => {
   let aide: Aide, phase = 0, gateStep = 0, taskStep = 0, chiefStep = 0;
   let firstUid = "", secondUid = "";
   let evidence: { id: string; uid: string; version: string };
@@ -100,7 +101,6 @@ test("Gate native loop reads across roots, delegates analysis and resumes after 
   const open = () => new Aide(home, { cwd: fixture.config.cwd, timezone: "UTC", config: ConfigSchema.parse({ plugins: { personal: { weave: { enabled: false } } } }),
     defaultHarnessConfig: { id: "default", harness: "pi" }, createAdapter: (target, ports) => createHarnessAdapter(target, {
       ...ports, targetConfig: { harness: target.harness },
-      ...(target.harness === "gate" ? { gateSession: aide.gateSession(ports.scope, fixture.config.config) } : {}),
       ...(target.harness === "chief" ? { chiefSession: aide.chiefSession(ports.scope, fixture.config.config) } : {}),
       ...(target.harness === "task" ? { taskSession: aide.taskSession(ports.scope, fixture.config.config) } : {}),
     }) }, pino({ level: "silent" }));
@@ -115,7 +115,7 @@ test("Gate native loop reads across roots, delegates analysis and resumes after 
     await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "question", text: "@Gate 比较两个领域的进展" }));
     await aide.settled();
     const gate = aide.topics.resource("gate")!;
-    assert.equal(gate.status.agent?.harness, "gate"); assert.ok(gate.status.agent?.sessionId);
+    assert.equal(gate.status.agent?.harness, "chief"); assert.ok(gate.status.agent?.sessionId);
     assert.ok(aide.topics.inputs("gate")[0]!.status.assess?.completedAt);
     assert.ok(aide.outputs().some(o => o.text.includes("两个领域的进展")));
     assert.equal(aide.work("gate").list().length, 0);
@@ -179,6 +179,7 @@ test("Route continues a Chief's clone in Gate and returns the verified commit", 
     const first = await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "clone", text: "Clone repo" }));
     await aide.settled();
     const input = aide.topics.inputStore.get(first.inputId)!;
+    assert.equal(aide.topics.resource("gate")!.status.agent, undefined, "domain routing did not wake the root Chief");
     assert.equal(input.status.initialTopic?.uid, aide.topics.resource("gate")!.metadata.uid);
     assert.equal(input.status.topic?.uid, rootUid);
     assert.ok(aide.outputs().some(o => o.text.includes("Repository destination?")));
@@ -213,6 +214,7 @@ test("Gate keeps a daily Routine and its corrected summary across fresh sessions
   const fixture = await setup(t, request => {
     const names = (request.tools as Array<{ function: { name: string } }>).map(tool => tool.function.name);
     const messages = JSON.stringify(request.messages);
+    if (phase === -1) return { text: "Historical Gate answer" };
     if (names.includes("route_input")) {
       const input = aide.topics.inputStore.query("routePending", "pending")[0];
       return input ? { tool: "route_input", args: { inputId: input.metadata.name, topicUids: [], reason: "Cross-domain daily briefing" } } : { text: "Routed" };
@@ -222,7 +224,10 @@ test("Gate keeps a daily Routine and its corrected summary across fresh sessions
       const inputs = aide.topics.inputStore.query("handlePending", routine.uid!);
       if (phase === 3) {
         switch (timerStep++) {
-          case 0: return { tool: "read_topic", args: { uid: aide.topics.resource("domain")!.metadata.uid } };
+          case 0: {
+            assert.ok(messages.includes("2000-01-01T00:00:00Z"));
+            return { tool: "read_topic", args: { uid: aide.topics.resource("domain")!.metadata.uid } };
+          }
           case 1: {
             assert.ok(messages.includes("Release 42 is ready"));
             return { tool: "say", args: { text: "Release 42 is ready", to: { me: true } } };
@@ -242,10 +247,10 @@ test("Gate keeps a daily Routine and its corrected summary across fresh sessions
     return { text: "已确认。" };
   });
   const home = join(fixture.config.cwd, "gate-world-home");
-  const open = () => new Aide(home, { cwd: fixture.config.cwd, timezone: "Asia/Shanghai", agentSession: "new",
+  const open = () => new Aide(home, { cwd: fixture.config.cwd, timezone: "Asia/Shanghai", agentSession: "continue",
     defaultHarnessConfig: { id: "default", harness: "pi" }, createAdapter: (target, ports) => createHarnessAdapter(target, {
       ...ports, targetConfig: { harness: target.harness },
-      ...(target.harness === "gate" ? { gateSession: aide.gateSession(ports.scope, fixture.config.config) } : {}),
+      ...(target.harness === "chief" ? { chiefSession: aide.chiefSession(ports.scope, fixture.config.config) } : {}),
       ...(target.harness === "route" ? { routeSession: aide.routeSession(ports.scope, fixture.config.config) } : {}),
       ...(target.harness === "routine" ? { routineSession: aide.routineSession(ports.scope, fixture.config.config) } : {}),
     }) }, pino({ level: "silent" }));
@@ -266,11 +271,20 @@ test("Gate keeps a daily Routine and its corrected summary across fresh sessions
   assert.equal(aide.work("gate").read(routineId).instruction, lesson);
   const original = aide.topics.resource("gate")!;
   assert.ok(summaryText(aide.topics.resources, original).includes(lesson));
-  await aide.close(); aide = open(); phase++;
+  phase = -1;
+  const legacy = await createPiAgent({ ...fixture.config, scope: `gate:${original.metadata.uid}` });
+  await legacy.prompt("Historical Gate question");
+  const legacyId = legacy.sessionId;
+  legacy.dispose();
+  await aide.personal.store.client.patchStatus(original, { agent: { harness: "gate", sessionId: legacyId } });
+  await aide.close(); aide = open(); phase = 2;
   await ask("check", "@Gate 晨报是什么顺序？");
   const resumed = aide.topics.resource("gate")!;
   assert.ok(resumed.status.agent?.sessionId);
-  assert.notEqual(resumed.status.agent.sessionId, original.status.agent?.sessionId);
+  assert.equal(resumed.status.agent.harness, "chief");
+  assert.notEqual(resumed.status.agent.sessionId, legacyId);
+  const historical = await fixture.observation.read(fixture.config.cwd, fixture.config.config, legacyId, "gate");
+  assert.ok(JSON.stringify(historical).includes("Historical Gate answer"));
   assert.ok(freshSummarySeen);
   assert.deepEqual(aide.work("gate").list().map(w => w.id), [routineId]);
   const routine = aide.topics.resources.get<RoutineSpec, RoutineStatus>(ROUTINE_TYPE, routineId);
@@ -332,7 +346,8 @@ async function setup(t: TestContext, respond: (request: Record<string, unknown>,
   resources.storage.register("personal", personalDefinitions);
   const store = new Store(resources, createResourceClient(resources, undefined, undefined, personalAdmission(new InputStore(root), new OutputStore(root))), new TopicStore(session));
   const work = new WorkService(store, "me", pino({ level: "silent" }));
-  const inputs = { cwd: root, agentDir, model };
+  const owner = { ...TOPIC_TYPE, namespace: "v1", name: "fixture", uid: "fixture" } as const;
+  const inputs = { cwd: root, agentDir, model, owner };
   const observation = new PiObservations(join(root, "observations"), ObservationConfigSchema.parse({ captureRequests }), pino({ level: "silent" }));
   const config: typeof inputs & { config: PiConfig } = { ...inputs, config: { ...await resolvePiConfig({ ...inputs, ...(harness === "chief" ? { skillPaths: [] } : {}) }), observation } };
   const events: HarnessEvent[] = [];
@@ -342,7 +357,7 @@ async function setup(t: TestContext, respond: (request: Record<string, unknown>,
   const adapter = createHarnessAdapter({ id: "assistant", harness }, {
     targetConfig: { harness }, openApproval: async () => { throw new Error("Unexpected interaction"); },
     piSession: async (input) => (native = await createPiAgent({ ...config, ...input, background })),
-    routeSession: (input) => createRouteAgent({ ...config, ...input, port: { async route(value) { return value; }, topics() { return { topics: [], nextOffset: null }; }, input() { return {}; } } }),
+    routeSession: (input) => createRouteAgent({ ...config, ...input, owner: { ...owner, kind: "Route" }, background: () => ({ text: () => "" }), port: { async route(value) { return value; }, topics() { return { topics: [], nextOffset: null }; }, input() { return {}; } } }),
     chiefSession: (input) => createChiefAgent({ ...config, ...input, work, persons }),
   });
   const eventsOf: import("../src/host/harness/adapter.ts").HarnessEventSink = (event) => {
@@ -631,7 +646,7 @@ test("Chief executes Work and independent Input tools through the SDK and keeps 
   const sessionFile = (await SessionManager.listAll(join(fixture.config.agentDir, "sessions"))).find(s => s.id === fixture.binding().identity.id)!.path;
   await assert.rejects(createPiAgent({ ...fixture.config, sessionFile }), /does not belong/);
   await assert.rejects(createChiefAgent({ ...fixture.config, sessionFile,
-    scope: "chief:another-resource", work: { ...fixture.work, topicId: "another" } as WorkService }), /does not belong/);
+    owner: { ...fixture.config.owner, uid: "another-resource" }, work: { ...fixture.work, topicId: "another" } as WorkService }), /does not belong/);
 });
 
 test("Pi model failure and cancellation settle once, without a successful final answer", { timeout: 30_000 }, async (t) => {
@@ -1641,7 +1656,7 @@ test("Chief selects tools and records Usage for successive executions on the sam
   const { UsageStore } = await import("../plugins/personal/observation/usage-store.ts");
   const usageStore = new UsageStore(join(fixture.config.cwd, "usage.sqlite"));
   t.after(() => usageStore.close());
-  const session = await createChiefAgent({ ...fixture.config, scope: "chief:usage-test",
+  const session = await createChiefAgent({ ...fixture.config, owner: { ...fixture.config.owner, uid: "usage-test" },
     config: { ...fixture.config.config, observeEntry: usageStore.record.bind(usageStore) }, work: fixture.work, inputBinding: {
     read: () => task,
     changed: current => switched.push(current.origin),

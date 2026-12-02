@@ -68,7 +68,7 @@ test("Gate is persistent, global root with isolated domain Chiefs, outside navig
 
 test("Gate Web picks a live Chief by UID and keeps its receipt across renames", async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-gate-picker-"));
-  const aide = new Aide(home, fakeOptions({ async gate() { return "Gate"; }, async chief() { return "Chief"; },
+  const aide = new Aide(home, fakeOptions({ async chief(_prompt, topicId) { return topicId === "gate" ? "Gate" : "Chief"; },
     async execute() { throw new Error("Unexpected Work"); } }, home), log);
   const name = "AS 平台：交付";
   const first = await aide.topics.ensure("as-first", undefined, name);
@@ -110,7 +110,10 @@ test("Gate Web picks a live Chief by UID and keeps its receipt across renames", 
 test("Gate Web with no domain candidates streams replies, deduplicates and resumes the Gate session", { timeout: 30_000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-gate-web-"));
   let gateCalls = 0, chiefCalls = 0;
-  const options = fakeOptions({ async gate() { gateCalls++; return "Gate answer"; }, async chief() { chiefCalls++; return "Domain answer"; },
+  const options = fakeOptions({ async chief(_prompt, topicId) {
+    if (topicId === "gate") { gateCalls++; return "Gate answer"; }
+    chiefCalls++; return "Domain answer";
+  },
     async route() { throw new Error("Explicit requests must not invoke semantic routing"); }, async execute() { throw new Error("No Work expected"); } }, home);
   let aide = new Aide(home, options, log);
   const server = httpChannel(aide, log);
@@ -136,7 +139,7 @@ test("Gate Web with no domain candidates streams replies, deduplicates and resum
   await aide.settled();
   const gate = aide.topics.resource("gate")!;
   assert.equal(gateCalls, 1); assert.equal(chiefCalls, 0);
-  assert.equal(gate.status.agent?.harness, "gate"); assert.ok(gate.status.agent?.sessionId);
+  assert.equal(gate.status.agent?.harness, "chief"); assert.ok(gate.status.agent?.sessionId);
   assert.equal(aide.topics.inputs("gate").length, 1);
   assert.ok(aide.topics.inputs("gate")[0]!.status.assess?.completedAt);
   assert.deepEqual(aide.outputs().map(o => o.target), [{ kind: "channel", channelId: "web", endpoint: "gate" }]);

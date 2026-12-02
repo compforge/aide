@@ -22,7 +22,7 @@ test("HTTP accepts Gate input durably and exposes asynchronous failure without r
   let routes = 0;
   const log = pino({ level: "silent" });
   const aide = new Aide(dir, fakeOptions({
-    gate: async () => { if (++routes === 1) throw new Error("Model failed"); return "今天完成了三件事"; },
+    chief: async () => { if (++routes === 1) throw new Error("Model failed"); return "今天完成了三件事"; },
     execute: async () => ({ action: "done", report: "Read work log", notification: "今天完成了三件事", question: null, nextAt: null }),
   }, dir, requests), log);
   const server = httpChannel(aide, log);
