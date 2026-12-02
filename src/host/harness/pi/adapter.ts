@@ -6,12 +6,16 @@ import type {
   NativeEventSink, OpenOptions, PromptInput, SendTurnReceipt
 } from "../adapter.ts";
 import { unsupportedPromptBlocks } from "../adapter.ts";
-import type { LogSink } from "../../logging.ts";
+import type { LogAttributes, LogSink } from "../../logging.ts";
 
 /** The composition root binds tools; the adapter only speaks Pi's session API. */
-export type PiSession = Pick<AgentSession, "sessionId" | "sessionFile" | "subscribe" | "prompt" | "abort" | "dispose" | "bindExtensions" | "extensionRunner"> & Partial<Pick<AgentSession, "steer" | "followUp" | "clearQueue" | "sendCustomMessage" | "isStreaming">> & { handlePrompt?(): Promise<boolean> };
+export type PiSession = Pick<AgentSession, "sessionId" | "sessionFile" | "subscribe" | "prompt" | "abort" | "dispose" | "bindExtensions" | "extensionRunner"> & Partial<Pick<AgentSession, "steer" | "followUp" | "clearQueue" | "sendCustomMessage" | "isStreaming">> & {
+  agent?: Pick<AgentSession["agent"], "transformContext">;
+  handlePrompt?(): Promise<boolean>;
+};
 export type PiSessionFactory = (options: { cwd: string; sessionId?: string }) => Promise<PiSession>;
 interface Turn {
+  timing?: { acceptedAt: number; round: number; contextReadyAt?: number; responseStartedAt?: number };
   steering: Map<string, string | undefined>;
   admissions: Set<Promise<unknown>>;
   closing?: boolean;
@@ -63,8 +67,14 @@ export class PiAdapter implements Harness {
   }
   private async open(options: OpenOptions, sink: HarnessEventSink, binding: SessionReferenceSink): Promise<HarnessSessionHandle> {
     if (options.env && Object.keys(options.env).length) throw new Error("Embedded Pi does not support per-session environment overrides");
-    const native = await this.options.createSession({ cwd: options.cwd, ...(options.sessionId ? { sessionId: options.sessionId } : {}) });
     const handleId = randomUUID();
+    const opening = performance.now();
+    if (this.harness === "route") this.log("Pi session opening", undefined, undefined,
+      { handleId, resumed: !!options.sessionId, ...(options.sessionId ? { sessionId: options.sessionId } : {}) });
+    const native = await this.options.createSession({ cwd: options.cwd, ...(options.sessionId ? { sessionId: options.sessionId } : {}) });
+    const created = performance.now();
+    if (this.harness === "route") this.log("Pi session factory completed", undefined, undefined,
+      { handleId, sessionId: native.sessionId, durationMs: Math.round(created - opening) });
     const session: Session = { native, sink, binding, unsubscribe: () => {} };
     try {
       if (!native.sessionFile) throw new Error("PiAdapter requires a persistent native session");
@@ -81,7 +91,8 @@ export class PiAdapter implements Harness {
       starting = false;
       if (startupErrors.length) throw new Error(`Pi extension startup failed: ${startupErrors.join("; ")}`);
       this.options.log?.({ level: "info", source: "harness", component: "pi.extension", harness: this.harness,
-        message: "Pi extensions started", attributes: { sessionId: native.sessionId } });
+        message: "Pi extensions started", attributes: { handleId, sessionId: native.sessionId, durationMs: Math.round(performance.now() - created) } });
+      if (this.harness === "route") this.observeRouteContext(session);
       this.publishBinding(session);
       this.sessions.set(handleId, session);
     } catch (error) {
@@ -123,8 +134,9 @@ export class PiAdapter implements Harness {
     }
     if (operation !== "prompt") return { accepted: false, effective: "rejected", reason: "not_running" };
     const turn: Turn = { id: input.invocationId, cancelled: false, steering: new Map(), admissions: new Set() };
+    if (this.harness === "route") turn.timing = { acceptedAt: performance.now(), round: 0 };
     session.active = turn;
-    this.log("Pi turn accepted", turn.id);
+    this.log("Pi turn accepted", turn.id, undefined, { sessionId: session.native.sessionId, messageId: input.messageId });
     // Admission precedes execution; subsequent failures must reach the event stream.
     turn.preparing = !!session.native.handlePrompt;
     turn.done = Promise.resolve().then(async () => {
@@ -173,6 +185,32 @@ export class PiAdapter implements Harness {
     return session;
   }
 
+  // Observe the SDK projection in place so auth, provider selection and request capture keep their own lifecycle.
+  private observeRouteContext(session: Session): void {
+    const agent = session.native.agent;
+    const transform = agent?.transformContext;
+    if (!agent || !transform) return;
+    agent.transformContext = async (messages, signal) => {
+      const turn = session.active;
+      const timing = turn?.timing;
+      if (!turn || !timing) return transform(messages, signal);
+      const started = performance.now();
+      const fields = { sessionId: session.native.sessionId, round: ++timing.round };
+      timing.contextReadyAt = undefined;
+      timing.responseStartedAt = undefined;
+      this.log("Pi request context started", turn.id, undefined, fields);
+      try {
+        const context = await transform(messages, signal);
+        timing.contextReadyAt = performance.now();
+        this.log("Pi request context ready", turn.id, undefined, { ...fields, durationMs: Math.round(timing.contextReadyAt - started) });
+        return context;
+      } catch (error) {
+        this.log("Pi request context failed", turn.id, "error", { ...fields, durationMs: Math.round(performance.now() - started) });
+        throw error;
+      }
+    };
+  }
+
   private observe(session: Session, event: AgentSessionEvent): void {
     this.options.nativeEvent?.({ direction: "in", name: event.type, payload: event });
     const turn = session.active;
@@ -192,6 +230,12 @@ export class PiAdapter implements Harness {
       }
     }
     if (!turn) return;
+    const timing = turn.timing;
+    if (timing && event.type === "agent_start" && timing.round === 0) {
+      this.log("Pi agent loop started", turn.id, undefined, {
+        sessionId: session.native.sessionId, timeSinceAcceptanceMs: Math.round(performance.now() - timing.acceptedAt),
+      });
+    }
     if (event.type === "message_start") {
       const customType = event.message.role === "custom" ? event.message.customType : undefined;
       const messageId = deliveredMessageId(event.message, customType);
@@ -200,6 +244,7 @@ export class PiAdapter implements Harness {
       }
     }
     if (event.type === "message_start" && event.message.role === "assistant") {
+      if (timing?.contextReadyAt !== undefined) timing.responseStartedAt = performance.now();
       const previous = turn.lastMessage;
       if (previous?.text) session.sink({ kind: "agent_message", invocationId: turn.id,
         payload: { messageId: previous.id, phase: "commentary", content: [{ type: "text", text: previous.text }] } });
@@ -212,6 +257,13 @@ export class PiAdapter implements Harness {
         payload: { messageId: delta.type === "text_delta" ? ids.messageId : ids.thoughtId, content: { type: "text", text: delta.delta } } });
     } else if (event.type === "message_end" && event.message.role === "assistant") {
       const message = event.message;
+      if (timing?.contextReadyAt !== undefined) {
+        this.log("Pi model round completed", turn.id, message.stopReason === "error" ? "error" : undefined, {
+          sessionId: session.native.sessionId, round: timing.round, provider: message.provider, model: message.model,
+          stopReason: message.stopReason, timeSinceContextReadyMs: Math.round(performance.now() - timing.contextReadyAt),
+          ...(timing.responseStartedAt === undefined ? {} : { firstAssistantEventMs: Math.round(timing.responseStartedAt - timing.contextReadyAt) }),
+        });
+      }
       const ids = turn.streaming ?? { messageId: randomUUID(), thoughtId: randomUUID() };
       turn.streaming = undefined;
       const thought = message.content.filter((part) => part.type === "thinking").map((part) => part.thinking).join("\n");
@@ -256,12 +308,15 @@ export class PiAdapter implements Harness {
       payload: { messageId: turn.lastMessage.id, phase: "final", content: [{ type: "text", text: turn.lastMessage.text }] } });
     if (reason === "error") session.sink({ kind: "_aide_error_update", invocationId: turn.id,
       payload: { code: turn.compactionFailure ? "harness_compaction_failed" : "harness_execution_failed", message: error ?? "Pi execution failed", retryable: false, willRetry: false } });
-    this.log("Pi turn settled", turn.id, reason);
+    this.log("Pi turn settled", turn.id, reason, {
+      sessionId: session.native.sessionId,
+      ...(turn.timing ? { durationMs: Math.round(performance.now() - turn.timing.acceptedAt), rounds: turn.timing.round } : {}),
+    });
     session.sink({ kind: "state_update", invocationId: turn.id, payload: { state: "idle", stopReason: reason } });
   }
 
-  private log(message: string, turnId: string, reason?: string): void {
+  private log(message: string, turnId?: string, reason?: string, attributes?: LogAttributes): void {
     this.options.log?.({ level: reason === "error" ? "error" : "info", source: "harness", component: "pi.adapter",
-      harness: this.harness, message, invocationId: turnId, ...(reason ? { attributes: { reason } } : {}) });
+      harness: this.harness, message, invocationId: turnId, attributes: { ...attributes, ...(reason ? { reason } : {}) } });
   }
 }

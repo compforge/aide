@@ -564,7 +564,9 @@ export class InvocationExecutor {
     }
 
     try {
+      const openingStarted = performance.now();
       await this.ensureHarness(input.runtimeId, input.target.id);
+      const sessionReady = performance.now();
       // A cold open can finish after close() has frozen scheduling. The Binding
       // has already released that late handle; close the accepted Aide invocation as
       // cancelled and leave later queued Inputs durable for the next resume.
@@ -604,6 +606,7 @@ export class InvocationExecutor {
         messageId: input.messageId,
         blocks: input.blocks,
       };
+      const inputPrepared = performance.now();
       const beforeInput = this.harnessHooks.beforeInput(
         this.harnessHooks.dispatch(
           binding,
@@ -613,7 +616,21 @@ export class InvocationExecutor {
         ),
       );
       if (beforeInput) await beforeInput;
+      const hooksReady = performance.now();
       this.deliveryAttempts.markDispatching(binding, attempt);
+      if (input.target.harness === "route") {
+        this.options.records.log({
+          level: "info", source: "aide", component: "controller.turn", harness: input.target.harness,
+          harnessName: targetKey, invocationId: input.invocationId, message: "Route input dispatching",
+          attributes: {
+            messageId: input.messageId, runtimeId: binding.runtimeId, sessionId: binding.sessionId ?? null,
+            coldStart, sessionReadyMs: Math.round(sessionReady - openingStarted),
+            deliveryPrepareMs: Math.round(inputPrepared - sessionReady),
+            inputHookMs: Math.round(hooksReady - inputPrepared),
+            dispatchRecordMs: Math.round(performance.now() - hooksReady),
+          },
+        });
+      }
 
       // sendTurn 回执只确认 Adapter 接受本次投递责任；Harness 终态仍由 idle Event 收口。
       // Adapter 契约规定：throw 只发生在接受责任之前；接受后即使原生 transport 失败，

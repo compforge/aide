@@ -358,11 +358,12 @@ async function setup(t: TestContext, respond: (request: Record<string, unknown>,
   const observation = new PiObservations(join(root, "observations"), ObservationConfigSchema.parse({ captureRequests }), pino({ level: "silent" }));
   const config: typeof inputs & { config: PiConfig } = { ...inputs, config: { ...await resolvePiConfig({ ...inputs, ...(harness === "chief" ? { skillPaths: [] } : {}) }), observation } };
   const events: HarnessEvent[] = [];
+  const logs: import("../src/host/logging.ts").LogEntry[] = [];
   let binding: HarnessSessionReference | undefined;
   let finished: (() => void) | undefined;
   let native: AgentSession | undefined;
   const adapter = createHarnessAdapter({ id: "assistant", harness }, {
-    targetConfig: { harness }, openApproval: async () => { throw new Error("Unexpected interaction"); },
+    targetConfig: { harness }, log: entry => logs.push(entry), openApproval: async () => { throw new Error("Unexpected interaction"); },
     piSession: async (input) => (native = await createPiAgent({ ...config, ...input, background })),
     routeSession: (input) => createRouteAgent({ ...config, ...input, owner: { ...owner, kind: "Route" }, background: () => ({ text: () => "" }), port: { async route(value) { return value; }, topics() { return { topics: [], nextOffset: null }; }, input() { return {}; } } }),
     chiefSession: (input) => openFixtureDomain({ ...config, ...input, work, persons }),
@@ -399,7 +400,7 @@ async function setup(t: TestContext, respond: (request: Record<string, unknown>,
     await terminal;
     return session.summarizeInvocation(turnId);
   }
-  return { work, config, observation, session, adapter, events, requests, requestHeaders, run, personFile, persons, native: () => native!, ref: () => ref, binding: () => binding!,
+  return { work, config, observation, session, adapter, events, logs, requests, requestHeaders, run, personFile, persons, native: () => native!, ref: () => ref, binding: () => binding!,
     reopen: async () => { await adapter.close(ref); ref = await open(); return ref; } };
 }
 
@@ -1027,17 +1028,34 @@ test("Pi applies immediate steer at the next safe boundary", { timeout: 20_000 }
 /** @case The real SDK sends Route policy and zero execution tools, independently of Chief. */
 test("Route exposes only routing, catalog and shared-memory retrieval tools", async t => {
   const answer = JSON.stringify({ decisions: [{ inputId: "one", topicUids: [], reason: "unmatched" }] });
-  const fixture = await setup(t, request => {
+  const fixture = await setup(t, (request, index) => {
     assert.match(JSON.stringify(request.messages), /You are Route/);
     const names = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name);
     for (const name of ["route_input", "list_topics", "read_input", "memory_search"]) assert.ok(names.includes(name), name);
     for (const name of ["say", "upsert_work", "bash", "memory_add", "memory_replace", "memory_remove"]) assert.equal(names.includes(name), false, name);
+    if (index === 0) return { tool: "list_topics", args: {} };
     return { text: answer };
   }, "route");
   const result = await fixture.run(JSON.stringify({ inputs: [{ id: "one", text: "event" }], topics: [] }), "route-one");
   assert.equal(result.finalText, answer);
   assert.equal(fixture.adapter.harness, "route");
   assert.equal(fixture.work.list().length, 0);
+  const sessionId = fixture.binding().identity.id;
+  const opening = fixture.logs.filter(entry => ["Pi session opening", "Pi session factory completed", "Pi extensions started"].includes(entry.message));
+  assert.deepEqual(opening.map(entry => entry.message), ["Pi session opening", "Pi session factory completed", "Pi extensions started"]);
+  assert.ok(opening.every(entry => entry.attributes?.handleId === fixture.ref().handleId));
+  const turn = fixture.logs.filter(entry => entry.invocationId === "route-one");
+  assert.deepEqual(turn.map(entry => entry.message), [
+    "Pi turn accepted", "Pi agent loop started",
+    "Pi request context started", "Pi request context ready", "Pi model round completed",
+    "Pi request context started", "Pi request context ready", "Pi model round completed",
+    "Pi turn settled",
+  ]);
+  assert.ok(turn.every(entry => entry.attributes?.sessionId === sessionId));
+  const rounds = turn.filter(entry => entry.message === "Pi model round completed");
+  assert.deepEqual(rounds.map(entry => entry.attributes?.round), [1, 2]);
+  assert.ok(rounds.every(entry => typeof entry.attributes?.timeSinceContextReadyMs === "number"));
+  assert.ok(!JSON.stringify(turn).includes('"unmatched"'), "Routing content must stay out of timing logs");
 });
 
 test("Weave uses a dedicated native session and commits grouping through its restricted tools", { timeout: 20_000 }, async t => {
