@@ -1,0 +1,29 @@
+# World · Aide 0.3.0
+
+**Agent = Model + Harness + World**。Model 提供推理能力，Harness 负责运行一次推理、调用工具和恢复会话，World 决定这一轮面对什么事、能看见什么、能改变什么。
+
+这个名字来自《楚门的世界》。楚门每天走进同一座小镇，昨天发生的事改变了他今天对邻居的理解，身边的人和地方也决定了他可以向谁求证。Aide 借用的是这个视角。一个刚启动的 agent 进入某个 Topic，读到以往留下的认识，看见还在等回复的人和未完成的 Work，也拿到这个位置允许使用的工具。换一个 agent 接班，这些事实仍然成立。
+
+## 从哪里进入这个世界
+
+所有 Topic 形成一棵树。Gate 是根，直属孩子是 domain，各领域可继续细分。Input、Note 和 Work 挂在对应位置。0.3.0 为控制唤醒成本，只让 Gate 和 domain 独立接收 Topic 层的工作，更深的 Topic 由所属 domain 的 Chief 承接。这是当前调度策略，树深和知识归属不受两层限制。
+
+| 组成 | 进入后能得到什么 | 持久位置 |
+| --- | --- | --- |
+| Knowledge | 自己的 Summary Note 随轮加载，普通 Note 先看名称和目录，需要原文时用 ID 读取。Work 记录仍需履行的责任。 | Topic、Note、Work |
+| Session / History | 同一职责可以续接原生会话。新 session 从资源恢复当前认识，按需回看事实、答复与办理回执。 | 承担职责的 Topic、Route、Task 或 Routine 的 `status.agent.sessionId`，以及 Input / Output 等资源 |
+| I/O tools | Route 可以提交分派，领域 Chief 可以处理领域工作，Gate 可以读跨领域证据并维护全局 Routine。调用时按当前 execution 和目标资源校验。 | Harness 按角色和资源绑定的工具 |
+
+World 是已有资源和能力在一个职责下的组合。无需新建 World 资源，也无需让所有角色共用一段聊天记录。
+
+## 一条请求的去向
+
+Me 在 Gate 说「把仓库下载到 devbox」。接收时 `status.initialTopic` 和 `status.topic` 都指向 Gate。Route 若选中开发环境 domain，便把同一条 Input 的 `status.topic` 改挂到该 domain。Chief 用自己的工具执行，在原对话返回路径和 commit。Gate 由 `initialTopic` 找回这条消息，由 Output 回执得知用户是否收到结果。收到领域答复或追问后，Gate 让领域继续说。超时或交付异常时，由 Gate 在原处交代状态。
+
+如果 Me 说「每天给我一个跨领域简报」，Route 可以把 Input 留给 Gate。Gate 在自己名下创建 Routine，记录指令、时区和触发条件。Routine 到点后读取当时的领域资料并回报。Me 后续调整简报时，可以更新同一项 Routine。两种请求从同一入口进入，交付责任分别落在 domain 和 Gate。[路由](route.md) · [Gate](gate.md) · [Work](work.md)
+
+## 用 Summary 试验 RSI
+
+先选一条能从结果判断的纠正，例如「晨报优先列出仍等我决定的事项」，并保留原始纠正与之前的晨报。Gate 在自己的 Summary Note 中写下适用范围，后续 session 可以在没有旧对话的情况下读到这个版本。有稳定跨次交付要求时，同时更新相应 Routine 的工作指令。
+
+要判断更新 Summary 本身有没有改善行为，固定模型、Harness、工具、输入样本和 Routine 指令，只改变 Summary。用两组新 session 分别重放同一批问题，记录 summary 版本、实际工具调用和最终 Output。至少包含一个应当采用新规则的例子和一个应当沿用原处理方式的例子。回执能证明写入与读取发生过，改进幅度由这组对照结果判断。

@@ -3,6 +3,8 @@ import type { ResourceClient } from "@compforge/aide-plugin";
 import { digest } from "../identity.ts";
 import { GATE_TOPIC_ID, TOPIC_TYPE, type TopicResource, type TopicSpec, type TopicStatus } from "../topic/model.ts";
 
+export const gateSummary = "Follow each request from Me through to a reply in this conversation. Normally leave domain actions to the responsible Chief. If a Chief has replied or asked Me a question, let the Chief continue. When no domain can take a request, handle it here. Own global responsibilities such as cross-domain daily briefings. If a delegated request lacks a reply, check the receipt and explain its progress or blocker to Me.";
+
 /** @spec Gate is a persistent singleton conversation and global tree root; domain children keep independent ownership.
  * @link docs/personal/gate.md
  */

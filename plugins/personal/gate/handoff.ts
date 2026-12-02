@@ -3,7 +3,7 @@ import { resourceRef } from "../input/state.ts";
 import { isGateTopic, isRootTopic } from "../topic/boundary.ts";
 import { TOPIC_TYPE, type TopicResource } from "../topic/model.ts";
 import type { Store } from "../work/store.ts";
-import { gateHandoff, isGateInput } from "./input.ts";
+import { gateHandoff, gateDelegation, isGateInput } from "./input.ts";
 
 /** @spec One authorized Gate Input is forwarded once per root Topic, including retries after payload eviction.
  * @link docs/personal/gate.md
@@ -14,15 +14,16 @@ export function appendGateInput(store: Store, gate: TopicResource, args: { input
     const source = inputs.get(args.inputId);
     const active = store.topics.byRef(resourceRef(gate));
     if (!active || !isGateTopic(active) || !active.status.execution || active.status.execution.id !== gate.status.execution?.id ||
-        !source || source.metadata.deletionTimestamp || source.status.topic?.uid !== gate.metadata.uid || !isGateInput(source.spec) || !source.spec.source)
+        !source || !source.status.route?.completedAt || source.metadata.deletionTimestamp || source.status.topic?.uid !== gate.metadata.uid || !isGateInput(source.spec) || !source.spec.source)
       throw new Error("Gate handoff requires an original user Input in the active Gate");
     const topic = store.resources.page<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE,
       { limit: 1, matchIndex: { name: "uid", value: args.topicUid } }).items[0];
     if (!topic || topic.metadata.deletionTimestamp || !isRootTopic(topic)) throw new Error("Choose an available root Topic");
     const prior = args.continueFrom ? inputs.get(args.continueFrom) : undefined;
-    if (args.continueFrom && (!prior?.spec.handoff || prior.spec.handoff.gate.uid !== gate.metadata.uid || prior.status.topic?.uid !== topic.metadata.uid))
+    const invitation = prior && gateDelegation(prior);
+    if (args.continueFrom && (!invitation || invitation.gate.uid !== gate.metadata.uid || prior?.status.topic?.uid !== topic.metadata.uid))
       throw new Error("Choose a retained handoff from the same Gate and root Topic");
-    const draft = gateHandoff(source, gate, topic, args.text, prior?.spec.handoff?.requestId ?? prior?.metadata.name);
+    const draft = gateHandoff(source, gate, topic, args.text, invitation?.requestId ?? prior?.metadata.name);
     const input = inputs.submit(topic.spec.id, draft.id, draft.spec, draft.status);
     if (input.status.topic && (!topic.status.lastInputAt || input.metadata.creationTimestamp > topic.status.lastInputAt))
       store.resources.patchStatus(TOPIC_TYPE, topic.metadata.name, externalActivity(topic, input.metadata.creationTimestamp));

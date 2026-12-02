@@ -55,7 +55,7 @@ export function routeSession(scope: ExecutionScope, config: PiConfig, store: Sto
           if (!c || !isRootTopic(c)) throw new Error(`Root Topic no longer exists: ${uid}`);
           return { name: c.metadata.name, uid };
         });
-        if (!destinations.length) destinations.push(await defaultDestination(context));
+        if (!destinations.length) destinations.push(await defaultDestination(context, input));
         await deliver(context, input, destinations, args.reason, agentCall(r.status, toolCallId), true);
         return { routed: args.inputId, topicUids: destinations.map(c => c.uid) };
       },

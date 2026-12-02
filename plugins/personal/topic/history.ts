@@ -35,7 +35,7 @@ export function topicHistory(store: TopicStore, topic: TopicResource, members: r
     const candidates = `WITH inputs AS MATERIALIZED (
       SELECT r.key, r.created, r.uid FROM resource_ordered_indexes i INDEXED BY resource_ordered_lookup JOIN resources r ON r.key=i.source
       WHERE i.scope='personal' AND i.api_version='${INPUT_TYPE.apiVersion}' AND i.kind='Input' AND i.namespace='v1'
-        AND i.index_name='topicActivity' AND i.index_value IN (SELECT value FROM json_each(?))
+        AND i.index_name IN ('topicActivity','gateInbox') AND i.index_value IN (SELECT value FROM json_each(?))
     ), candidates AS (
       SELECT key, created FROM inputs UNION
       SELECT r.key, r.created FROM resources r
@@ -63,7 +63,7 @@ export function topicHistory(store: TopicStore, topic: TopicResource, members: r
         coalesce((SELECT json_extract(t.data,'$.object.spec.name') FROM resources t WHERE t.uid=${field("spec.topic.uid")}), ${field("spec.topicId")}) || ' · ' || coalesce(nullif(${field("spec.producer.kind")}, 'Topic'), 'Chief') END AS speaker,
       ${field("spec.topic.uid")} AS speakerUid,
       ${field("spec.observation.gateMentionUid")} AS mentionUid, ${field("spec.observation.gateMentionName")} AS mentionName,
-      CASE WHEN r.kind='aide.dev/Input' AND ${field("status.topic.uid")}=? THEN
+      CASE WHEN r.kind='aide.dev/Input' AND coalesce(${field("status.initialTopic.uid")}, ${field("status.topic.uid")})=? THEN
         (SELECT json_group_array(json_object('uid', json_extract(h.data,'$.object.status.topic.uid'), 'label', coalesce(json_extract(t.data,'$.object.spec.name'), json_extract(h.data,'$.object.spec.topicId')) ||
           ' Chief' || CASE WHEN json_extract(h.data,'$.object.status.assess.lastError') IS NOT NULL THEN ' · 接收异常'
             WHEN json_extract(h.data,'$.object.status.assess.completedAt') IS NOT NULL THEN ' · 已接收'

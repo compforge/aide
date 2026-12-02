@@ -1,3 +1,4 @@
+import { gateDelegation } from "../gate/input.ts";
 import type { Store } from "../work/store.ts";
 import { INPUT_TYPE, type InputSpec, type InputStatus } from "../input/model.ts";
 import { OUTPUT_TYPE, type OutputSpec, type OutputStatus } from "../output/model.ts";
@@ -12,7 +13,7 @@ export function recentInvitations(store: Store, gate: TopicResource) {
     const topic = input.status.assess?.topic ?? input.status.topic;
     const reply = store.resources.page<OutputSpec, OutputStatus>(OUTPUT_TYPE, { limit: 1, direction: "desc",
       matchIndex: { name: "gateReply", value: JSON.stringify([input.metadata.uid, input.spec.source?.uid]) } }).items[0];
-    return { inputId: input.metadata.name, requestId: input.spec.handoff?.requestId ?? input.metadata.name,
+    return { inputId: input.metadata.name, requestId: gateDelegation(input)?.requestId ?? input.metadata.name,
       topicUid: topic?.uid, chief: topic && store.topics.byRef(topic)?.spec.name, userText: input.spec.text.slice(0, 500),
       invitedAt: input.metadata.creationTimestamp, admittedAt: input.status.assess?.startedAt, deliveredToChiefAt: input.status.assess?.completedAt,
       error: input.status.assess?.lastError, reply: reply && { outputId: reply.metadata.name, phase: reply.status.phase,

@@ -127,6 +127,8 @@ test("Timeline retains independent consumers, resolves exact UIDs and includes o
   input = store.update(input, { route: { startedAt: at(1), completedAt: at(2), attempts: 2, result: { topics: [resourceRef(a), resourceRef(b)], reason: "两个话题都相关" } },
     assess: { completedAt: at(4), result: { summary: "交给 Task" } },
     handle: { [task.metadata.uid]: { resource: resourceRef(task), assignedAt: at(4), appliedAt: at(5), startedAt: at(6), executionId: "task-run", request: { action: "context", note: "核对" }, lastError: "需要核对既有副作用" } } });
+  assert.equal(input.status.initialTopic?.uid, a.metadata.uid);
+  assert.equal(input.status.topic, undefined);
   aide.topics.resources.requestDeletion(TOPIC_TYPE, b.metadata.name);
   aide.topics.resources.finalizeDeletion(TOPIC_TYPE, b.metadata.name);
   const replacement = await aide.topics.ensure("b", webAddress("b"), "新会话 B");

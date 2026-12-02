@@ -183,7 +183,8 @@ test("Weave groups a large backlog without moving any Input or batching migratio
   assert.equal(f.aide.topics.pending(a.metadata.uid).length, 120);
   // The Input controller converges assignment after the structural transaction, without moving material.
   for (const input of before) await assignInput({ resources: f.resources, logger: { info() {} } } as any, input);
-  assert.equal((await nextInputs(f.resources, root, 8)).length, 8);
+  assert.equal(f.aide.topics.inputStore.query("assignedPending", root.metadata.uid).length, 120);
+  assert.equal((await nextInputs(f.resources, root, 8)).length, 1, "The Chief admits independent requests one at a time");
   await f.input("later", "burst");
   assert.equal(f.aide.topics.inputStore.get("later")!.status.assess!.topic!.uid, root.metadata.uid);
 });

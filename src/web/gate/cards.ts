@@ -47,14 +47,16 @@ export function noteCard(item: GateNoteItem) {
 }
 
 const kinds = { ongoing: "Ongoing", task: "Task", routine: "Routine" };
-export function workCard(item: GateWorkItem, openSupplement: (id: string, title: string) => void) {
+export function workCard(item: GateWorkItem, openSupplement: (id: string, title: string, kind: "ongoing" | "routine") => void) {
   const card = element("article", undefined, "work");
   const header = element("div", undefined, "work-header");
   header.append(element("strong", item.title));
-  if (item.kind === "ongoing" && item.status === "open") {
-    const supplement = element("button", "补充");
-    supplement.type = "button"; supplement.setAttribute("aria-label", "补充 " + item.title);
-    supplement.addEventListener("click", () => openSupplement(item.id, item.title));
+  if (item.kind === "ongoing" && item.status === "open" || item.kind === "routine" && item.topicId === "gate") {
+    const kind = item.kind;
+    const action = kind === "routine" ? "调整" : "补充";
+    const supplement = element("button", action);
+    supplement.type = "button"; supplement.setAttribute("aria-label", action + " " + item.title);
+    supplement.addEventListener("click", () => openSupplement(item.id, item.title, kind));
     header.append(supplement);
   }
   const meta = element("div", undefined, "gate-meta");

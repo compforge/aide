@@ -105,7 +105,7 @@ test("Missing assignment triggers only the Input watch and is repaired even when
   await reconcileAssignments(f.context, f.read(f.child));
   const registrations: Parameters<PluginContext["controllers"]["register"]>[0][] = [];
   registerInputs({ ...f.context, controllers: { register: c => { registrations.push(c); } } } as PluginContext);
-  assert.deepEqual(registrations[0]!.watches!.map(w => w.resourceType.kind), ["Input", "Batch"]);
+  assert.deepEqual(registrations[0]!.watches!.map(w => w.resourceType.kind), ["Input", "Batch", "Output"]);
   await invalidateAssignment(f.context, f.aide.topics.inputStore.get("deep")!);
   const after = f.aide.topics.inputStore.get("deep")!;
   assert.equal(after.status.assess!.topic, undefined);

@@ -1,3 +1,4 @@
+import { gateDelegation } from "../gate/input.ts";
 import { validateMembership, memberCanEvict } from "../batch/membership.ts";
 import { InputPolicySchema } from "./config.ts";
 import { inputExpiry, inputHardExpiry, inputPressure } from "./retention.ts";
@@ -31,6 +32,13 @@ export const InputSpecSchema = z.object({ ...InputClassificationFields, inputKey
   observation: z.record(z.string(), z.unknown()).optional() }).strict();
 
 const ref = z.object({ apiVersion: z.string(), kind: z.string(), namespace: z.string().transform(parseResourceNamespace), name: z.string(), uid: z.string() }).strict();
+/** @spec A legacy route receipt may identify the first Topic without carrying current ownership.
+ * @case tests/input-browse.test.ts
+ * @link docs/personal/input.md#status
+ */
+function recordedInitialTopic(status: InputStatus) {
+  return status.topic ?? status.route?.result?.topics[0];
+}
 /**
  * @spec Internal request deduplication covers queued, running and retryable assessments.
  * @why An unfinished request retries in place; later maintenance starts a new Input after a terminal result.
@@ -38,17 +46,21 @@ const ref = z.object({ apiVersion: z.string(), kind: z.string(), namespace: z.st
  * @case tests/topic-review.test.ts
  */
 export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
-  type: INPUT_TYPE, indexVersion: 6,
+  type: INPUT_TYPE, indexVersion: 7,
   schema: { spec: InputSpecSchema, status: z.object({
     gateNotice: z.enum(["waiting", "missingReply", "failed"]).optional(),
     batchId: z.string().min(1).optional(), batchAt: z.iso.datetime().optional(),
-    retention: InputPolicySchema.shape.retention.optional(), conditions: ConditionsSchema, topic: ResourceRefSchema.optional(), organization: OrganizationSchema.optional(),
+    retention: InputPolicySchema.shape.retention.optional(), conditions: ConditionsSchema, initialTopic: ResourceRefSchema.optional(), topic: ResourceRefSchema.optional(), organization: OrganizationSchema.optional(),
     route: AttemptSchema.extend({ nextAttemptAt: z.string().optional(), attempts: z.number().int().nonnegative().optional(),
       result: z.object({ topics: z.array(ref), reason: z.string() }).strict().optional() }).optional(),
     assess: ReceiptSchema.extend({ topic: ResourceRefSchema.optional() }).optional(),
     handle: z.record(z.string(), ReceiptSchema.extend({ resource: ref, assignedAt: z.string(), appliedAt: z.string().optional(), request: WorkInputRequestSchema })).optional(),
-  }).strict().refine(s => !!s.batchId === !!s.batchAt, { message: "batchId and batchAt must be set or cleared together" }) },
+  }).strict().refine(s => !!s.batchId === !!s.batchAt, { message: "batchId and batchAt must be set or cleared together" }).transform(s => {
+    const first = s.initialTopic ?? s.route?.result?.topics[0] ?? s.topic;
+    return first ? { ...s, initialTopic: first } : s;
+  }) },
   validator: { create(current, context) {
+    if (!equalResourceValue(current.status.initialTopic, recordedInitialTopic(current.status))) throw new Error("Initial Topic must match the first attachment");
     if (current.status.batchId) throw new Error("Assign Batch membership after Input creation");
     if (["aide:stow", "aide:summary"].includes(current.spec.origin) && current.spec.originId !== "personal.topic") throw new Error("This Input requires Secretary scheduling");
     if (isInternalInput(current.spec) && current.spec.originId === "personal.topic") validateReviewRequest(current, context);
@@ -56,6 +68,9 @@ export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
       && context.list<InputSpec, InputStatus>(INPUT_TYPE, { matchIndex: { name: "internalPending", value: JSON.stringify([current.status.topic.uid, current.spec.origin]) } })
         .some(i => i.metadata.uid !== current.metadata.uid)) throw new ResourceVersionConflict("Topic already has this internal Input pending");
   }, update(previous, current, context) {
+    const first = previous.status.initialTopic;
+    if (first && !equalResourceValue(first, current.status.initialTopic)) throw new Error("Initial Topic is immutable");
+    if (!first && !equalResourceValue(current.status.initialTopic, recordedInitialTopic(current.status))) throw new Error("Initial Topic must match the first attachment");
     validateMembership(previous, current, context);
     if (deliveryFinished(previous.status.assess) && !equalResourceValue({ ...previous.status.assess, topic: undefined }, { ...current.status.assess, topic: undefined })) throw new Error(previous.status.assess?.lastError ? "Input assessment has failed; submit a new Input" : "Input assessment is already completed");
     if (previous.status.assess?.lastError && !previous.status.assess.retryable && !previous.status.assess.completedAt
@@ -73,13 +88,17 @@ export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
   }, delete(current, context) { if (!memberCanEvict(current, context)) throw new Error(current.status.batchId ? "Finish or cancel Batch and release its Chief execution before deleting a member" : "Release the Chief execution before deleting its Input"); } },
   printer: inputPrinter,
   indexes: {
-    gateSource: r => r.spec.handoff && !r.metadata.deletionTimestamp ? [r.spec.handoff.sourceInput.uid] : [],
+    gateSource: r => {
+      const handoff = gateDelegation(r);
+      return handoff && !r.metadata.deletionTimestamp ? [handoff.sourceInput.uid] : [];
+    },
     followup: r => r.spec.origin === "aide:followup" ? [r.metadata.name] : [],
     batch: r => r.status.batchId ? [r.status.batchId] : [],
     obsoleteReply: r => obsoleteReplies(r.spec),
     message: r => { const identity = replyIdentity(r); return identity ? [identity.key] : []; },
     address: r => r.spec.source ? [r.spec.source.uid] : [],
     assessActive: r => r.status.topic && r.status.assess?.executionId && !deliveryFinished(r.status.assess) ? [r.status.topic.uid] : [],
+    initialTopic: r => r.status.initialTopic ? [r.status.initialTopic.uid] : [],
     topic: r => r.status.topic ? [r.status.topic.uid] : [],
     assignmentPending: r => !r.status.batchId && !r.metadata.deletionTimestamp && r.status.topic && r.status.assess && !r.status.assess.executionId && !deliveryFinished(r.status.assess) ? [r.status.topic.uid] : [],
     unassigned: r => !r.status.batchId && !r.metadata.deletionTimestamp && r.status.topic && r.status.assess && !r.status.assess.topic && !r.status.assess.executionId && !deliveryFinished(r.status.assess) ? [r.status.topic.uid] : [],
@@ -94,10 +113,16 @@ export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
     handlePending: r => r.metadata.deletionTimestamp ? [] : Object.entries(r.status.handle ?? {}).filter(([, s]) => !s.completedAt).map(([uid]) => uid),
   },
   orderedIndexes: {
-    gateInvitations: r => r.spec.handoff && !r.metadata.deletionTimestamp
-      ? [{ value: r.spec.handoff.gate.uid, order: r.metadata.creationTimestamp }] : [],
-    gateRequest: r => r.spec.handoff?.requestId && !r.metadata.deletionTimestamp
-      ? [{ value: r.spec.handoff.requestId, order: r.metadata.creationTimestamp }] : [],
+    gateInvitations: r => {
+      const handoff = gateDelegation(r);
+      return handoff && !r.metadata.deletionTimestamp ? [{ value: handoff.gate.uid, order: r.metadata.creationTimestamp }] : [];
+    },
+    gateRequest: r => {
+      const id = gateDelegation(r)?.requestId;
+      return id && !r.metadata.deletionTimestamp ? [{ value: id, order: r.metadata.creationTimestamp }] : [];
+    },
+    gateInbox: r => r.status.initialTopic && r.status.initialTopic.uid !== r.status.topic?.uid && !r.metadata.deletionTimestamp && gateDelegation(r)
+      ? [{ value: r.status.initialTopic.uid, order: r.metadata.creationTimestamp }] : [],
     secretaryPending: r => r.spec.attention === InputAttention.Deferred && !isInternalInput(r.spec) && !r.spec.handoff && !r.status.batchId && !r.metadata.deletionTimestamp && r.status.assess?.topic
       && !deliveryFinished(r.status.assess) && !r.status.assess.executionId
       ? [{ value: r.status.assess.topic.uid, order: r.metadata.creationTimestamp }] : [],

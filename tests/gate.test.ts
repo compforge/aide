@@ -91,9 +91,9 @@ test("Gate Web picks a live Chief by UID and keeps its receipt across renames", 
   assert.equal(received.status, 200);
   const { inputId } = await received.json() as { inputId: string };
   const original = aide.topics.inputStore.get(inputId)!;
-  const [copy] = aide.topics.inputStore.query("gateSource", original.metadata.uid);
-  assert.equal(copy?.status.topic?.uid, second.metadata.uid);
-  assert.equal(copy?.spec.text, text);
+  assert.deepEqual(aide.topics.inputStore.query("gateSource", original.metadata.uid).map(i => i.metadata.uid), [original.metadata.uid]);
+  assert.equal(original.status.topic?.uid, second.metadata.uid);
+  assert.equal(original.spec.text, text);
   assert.equal((await participants())[1]!.uid, second.metadata.uid);
   await aide.settled();
   const multi = await send("multi", text + " @Gate");
@@ -107,7 +107,7 @@ test("Gate Web picks a live Chief by UID and keeps its receipt across renames", 
   assert.equal((await send("first", text, first.metadata.uid)).status, 200);
 });
 
-test("Gate Web requests bypass semantic Route, stream replies, deduplicate and resume the Gate session", { timeout: 30_000 }, async t => {
+test("Gate Web with no domain candidates streams replies, deduplicates and resumes the Gate session", { timeout: 30_000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-gate-web-"));
   let gateCalls = 0, chiefCalls = 0;
   const options = fakeOptions({ async gate() { gateCalls++; return "Gate answer"; }, async chief() { chiefCalls++; return "Domain answer"; },
@@ -200,7 +200,7 @@ test("Gate read tools discover multiple roots and enforce the active owner on ev
     { customType: "aide.ongoing", details: { kind: "ongoing", uid: matter.uid, version: matter.version } });
   assert.ok(!tools.some(tool => tool.name === "upsert_work"));
   assert.equal((await call("list_work", { kind: "routine", q: "domain" })).items[0].id, work.id);
-  await assert.rejects(aide.work("gate").create({ kind: "routine", title: "Forbidden Gate work", instruction: "Must delegate", trigger: { cron: null, timezone: "UTC", event: "check" } }), /cannot own new Work/);
+  await assert.rejects(aide.work("gate").create({ kind: "task", title: "Domain task", instruction: "Must delegate", trigger: null }), /cannot own new Work/);
   await assert.rejects(aide.work("gate").appendInput(work.id, { text: "change domain" }), /Unknown work/);
   assert.ok(!tools.some(t => /^(move|upsert|prune|retire|summarize|delete|create)_/.test(t.name)));
   active = false; await assert.rejects(call("read_topic", { uid: first.metadata.uid }), /Inactive owner/);

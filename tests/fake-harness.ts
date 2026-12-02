@@ -108,8 +108,9 @@ export function fakeOptions(agent: Agent, cwd: string, requests: string[] = [], 
               const destinations = decision.topicUids.map((uid: string) => {
                 const c = all.find(c => c.metadata.uid === uid); if (!c) throw new Error("Unknown routing target"); return { name: c.metadata.name, uid };
               });
-              if (!destinations.length) destinations.push(await defaultDestination(context));
-              await deliver(context, new InputStore(home).get(decision.inputId)!, destinations, decision.reason);
+              const original = new InputStore(home).get(decision.inputId)!;
+              if (!destinations.length) destinations.push(await defaultDestination(context, original));
+              await deliver(context, original, destinations, decision.reason);
             }
           }
           if (["chief", "gate"].includes(target.harness) && topicId) {

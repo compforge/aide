@@ -10,7 +10,7 @@ import { requireOrganization, requireTopic } from "./ownership.ts";
 export function guardWork(current: Resource<import("../work/model.ts").WorkSpecFields, WorkAgentStatus>, context: ResourceValidationContext, previous?: Resource<import("../work/model.ts").WorkSpecFields, WorkAgentStatus>) {
   if (previous && isDeepStrictEqual(previous.status.topic, current.status.topic)) return;
   const target = requireTopic(current.status.topic, context);
-  if (!previous && isGateTopic(target)) throw new Error("Gate delegates work to domain Chiefs; it cannot own new Work");
+  if (!previous && isGateTopic(target) && current.kind !== "Routine") throw new Error("Gate delegates Tasks to domain Chiefs; it cannot own new Work of this kind");
   if (previous) requireOrganization(current.status.organization, context, [requireTopic(previous.status.topic, context), target]);
   if (previous && (previous.status.execution || current.status.execution || workPhase(previous) === "running" || workPhase(current) === "running"))
     throw new Error("Finish Work execution before moving Topic ownership");

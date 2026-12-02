@@ -4,6 +4,7 @@ import { workKindField } from "../work/agent/tools.ts";
 import { batchForInput } from "../batch/view.ts";
 import { Type, type TSchema } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { isGateTopic } from "../topic/boundary.ts";
 import type { Store } from "../work/store.ts";
 import { TOPIC_TYPE, type TopicSpec, type TopicStatus } from "../topic/model.ts";
 import { topicCandidatePage } from "../background.ts";
@@ -60,9 +61,9 @@ export function gateReadTools(store: Store, active: () => unknown): ToolDefiniti
     tool({ name: "list_inputs", label: "Find Topic inputs", description: "Page retained Inputs for one Topic. Read full original evidence with read_input; foreign Inputs cannot be assessed or assigned by Gate.",
       parameters: Type.Object({ topicUid: text, continue: Type.Optional(text) }),
       async execute(_id, args) {
-        topic(args.topicUid);
+        const owner = topic(args.topicUid);
         const page = await store.client.page<InputSpec, InputStatus>(INPUT_TYPE, { limit: 20, continue: args.continue,
-          matchIndex: { name: "topic", value: args.topicUid } });
+          matchIndex: { name: isGateTopic(owner) ? "initialTopic" : "topic", value: args.topicUid } });
         return result({ items: page.items.map(i => ({ id: i.metadata.name, at: i.metadata.creationTimestamp, text: i.spec.text.slice(0, 500), truncated: i.spec.text.length > 500 })), continue: page.metadata.continue });
       } }),
     tool({ name: "read_input", label: "Read Input", description: "Read any retained Input as evidence, in text pages. Reading domain inputs grants no authority to assess them or control their Work.",

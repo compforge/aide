@@ -1,3 +1,4 @@
+import { isGateInput } from "../gate/input.ts";
 import { isGateTopic, isRootTopic, isProcessingRoot } from "./boundary.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { Resource, ResourceReader, ResourceRef, ResourceValidationContext } from "@compforge/aide-plugin";
@@ -36,7 +37,11 @@ export function deliveryInUse(topicUid: string | undefined, executionId: string 
 export function guardInputTopic(previous: Resource<InputSpec, InputStatus>, current: Resource<InputSpec, InputStatus>, context: ResourceValidationContext) {
   if (isDeepStrictEqual(previous.status.topic, current.status.topic)) return;
   const target = requireTopic(current.status.topic, context);
-  if (previous.status.topic) requireOrganization(current.status.organization, context, [requireTopic(previous.status.topic, context), target]);
+  // A pending Gate inbox entry has a receiver before Route commits its first decision.
+  const gateRouting = isGateInput(previous.spec) && !previous.status.route?.completedAt && !previous.status.assess && previous.status.topic &&
+    isGateTopic(requireTopic(previous.status.topic, context)) && isRootTopic(target) &&
+    current.status.route?.result?.topics[0]?.uid === target.metadata.uid && current.status.route?.completedAt;
+  if (previous.status.topic && !gateRouting) requireOrganization(current.status.organization, context, [requireTopic(previous.status.topic, context), target]);
   if (previous.status.topic && ((previous.status.assess?.executionId && !deliveryFinished(previous.status.assess))
     || (current.status.assess?.executionId && !deliveryFinished(current.status.assess))))
     throw new Error("Finish Input delivery before moving Topic ownership");

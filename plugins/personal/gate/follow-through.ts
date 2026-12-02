@@ -1,3 +1,4 @@
+import { gateDelegation } from "../gate/input.ts";
 import type { PluginContext, Watch } from "@compforge/aide-plugin";
 import { digest } from "../identity.ts";
 import { INPUT_TYPE, type InputSpec, type InputStatus } from "../input/model.ts";
@@ -24,7 +25,7 @@ export const gateReplyWatch: Watch = { resourceType: OUTPUT_TYPE, handler: {
  * @link docs/personal/gate.md
  */
 export async function followGateHandoff(context: PluginContext, observed: Input, now = Date.now()) {
-  const handoff = observed.spec.handoff;
+  const handoff = gateDelegation(observed);
   if (!handoff?.requestId || observed.metadata.deletionTimestamp) return;
   const input = await context.resources.get<InputSpec, InputStatus>(resourceRef(observed));
   if (!input?.spec.source || input.metadata.deletionTimestamp || input.status.gateNotice === "failed") return;

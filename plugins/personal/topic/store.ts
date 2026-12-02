@@ -1,3 +1,4 @@
+import { gateDelegation, isGateInput } from "../gate/input.ts";
 import { DELEGATED_WORK_TYPES, type WorkResource } from "../work/resources.ts";
 import { BATCH_TYPE, type BatchStatus } from "../batch/model.ts";
 import { ONGOING_TYPE, type OngoingSpec, type OngoingStatus } from "../ongoing/model.ts";
@@ -95,7 +96,10 @@ export class TopicStore {
     if (inputs.length > 1) throw new Error("Specify Topic when reading shared Input processing");
     return inputs[0];
   }
-  async submit(id: string, spec: InputSubmission): Promise<ReturnType<InputStore["submit"]>> { return this.inputStore.submit(spec.topicKey ?? spec.topicId ?? "personal", id, spec); }
+  async submit(id: string, spec: InputSubmission): Promise<ReturnType<InputStore["submit"]>> {
+    const initialTopic = isGateInput(spec) ? resourceRef(await ensureGateTopic(this.client)) : undefined;
+    return this.inputStore.submit(spec.topicKey ?? spec.topicId ?? "personal", id, spec, initialTopic ? { initialTopic, topic: initialTopic } : {});
+  }
   /** @spec A scoped progress query reads only its Topic and subtree, never projects unrelated Topics.
    * @case tests/lark-progress.test.ts
    * @link docs/channel/lark.md
@@ -217,8 +221,10 @@ export class TopicStore {
       const identity = replyIdentity(replyInput);
       if (!reply.handoff && reply.origin !== "channel" && !(reply.origin === "source" && identity?.mentionMe))
         throw new Error("Source reply requires an original group mention of Me within existing authority");
-      if (reply.handoff) conversation = reply.handoff.gate;
-      replyTo = reply.handoff ? undefined : { input: resourceRef(replyInput), key: identity?.key ?? replyInput.metadata.uid, ...(identity ? { messageId: identity.messageId } : {}) };
+      const delegated = gateDelegation(replyInput);
+      if (delegated) conversation = delegated.gate;
+      // A delegated Work can report after its Chief has already opened a live reply to the same message.
+      replyTo = reply.handoff || delegated && owner ? undefined : { input: resourceRef(replyInput), key: identity?.key ?? replyInput.metadata.uid, ...(identity ? { messageId: identity.messageId } : {}) };
       const priorReply = replyTo && this.resources.page<import("../output/model.ts").OutputSpec, import("../output/model.ts").OutputStatus>(OUTPUT_TYPE, { limit: 1, matchIndex: { name: "reply", value: replyTo.key } }).items[0];
       if (priorReply && priorReply.metadata.name !== id) return { outputId: priorReply.metadata.name, accepted: true };
       if (reply.source && (!target || target.uid === reply.source.uid)) {
@@ -241,7 +247,7 @@ export class TopicStore {
         const first = candidates[0]!.spec.source;
         if (first && candidates.every(i => i.spec.source && first.uid === i.spec.source.uid)) {
           target = first;
-          const delegated = candidates.map(i => i.spec.handoff).filter(h => !!h);
+          const delegated = candidates.map(gateDelegation).filter(h => !!h);
           if (delegated.length === candidates.length && delegated.every(h => h.gate.uid === delegated[0]!.gate.uid)) conversation = delegated[0]!.gate;
           if (receivers === undefined && candidates.every(i => i.spec.sender?.uid === candidates[0]!.spec.sender?.uid) && candidates[0]!.spec.sender) receivers = [candidates[0]!.spec.sender];
           const coordinates = new Set(candidates.map(i => i.spec.replyToMessageId));

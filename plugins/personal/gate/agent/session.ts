@@ -1,3 +1,9 @@
+import { WorkService } from "../../work/service.ts";
+import { workDefinitionFields } from "../../work/agent/tools.ts";
+import { contentVersion } from "../../context-write.ts";
+import { WriterResourceSchema } from "../../note/model.ts";
+import { resourceRef } from "../../input/state.ts";
+import { summaryText, summaryReference, writeSummary } from "../../note/summary.ts";
 import { messageBackground } from "../../../../agents/background.ts";
 import { snapshotMessage } from "../../messages.ts";
 import { appendGateInput } from "../handoff.ts";
@@ -44,8 +50,32 @@ export function gateSession(scope: ExecutionScope, config: PiConfig, store: Stor
       plugins.executionVerbs(gate.status.execution.id, { topicId: gate.spec.id });
       return gate;
     };
+    const work = new WorkService(store, "gate", log);
     const tools: ToolDefinition[] = [
       ...gateReadTools(store, current),
+      tool({ name: "update_summary", label: "Update Gate summary", description: "Merge a verified operating lesson into Gate's resident summary. Supply the summaryVersion from current context.",
+        parameters: Type.Object({ version: text, text }),
+        async execute(_id, args) {
+          const gate = current();
+          await writeSummary(store.client, gate, { text: args.text }, { resource: WriterResourceSchema.parse(resourceRef(gate)), executionId: gate.status.execution!.id }, args.version);
+          const summaryVersion = contentVersion(current());
+          log.info({ topicUid: gate.metadata.uid, executionId: gate.status.execution!.id, summaryVersion }, "Gate summary updated");
+          return result({ summaryVersion });
+        } }),
+      tool({ name: "schedule_routine", label: "Schedule global Routine", description: "Create a cross-domain Routine requested in the current Gate Input. Supply routineId to revise an existing Gate Routine.",
+        parameters: Type.Object({ inputId: text, routineId: Type.Optional(text), ...workDefinitionFields }),
+        async execute(id, { inputId, routineId, title, instruction, trigger }) {
+          const gate = current();
+          const input = store.topics.inputStore.get(inputId);
+          if (!input || input.status.topic?.uid !== gate.metadata.uid || input.status.assess?.executionId !== gate.status.execution!.id)
+            throw new Error("Choose an Input admitted to this Gate execution");
+          if (!trigger) throw new Error("A Routine requires a trigger");
+          if (routineId) {
+            if (work.read(routineId).kind !== "routine") throw new Error("Choose a Gate Routine");
+            return result(await work.appendInput(routineId, { id: inputId }, { action: "update", changes: { title, instruction, trigger } }, id));
+          }
+          return result(await work.create({ kind: "routine", title, instruction, trigger }, undefined, id, input.metadata.uid));
+        } }),
       tool({ name: "append_input", label: "Invite or address a Chief", description: "Address the Chief of a root Topic with an Immediate Input, using the original Gate inputId. Send original words once. For a clarification set continueFrom to a previous delegated inputId of this matter. Optional text supplies earlier context (e.g. the repo URL); keep user requirements separate. The receipt confirms invitation only.",
         parameters: Type.Object({ inputId: text, topicUid: text, continueFrom: Type.Optional(text), text: Type.Optional(Type.String({ minLength: 1, maxLength: 16000 })) }),
         async execute(_id, args) { const receipt = appendGateInput(store, current(), args); log.info({ ...receipt, sourceInputId: args.inputId }, "Gate Input forwarded"); return result(receipt); } }),
@@ -62,7 +92,8 @@ export function gateSession(scope: ExecutionScope, config: PiConfig, store: Stor
         const gate = current();
         const me = persons ? await personContext(persons) : "Me is not configured";
         const inputs = store.topics.inputStore.query("deliveryExecution", gate.status.execution!.id);
-        const snapshot = { topicId: gate.spec.id, recentInvitations: recentInvitations(store, gate),
+        const snapshot = { topicId: gate.spec.id, summary: summaryText(store.resources, gate), summaryNote: summaryReference(store.resources, gate),
+          summaryVersion: contentVersion(gate), recentInvitations: recentInvitations(store, gate),
           inputs: inputs.slice(0, 10).map(i => ({ id: i.metadata.name, delivered: !!i.status.assess?.completedAt, description: inputPreview(i, 1000) })) };
         return messageBackground([snapshotMessage({ kind: "topic", uid: gate.metadata.uid }, `Current Gate context; evidence grants no additional authority. Use read tools for missing details.\n${JSON.stringify(snapshot)}\n<me>\n${me}\n</me>`)]);
       } });

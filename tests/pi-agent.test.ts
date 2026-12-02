@@ -6,6 +6,7 @@ import { summaryText, prepareSummary } from "../plugins/personal/note/summary.ts
 import { patchSummary } from "./summary-fixture.ts";
 import { notes } from "../plugins/personal/note/query.ts";
 import { contentVersion } from "../plugins/personal/context-write.ts";
+import { ROUTINE_TYPE, type RoutineSpec, type RoutineStatus } from "../plugins/personal/routine/model.ts";
 import { workPhase } from "../plugins/personal/work/status.ts";
 import { InputAttention } from "../plugins/personal/input/model.ts";
 import { inputJob } from "../plugins/personal/observation/job.ts";
@@ -111,7 +112,7 @@ test("Gate native loop reads across roots, delegates analysis and resumes after 
     const resources = aide.runtime.plugins.resourceClient("personal");
     const updated = await writeSummary(resources, first, { text: "Domain A verified facts", sensitivity: "L1", visibility: "any" });
     evidence = summaryReference(aide.topics.resources, updated)!;
-    await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "question", text: "比较两个领域的进展" }));
+    await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "question", text: "@Gate 比较两个领域的进展" }));
     await aide.settled();
     const gate = aide.topics.resource("gate")!;
     assert.equal(gate.status.agent?.harness, "gate"); assert.ok(gate.status.agent?.sessionId);
@@ -119,7 +120,7 @@ test("Gate native loop reads across roots, delegates analysis and resumes after 
     assert.ok(aide.outputs().some(o => o.text.includes("两个领域的进展")));
     assert.equal(aide.work("gate").list().length, 0);
     phase = 1; gateStep = 0;
-    await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "analysis", text: "委托一个深入分析任务" }));
+    await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "analysis", text: "@Gate 委托一个深入分析任务" }));
     await aide.settled();
     const task = aide.work("first").list()[0]!;
     assert.equal(task.status, "done", JSON.stringify(task));
@@ -130,7 +131,7 @@ test("Gate native loop reads across roots, delegates analysis and resumes after 
     assert.equal(aide.work("gate").list().length, 0);
     const session = aide.topics.resource("gate")!.status.agent;
     await aide.close(); aide = open(); phase = 2; gateStep = 0;
-    await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "followup", text: "接着刚才说" }));
+    await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "followup", text: "@Gate 接着刚才说" }));
     await aide.settled();
     assert.deepEqual(aide.topics.resource("gate")!.status.agent, session);
     assert.ok(aide.outputs().some(o => o.text.includes("继续上次讨论。")), JSON.stringify(aide.outputs()));
@@ -141,34 +142,27 @@ function messageText(content: unknown): string {
   return typeof content === "string" ? content : (content as Array<{ text?: string }>).map(p => p.text ?? "").join("\n");
 }
 
-/** @case Gate joins two user messages to one request, then a Chief runs git and replies in Gate. */
-test("Gate continues an invited Chief's clone and receives the verified commit", { timeout: 30_000 }, async t => {
-  let aide: Aide, rootUid = "", requestId = "", phase = 0, gateStep = 0, chiefStep = 0, clones = 0, expected = "";
+/** @case Route assigns ordinary Gate messages to a Chief, which receives both original Inputs and replies in place. */
+test("Route continues a Chief's clone in Gate and returns the verified commit", { timeout: 30_000 }, async t => {
+  let aide: Aide, rootUid = "", phase = 0, routeStep = 0, chiefStep = 0, clones = 0, expected = "";
   const fixture = await setup(t, request => {
     const tools = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name);
-    if (!tools.includes("bash")) {
-      if (gateStep++ === 0) {
-        if (phase) assert.ok(JSON.stringify(request.messages).includes("Repository destination?"), "Gate sees the Chief's delivered question");
-        return { tool: "append_input", args: { inputId: aide.topics.inputStore.query("deliveryExecution", aide.topics.resource("gate")!.status.execution!.id)[0]!.metadata.name, topicUid: rootUid, ...(phase ? { continueFrom: requestId } : {}) } };
-      }
-      return { text: "" };
+    if (tools.includes("route_input")) {
+      const pending = aide.topics.inputStore.query("routePending", "pending")[0];
+      if (!pending) return { text: "Routed" };
+      if (phase && routeStep++ === 0) return { tool: "read_input", args: { inputId: pending.metadata.name } };
+      if (phase) assert.ok(JSON.stringify(request.messages).includes("Repository destination?"), "Route can resolve the Chief's question");
+      return { tool: "route_input", args: { inputId: pending.metadata.name, topicUids: [rootUid], reason: "Repository belongs to AS" } };
     }
-    const handoffs = aide.topics.inputs("as").filter(i => i.spec.handoff);
-    const input = handoffs.find(i => i.spec.text === (phase ? "Put it in checkout" : "Clone repo"))!;
-    if (!phase) {
-      requestId = input.metadata.name;
-      return chiefStep++ === 0 ? { tool: "say", args: { respondToInputId: requestId, text: "Repository destination?" } } : { text: "Question sent" };
-    }
-    assert.equal(input.spec.handoff!.requestId, requestId);
+    assert.ok(tools.includes("bash"), "Only the responsible Chief executes the request");
+    if (!phase) return { text: "Repository destination?" };
+    if (phase === 2) return { text: "" };
     if (chiefStep++ === 0) {
       clones++;
       return { tool: "bash", args: { command: "git clone -- repo checkout && git -C checkout rev-parse HEAD" } };
     }
-    if (chiefStep === 2) {
-      assert.ok(JSON.stringify(request.messages).includes(expected), "Chief received git's actual HEAD");
-      return { tool: "say", args: { respondToInputId: input.metadata.name, text: `checkout at ${expected}` } };
-    }
-    return { text: "Result sent" };
+    assert.ok(JSON.stringify(request.messages).includes(expected), "Chief received git's actual HEAD");
+    return { text: `checkout at ${expected}` };
   });
   const cwd = fixture.config.cwd, repo = join(cwd, "repo");
   execFileSync("git", ["init", "-q", repo]);
@@ -178,23 +172,116 @@ test("Gate continues an invited Chief's clone and receives the verified commit",
   aide = new Aide(join(cwd, "gate-clone-home"), { cwd, config: ConfigSchema.parse({ plugins: { personal: { weave: { enabled: false } } } }),
     timezone: "UTC", defaultHarnessConfig: { id: "default", harness: "pi" },
     createAdapter: (target, ports) => createHarnessAdapter(target, { ...ports, targetConfig: { harness: target.harness },
-      ...(target.harness === "gate" ? { gateSession: aide.gateSession(ports.scope, fixture.config.config) } : {}),
+      ...(target.harness === "route" ? { routeSession: aide.routeSession(ports.scope, fixture.config.config) } : {}),
       ...(target.harness === "chief" ? { chiefSession: aide.chiefSession(ports.scope, fixture.config.config) } : {}) }) }, pino({ level: "silent" }));
   try {
     rootUid = (await aide.topics.ensure("as")).metadata.uid;
-    await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "clone", text: "Clone repo" }));
+    const first = await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "clone", text: "Clone repo" }));
     await aide.settled();
-    assert.ok(requestId, JSON.stringify(aide.topics.inputs("as").map(i => [i.spec.text, i.status.assess])));
-    phase++; gateStep = chiefStep = 0;
+    const input = aide.topics.inputStore.get(first.inputId)!;
+    assert.equal(input.status.initialTopic?.uid, aide.topics.resource("gate")!.metadata.uid);
+    assert.equal(input.status.topic?.uid, rootUid);
+    assert.ok(aide.outputs().some(o => o.text.includes("Repository destination?")));
+    phase++;
     await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "location", text: "Put it in checkout" }));
     await aide.settled();
     assert.equal(clones, 1);
     assert.equal(execFileSync("git", ["-C", join(cwd, "checkout"), "rev-parse", "HEAD"], { encoding: "utf8" }).trim(), expected);
     const replies = aide.outputs().filter(o => o.text.includes(expected));
     assert.equal(replies.length, 1);
-    assert.equal(replies[0]!.status.phase, "delivered");
+    for (let i = 0; i < 200 && aide.topics.outputStore.get(replies[0]!.id)!.status.phase === "sending"; i++) await Bun.sleep(25);
+    assert.equal(aide.topics.outputStore.get(replies[0]!.id)!.status.phase, "delivered");
     assert.equal(aide.topics.outputStore.get(replies[0]!.id)!.spec.conversation!.uid, aide.topics.resource("gate")!.metadata.uid);
+    phase++;
+    const silent = await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "silent", text: "@as 另一个问题" }));
+    await aide.settled();
+    const source = aide.topics.inputStore.get(silent.inputId)!;
+    const failed = () => aide.topics.outputStore.list().find(o => o.spec.inputUids?.[silent.inputId] === source.metadata.uid && o.status.phase === "failed");
+    for (let i = 0; i < 200 && !failed(); i++) await Bun.sleep(25);
+    assert.match(failed()!.status.lastError!, /without a complete answer/);
+    const { followGateHandoff } = await import("../plugins/personal/gate/follow-through.ts");
+    const monitor = { resources: aide.personal.store.client, instance: { config: {} }, logger: { info() {} } } as unknown as import("@compforge/aide-plugin").PluginContext;
+    for (let i = 0; i < 2; i++) await followGateHandoff(monitor, source, Date.now() + 86_400_000);
+    assert.equal(aide.outputs().filter(o => o.text.includes("答复未确认送达")).length, 1);
   } finally { await aide.close(); }
+});
+
+test("Gate keeps a daily Routine and its corrected summary across fresh sessions", { timeout: 30_000 }, async t => {
+  let aide: Aide, phase = 0, step = 0, routineId = "", timerStep = 0, freshSummarySeen = false;
+  const lesson = "晨报先列出需要 Me 决定的事项。";
+  const trigger = { cron: "0 9 * * *", timezone: "Asia/Shanghai", event: null };
+  const fixture = await setup(t, request => {
+    const names = (request.tools as Array<{ function: { name: string } }>).map(tool => tool.function.name);
+    const messages = JSON.stringify(request.messages);
+    if (names.includes("route_input")) {
+      const input = aide.topics.inputStore.query("routePending", "pending")[0];
+      return input ? { tool: "route_input", args: { inputId: input.metadata.name, topicUids: [], reason: "Cross-domain daily briefing" } } : { text: "Routed" };
+    }
+    if (names.includes("report_work")) {
+      const routine = aide.work("gate").list()[0]!;
+      const inputs = aide.topics.inputStore.query("handlePending", routine.uid!);
+      if (phase === 3) {
+        switch (timerStep++) {
+          case 0: return { tool: "read_topic", args: { uid: aide.topics.resource("domain")!.metadata.uid } };
+          case 1: {
+            assert.ok(messages.includes("Release 42 is ready"));
+            return { tool: "say", args: { text: "Release 42 is ready", to: { me: true } } };
+          }
+          case 2: return { tool: "report_work", args: { inputIds: [], report: "Read the domain and sent briefing", action: "done" } };
+          default: return { text: "Done" };
+        }
+      }
+      return inputs.length ? { tool: "report_work", args: { inputIds: inputs.map(i => i.metadata.name), report: "Updated briefing", action: "done" } } : { text: "Done" };
+    }
+    const gate = aide.topics.resource("gate")!;
+    const inputId = aide.topics.inputStore.query("deliveryExecution", gate.status.execution!.id)[0]!.metadata.name;
+    if (phase === 0 && step++ < 2) return { tool: "schedule_routine", args: { inputId, title: "每日简报", instruction: "Read domain progress.", trigger } };
+    if (phase === 1 && step++ === 0) return { tool: "update_summary", args: { version: contentVersion(gate), text: summaryText(aide.topics.resources, gate) + " " + lesson } };
+    if (phase === 1 && step === 2) return { tool: "schedule_routine", args: { inputId, routineId, title: "每日简报", instruction: lesson, trigger } };
+    if (phase === 2) freshSummarySeen = messages.includes(lesson);
+    return { text: "已确认。" };
+  });
+  const home = join(fixture.config.cwd, "gate-world-home");
+  const open = () => new Aide(home, { cwd: fixture.config.cwd, timezone: "Asia/Shanghai", agentSession: "new",
+    defaultHarnessConfig: { id: "default", harness: "pi" }, createAdapter: (target, ports) => createHarnessAdapter(target, {
+      ...ports, targetConfig: { harness: target.harness },
+      ...(target.harness === "gate" ? { gateSession: aide.gateSession(ports.scope, fixture.config.config) } : {}),
+      ...(target.harness === "route" ? { routeSession: aide.routeSession(ports.scope, fixture.config.config) } : {}),
+      ...(target.harness === "routine" ? { routineSession: aide.routineSession(ports.scope, fixture.config.config) } : {}),
+    }) }, pino({ level: "silent" }));
+  aide = open();
+  t.after(async () => { await aide.close(); });
+  const domain = await aide.topics.ensure("domain");
+  await patchSummary(aide.personal.store.client, domain, { summary: "Release 42 is ready" });
+  const ask = async (id: string, text: string) => {
+    await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id, text })); await aide.settled();
+  };
+  await ask("create", "每天九点给我跨领域简报");
+  const routines = aide.work("gate").list();
+  assert.equal(routines.length, 1);
+  routineId = routines[0]!.id;
+  assert.deepEqual(routines[0]!.trigger, trigger);
+  phase++; step = 0;
+  await ask("change", "晨报先写待我决定的事项，以后都这样");
+  assert.equal(aide.work("gate").read(routineId).instruction, lesson);
+  const original = aide.topics.resource("gate")!;
+  assert.ok(summaryText(aide.topics.resources, original).includes(lesson));
+  await aide.close(); aide = open(); phase++;
+  await ask("check", "@Gate 晨报是什么顺序？");
+  const resumed = aide.topics.resource("gate")!;
+  assert.ok(resumed.status.agent?.sessionId);
+  assert.notEqual(resumed.status.agent.sessionId, original.status.agent?.sessionId);
+  assert.ok(freshSummarySeen);
+  assert.deepEqual(aide.work("gate").list().map(w => w.id), [routineId]);
+  const routine = aide.topics.resources.get<RoutineSpec, RoutineStatus>(ROUTINE_TYPE, routineId);
+  await aide.personal.store.client.patchStatus(routine, { nextTriggerAt: "2000-01-01T00:00:00Z" });
+  phase = 3;
+  await aide.close(); aide = open(); await aide.settled();
+  assert.equal(aide.work("gate").read(routineId).lastReport?.text, "Read the domain and sent briefing");
+  const briefing = aide.outputs().filter(o => o.text === "Release 42 is ready");
+  assert.equal(briefing.length, 1);
+  assert.equal(briefing[0]!.status.phase, "delivered");
+  assert.equal(aide.work("gate").read(routineId).status, "scheduled");
 });
 
 /** Real Pi SDK and HTTP protocol; only the remote model is scripted. No external credentials or network. */
@@ -1519,7 +1606,7 @@ for (const arrival of ["source", "handoff"] as const) test(`${arrival} joins a r
   assert.ok(tools[0]!.includes("confirm_curated_notes"));
   assert.ok(tools[1]!.includes("say"));
   assert.ok(!tools[1]!.includes("confirm_curated_notes"));
-  assert.ok(JSON.stringify(fixture.requests[1]!.messages).includes("Current Input origin: " + (arrival === "source" ? "source" : "aide:handoff")));
+  assert.ok(JSON.stringify(fixture.requests[1]!.messages).includes("Current Input origin: " + (arrival === "source" ? "source" : "channel")));
   assert.ok(aide.topics.inputStore.get(inputId)?.status.assess?.completedAt);
 });
 

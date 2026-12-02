@@ -5,7 +5,8 @@ import { chiefSession } from "./chief/agent/session.ts";
 import { routeSession } from "./route/agent/session.ts";
 import { selectedParticipant, GateParticipantChanged } from "./gate/participants.ts";
 import { isGateInput } from "./gate/input.ts";
-import { ensureGateTopic } from "./gate/topic.ts";
+import { writeSummary } from "./note/summary.ts";
+import { ensureGateTopic, gateSummary } from "./gate/topic.ts";
 import { chiefPreviews } from "./chief/inputs.ts";
 import { isGateTopic, isProcessingRoot } from "./topic/boundary.ts";
 import { MailSender } from "./stream/sender.ts";
@@ -274,7 +275,8 @@ export class Personal {
   }
 
   private async startOnce(): Promise<void> {
-    await ensureGateTopic(this.store.client);
+    const gate = await ensureGateTopic(this.store.client);
+    if (!gate.status.summaryRevision && !gate.status.lastRetiredSummaryUid) await writeSummary(this.store.client, gate, { text: gateSummary });
     this.mailSender.recover();
     await this.recoverInterrupted();
     await this.core.start();
@@ -411,8 +413,9 @@ export class Personal {
     if (input.channelId === "web" || (input.channelId === "lark" && place?.type === "direct" && sender && larkSenderId))
       new Addresses(this.store.resources.storage.home).observe(input.source, sender ? [sender] : [], { muted: false,
         type: input.channelId === "web" ? "web" : "direct", name: place?.name });
+    const gateInbox = isGateInput({ origin: "channel", originId: input.channelId, relation, observation: input.observation });
     const fact = await this.topics.submit(id, { ...(input.inputKey !== undefined ? { inputKey: input.inputKey } : {}), attention: InputAttention.Immediate,
-      ...(input.topicKey ? { topicKey: input.topicKey } : {}), ...(input.topicId ? { topicId: input.topicId } : {}), ...(input.topicName ? { topicName: input.topicName } : {}), text: input.text, timezone: this.options.timezone,
+      ...(!gateInbox && input.topicKey ? { topicKey: input.topicKey } : {}), ...(input.topicId ? { topicId: input.topicId } : {}), ...(input.topicName ? { topicName: input.topicName } : {}), text: input.text, timezone: this.options.timezone,
       origin: "channel", originId: input.channelId, source: input.source, ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}), ...(place ? { addressObservation: place } : {}), ...(sender ? { sender } : {}), ...(relation ? { relation } : {}),
       ...(input.observation ? { observation: input.observation } : {}) });
     return fact;

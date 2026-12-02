@@ -1,3 +1,5 @@
+import { resourceRef } from "../input/state.ts";
+import { patchStatus } from "../status.ts";
 import { routeGateMention } from "../gate/mentions.ts";
 import { isGateInput } from "../gate/input.ts";
 import { isGateTopic, isRootTopic } from "../topic/boundary.ts";
@@ -22,8 +24,14 @@ export async function routeByRules(context: RoutingContext, original: RoutingInp
   if (routed(input)) return true;
   if (isGateInput(input.spec)) {
     const gate = await ensureGateTopic(context.resources);
+    if (!input.status.topic) await patchStatus(context.resources, input, { initialTopic: resourceRef(gate), topic: resourceRef(gate) });
     if (await routeGateMention(context, input, gate)) return true;
-    await deliver(context, input, [gate.metadata], "Me and Aide direct conversation");
+    if (!input.spec.text.trimStart().startsWith("@")) {
+      // At most one root can be Default.
+      const roots = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: 2, matchIndex: { name: "root", value: "root" } });
+      if (roots.items.some(topic => !topic.spec.default)) return false;
+    }
+    await deliver(context, input, [gate.metadata], "Direct Gate conversation");
     return true;
   }
   if (input.spec.topicId === GATE_TOPIC_ID) throw new Error("Gate accepts only Me and Aide direct conversations");
@@ -65,7 +73,7 @@ export async function routeByRules(context: RoutingContext, original: RoutingInp
 }
 
 /** @spec Unmatched inputs always have a durable fallback; an observed address is never adopted as its reply address. */
-export async function defaultDestination(context: RoutingContext): Promise<Destination> {
-  const topic = await ensureDefaultTopic(context.resources);
+export async function defaultDestination(context: RoutingContext, input?: RoutingInput): Promise<Destination> {
+  const topic = input && isGateInput(input.spec) ? await ensureGateTopic(context.resources) : await ensureDefaultTopic(context.resources);
   return { name: topic.metadata.name, uid: topic.metadata.uid };
 }

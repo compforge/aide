@@ -20,7 +20,10 @@ export function requireContentWriter(target: Resource<unknown, unknown>, writer:
     if (actor.metadata.uid !== target.metadata.uid) throw new Error("Work may only edit its own content");
     return;
   }
-  if (isGateTopic(requireTopic(writer.resource, context))) throw new Error("Gate cannot write domain knowledge");
+  if (isGateTopic(requireTopic(writer.resource, context))) {
+    if (actor.metadata.uid !== target.metadata.uid) throw new Error("Gate cannot write domain knowledge");
+    return;
+  }
   if (target.kind === "Person" || target.kind === "Address") return;
   let topic = target.kind === "Topic" ? requireTopic({ ...target, ...target.metadata }, context)
     : requireTopic((target.status as { topic?: import("@compforge/aide-plugin").ResourceRef }).topic, context);

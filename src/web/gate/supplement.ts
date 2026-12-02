@@ -9,6 +9,7 @@ export function mountSupplement(signal: AbortSignal, refresh: () => void) {
   const submitNotice = byId("ongoing-supplement-notice");
   const resultNotice = byId("ongoing-supplement-result");
   let selectedId = "", sending = false;
+  let selectedKind: "ongoing" | "routine" = "ongoing";
   let draft: { text: string; key: string } | undefined;
 
   cancel.addEventListener("click", () => dialog.close(), { signal });
@@ -26,13 +27,14 @@ export function mountSupplement(signal: AbortSignal, refresh: () => void) {
     sending = submit.disabled = cancel.disabled = text.readOnly = true;
     submitNotice.textContent = "正在提交…";
     try {
-      await request("/gate/ongoings/supplement", {
+      const routine = selectedKind === "routine";
+      await request(routine ? "/gate/messages" : "/gate/ongoings/supplement", {
         method: "POST", signal, headers: { "content-type": "application/json", "idempotency-key": draft.key },
-        body: JSON.stringify({ id: selectedId, text: content }),
+        body: JSON.stringify(routine ? { id: draft.key, text: `@Gate 调整 Routine ${selectedId}\n${content}` } : { id: selectedId, text: content }),
       });
       if (signal.aborted) return;
       dialog.close();
-      resultNotice.textContent = "已补充";
+      resultNotice.textContent = routine ? "调整请求已提交，进展见 Gate 对话。" : "已补充";
       refresh();
     } catch (error) {
       if (!signal.aborted) submitNotice.textContent = errorMessage(error);
@@ -41,7 +43,12 @@ export function mountSupplement(signal: AbortSignal, refresh: () => void) {
     }
   }, { signal });
 
-  return function openSupplement(id: string, title: string) {
+  return function openSupplement(id: string, title: string, kind: "ongoing" | "routine") {
+    selectedKind = kind;
+    const routine = kind === "routine";
+    byId("ongoing-supplement-heading").textContent = routine ? "调整全局安排" : "补充跟进信息";
+    byId("work-input-label").textContent = routine ? "希望如何调整" : "进展或结论";
+    text.maxLength = 32000 - (routine ? `@Gate 调整 Routine ${id}\n`.length : 0);
     selectedId = id;
     draft = undefined;
     text.value = submitNotice.textContent = resultNotice.textContent = "";

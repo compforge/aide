@@ -6,6 +6,8 @@
 
 Input 保存收到的内容及来源证据，各组件在同一资源上留下自己的处理进展。它使一条信息从接收到路由、研判和办理的过程可追溯。值得持续保留的事项认识由 [Note](note.md) 整合，再按其价值提炼长期认识或调整主题结构；原始内容仍由 Input 保存。认知沉淀与行动的关系见 [Personal](README.md#从-input-到认识与成果)。
 
+`status.initialTopic` 记录第一次挂载的 Topic，移交时保持原值。Gate 单聊在入口即记录 Gate，普通来源在首次确定目标时记录该 Topic。旧记录优先采用首次路由回执中的 Topic，缺少回执时采用可恢复的当前归属。
+
 `status.topic` 保存唯一的当前 Topic 归属，引用固定 UID。`status.route` 只保存首次路由处理记录；spec 中的 topicId / topicKey 保存入站定位信息。Chief 在树内移动 Input 时更新当前归属和迁移原因，保留原始事实与 route / assess / handle 回执；已接纳的 Input 在确认投递后可以迁移。内容查询使用 status.topic；自动待办查询使用 status.assess.topic。
 
 ## CRD
@@ -44,7 +46,7 @@ Chief 可从这些证据维护 Note 的相关人物；Topic 的近期人物继�
 
 ### Status
 
-`status.topic` 由 Route 首次绑定、Chief 在合法树范围内调整；`organization` 保存最近一次移动的依据。`route` 保留首次路由结果和重试进度；`assess` 保存唯一研判和 Chief 接纳；`handle` 按 Work UID 保存请求、应用与办理回执。`status.batchId` 保存所属 Batch 的 UID，`status.batchAt` 保存加入当前批次的时间。Input 不拥有批次成员列表、独立会话或顶层 summary/recent。
+`status.topic` 在 Gate 接收或首次路由时绑定，随后可由 Route 从 Gate 移交给 domain，或由 Chief 在合法树范围内调整；`organization` 保存最近一次移动的依据。`route` 保留首次路由结果和重试进度；`assess` 保存唯一研判和 Chief 接纳；`handle` 按 Work UID 保存请求、应用与办理回执。`status.batchId` 保存所属 Batch 的 UID，`status.batchAt` 保存加入当前批次的时间。Input 不拥有批次成员列表、独立会话或顶层 summary/recent。
 
 | 条件 | 含义与维护者 |
 | --- | --- |

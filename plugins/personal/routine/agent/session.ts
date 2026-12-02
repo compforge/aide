@@ -62,7 +62,7 @@ export function routineSession(scope: ExecutionScope, config: PiConfig, store: S
       sayTool((id, input) => say(verbs(), { ...input, idempotencyKey: id })),
       reportWorkTool(plugins.resourceClient("personal"), current, log),
     ];
-    // @tmp Existing Gate Work retains its admitted read scope; guardWork rejects every new Gate Work.
+    // A Gate Routine can consult multiple domains when carrying out its global mandate.
     if (isGateTopic(store.topics.byRef(current().status.topic))) {
       const reads = gateReadTools(store, current), names = new Set(reads.map(t => t.name));
       tools.splice(0, tools.length, ...tools.filter(t => !names.has(t.name)), ...reads);
