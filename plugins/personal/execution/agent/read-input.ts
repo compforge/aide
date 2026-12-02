@@ -1,5 +1,5 @@
-import { isGateInput } from "../../gate/input.ts";
-import { recentInvitations } from "../../gate/progress.ts";
+import { isGateInput } from "../../input/conversation.ts";
+import { recentInvitations } from "../../input/invitations.ts";
 import type { ResourceRef } from "@compforge/aide-plugin";
 import { chiefInputs } from "../../chief/inputs.ts";
 import { batchForInput } from "../../batch/view.ts";

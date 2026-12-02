@@ -1,7 +1,7 @@
 import { snapshotResult } from "../../messages.ts";
 import { noteDirectory } from "../../note/directory.ts";
-import { isGateTopic } from "../../topic/boundary.ts";
-import { gateReadTools } from "../../gate/read-tools.ts";
+import { isRootTopic } from "../../topic/boundary.ts";
+import { gateReadTools } from "../../topic/global-read-tools.ts";
 import { Addresses } from "../../address/service.ts";
 import { addressReadTools } from "../../address/tools.ts";
 import { summaryText, summaryReference } from "../../note/summary.ts";
@@ -63,7 +63,7 @@ export function taskSession(scope: ExecutionScope, config: PiConfig, store: Stor
       reportWorkTool(plugins.resourceClient("personal"), current, log),
     ];
     // @tmp Existing Gate Work retains its admitted read scope; new Tasks belong to domain Chiefs.
-    if (isGateTopic(store.topics.byRef(current().status.topic))) {
+    if (isRootTopic(store.topics.byRef(current().status.topic))) {
       const reads = gateReadTools(store, current), names = new Set(reads.map(t => t.name));
       tools.splice(0, tools.length, ...tools.filter(t => !names.has(t.name)), ...reads);
     }

@@ -1,10 +1,10 @@
-import { deliver, type RoutingContext } from "../route/delivery.ts";
+import { deliver, type RoutingContext } from "./delivery.ts";
 import type { Input } from "../input/state.ts";
 import { TOPIC_TYPE, type TopicResource } from "../topic/model.ts";
 
 /** @spec An unambiguous leading @root addresses that Chief without a Gate model call.
  * Gate coordinates ambiguous and multiple addressees. Ordinary messages continue to semantic Route.
- * @link docs/personal/gate.md
+ * @link docs/personal/chief.md
  */
 export async function routeGateMention(context: RoutingContext, input: Input, gate: TopicResource) {
   const selected = input.spec.originId === "web" && input.spec.observation?.gateMentionUid;

@@ -2,7 +2,7 @@
 
 ## 职责与一轮调度
 
-目前秘书在根 Topic Gate 和直属 domain 选单，领域内的子 Topic 由所属 domain 承接。秘书观察树里的 Input、Batch、Note 和 Work，在 Chief 能接单时，按当前事实选一件交给它。Chief 读取材料，判断要不要回复、推进工作或整理认识。根 Topic 通过相同的 Chief 接纳对话 Input，领域的封批与维护规则在 domain 内运行。[Chief 的接纳与连续执行](chief.md#接纳与连续执行) · [Gate](gate.md)
+目前秘书在根 Topic Gate 和直属 domain 选单，领域内的子 Topic 由所属 domain 承接。秘书观察树里的 Input、Batch、Note 和 Work，在 Chief 能接单时，按当前事实选一件交给它。Chief 读取材料，判断要不要回复、推进工作或整理认识。根 Topic 通过相同的 Chief 接纳对话 Input，领域的封批与维护规则在 domain 内运行。[Chief 的接纳与连续执行](chief.md#接纳与连续执行)
 
 <a id="reconciler"></a>
 

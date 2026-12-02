@@ -1,4 +1,4 @@
-import { isGateTopic } from "../plugins/personal/topic/boundary.ts";
+import { isRootTopic } from "../plugins/personal/topic/boundary.ts";
 import { createWithSummary, patchSummary } from "./summary-fixture.ts";
 import { notes } from "../plugins/personal/note/query.ts";
 import { seedNotes } from "./fixtures/notes.ts";
@@ -144,7 +144,7 @@ test("Route and Chief query people and recent activity only for the current page
   assert.ok(page.items.length < 20);
   assert.equal(people, page.items.length + 1); assert.equal(activities, page.items.length + 1);
   const root = await f.aide.topics.ensure("chief");
-  for (const child of f.store.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE).filter(t => !isGateTopic(t) && t.metadata.uid !== root.metadata.uid))
+  for (const child of f.store.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE).filter(t => !isRootTopic(t) && t.metadata.uid !== root.metadata.uid))
     await f.resources.replace(child, { ...child.spec, parentRef: resourceRef(root) }, child.status);
   people = 0;
   const tools = topicTools(f.store, () => root);

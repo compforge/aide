@@ -1,12 +1,12 @@
-import { isGateParent } from "../topic/boundary.ts";
-import { inputIdentity } from "../input/identity.ts";
-import { resourceRef, type Input } from "../input/state.ts";
+import { isRootTopicRef } from "../topic/boundary.ts";
+import { inputIdentity } from "./identity.ts";
+import { resourceRef, type Input } from "./state.ts";
 import type { TopicResource } from "../topic/model.ts";
 import { inputClassification } from "../disclosure.ts";
-import { InputAttention, type InputSpec } from "../input/model.ts";
+import { InputAttention, type InputSpec } from "./model.ts";
 
 /** @spec Only Me's one-to-one conversation with Aide enters Gate. Group mentions and Source observations stay in domains.
- * @link docs/personal/gate.md
+ * @link docs/personal/topic.md
  * @case tests/gate.test.ts
  */
 export function isGateInput(input: Pick<InputSpec, "origin" | "originId" | "relation" | "observation">): boolean {
@@ -18,7 +18,7 @@ export function isGateInput(input: Pick<InputSpec, "origin" | "originId" | "rela
 export function gateDelegation(input: Input): InputSpec["handoff"] {
   if (input.spec.handoff) return input.spec.handoff;
   const gate = input.status.initialTopic;
-  if (!gate || !isGateParent(gate) || !input.status.topic || input.status.topic.uid === gate.uid || !isGateInput(input.spec)) return;
+  if (!gate || !isRootTopicRef(gate) || !input.status.topic || input.status.topic.uid === gate.uid || !isGateInput(input.spec)) return;
   return { gate, requestId: input.metadata.name, sourceInput: resourceRef(input) };
 }
 

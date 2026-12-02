@@ -1,7 +1,10 @@
+import { domainWorld } from "../plugins/personal/topic/domain-world.ts";
+import type { PiAgentOptions } from "../agents/pi/agent.ts";
+import type { ChiefInputBinding } from "../plugins/personal/chief/agent/input-tools.ts";
 import { TOPIC_TYPE } from "../plugins/personal/topic/model.ts";
 import { replayClock } from "./fixtures/clock.ts";
 import { receiveDomain } from "./address-fixture.ts";
-import { isRootTopic } from "../plugins/personal/topic/boundary.ts";
+import { isDomainTopic } from "../plugins/personal/topic/boundary.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
 import { summaryText, prepareSummary } from "../plugins/personal/note/summary.ts";
 import { patchSummary } from "./summary-fixture.ts";
@@ -52,6 +55,10 @@ import { createHarnessAdapter } from "../src/host/harness/registry.ts";
 import type { HarnessEvent, HarnessSessionReference } from "../src/host/harness/adapter.ts";
 
 type Reply = { text: string; usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number }; stop?: string; thought?: string; pause?: Promise<void> } | { tool: string; args: unknown; pause?: Promise<void> } | { error: true } | { hold: true };
+
+function openFixtureDomain(options: Parameters<typeof domainWorld>[0] & Pick<PiAgentOptions, "cwd" | "config" | "sessionFile"> & { inputBinding?: ChiefInputBinding }) {
+  return createChiefAgent(domainWorld(options), options, options.inputBinding);
+}
 
 /** @case The root Chief uses its Topic session, reads domain evidence and delegates a Task whose cited result returns to Gate. */
 test("Root Chief reads across domains, delegates analysis and resumes after restart", { timeout: 45_000 }, async t => {
@@ -200,7 +207,7 @@ test("Route continues a Chief's clone in Gate and returns the verified commit", 
     const failed = () => aide.topics.outputStore.list().find(o => o.spec.inputUids?.[silent.inputId] === source.metadata.uid && o.status.phase === "failed");
     for (let i = 0; i < 200 && !failed(); i++) await Bun.sleep(25);
     assert.match(failed()!.status.lastError!, /without a complete answer/);
-    const { followGateHandoff } = await import("../plugins/personal/gate/follow-through.ts");
+    const { followGateHandoff } = await import("../plugins/personal/input/handoff-notice.ts");
     const monitor = { resources: aide.personal.store.client, instance: { config: {} }, logger: { info() {} } } as unknown as import("@compforge/aide-plugin").PluginContext;
     for (let i = 0; i < 2; i++) await followGateHandoff(monitor, source, Date.now() + 86_400_000);
     assert.equal(aide.outputs().filter(o => o.text.includes("答复未确认送达")).length, 1);
@@ -358,7 +365,7 @@ async function setup(t: TestContext, respond: (request: Record<string, unknown>,
     targetConfig: { harness }, openApproval: async () => { throw new Error("Unexpected interaction"); },
     piSession: async (input) => (native = await createPiAgent({ ...config, ...input, background })),
     routeSession: (input) => createRouteAgent({ ...config, ...input, owner: { ...owner, kind: "Route" }, background: () => ({ text: () => "" }), port: { async route(value) { return value; }, topics() { return { topics: [], nextOffset: null }; }, input() { return {}; } } }),
-    chiefSession: (input) => createChiefAgent({ ...config, ...input, work, persons }),
+    chiefSession: (input) => openFixtureDomain({ ...config, ...input, work, persons }),
   });
   const eventsOf: import("../src/host/harness/adapter.ts").HarnessEventSink = (event) => {
     events.push(event);
@@ -485,7 +492,7 @@ test("Replay SDK groups roots and routes subsequent source input to the new root
   }, { directory, weave: true, batchSize: 1, timeoutMs: 180_000, revision: "fixture", datasetHash: "fixture", model: fixture.config.config }, replayClock());
   const result = JSON.parse(readFileSync(join(directory, "result.json"), "utf8"));
   assert.equal(result.topics.length, 3);
-  const root = result.topics.find((topic: import("../plugins/personal/topic/model.ts").TopicSpec) => isRootTopic({ spec: topic }));
+  const root = result.topics.find((topic: import("../plugins/personal/topic/model.ts").TopicSpec) => isDomainTopic({ spec: topic }));
   const later = result.inputs.find((input: any) => input.input.spec.observation?.message?.id === "later").input;
   assert.notEqual(later.status.route.result.topics[0].uid, root.uid);
   assert.ok(later.status.assess);
@@ -572,7 +579,7 @@ test("Pi answers directly without work and resumes its native history", { timeou
   assert.equal(fixture.binding().identity.id, identity);
   assert.match(JSON.stringify(fixture.requests[1]!.messages), /你好/);
   const data = { sessionFile: (await SessionManager.listAll(join(fixture.config.agentDir, "sessions"))).find(s => s.id === fixture.binding().identity.id)!.path };
-  await assert.rejects(createChiefAgent({ ...fixture.config, sessionFile: data.sessionFile, work: fixture.work }), /does not belong/);
+  await assert.rejects(openFixtureDomain({ ...fixture.config, sessionFile: data.sessionFile, work: fixture.work }), /does not belong/);
   await assert.rejects(createPiAgent({ ...fixture.config, sessionFile: join(fixture.config.agentDir, "sessions", "missing.jsonl") }), /missing/);
 });
 
@@ -588,7 +595,7 @@ test("Chief loads declared skills and excludes ambient Pi skills and packages", 
   writeFileSync(join(fixture.config.agentDir, "settings.json"), JSON.stringify({
     packages: ["git:example.invalid/unwanted/package"], defaultProvider: "unconfigured-default", defaultModel: "wrong-model",
   }));
-  const agent = await createChiefAgent({ ...fixture.config, work: fixture.work, config: await resolvePiConfig({ ...fixture.config, skillPaths: [declared] }) });
+  const agent = await openFixtureDomain({ ...fixture.config, work: fixture.work, config: await resolvePiConfig({ ...fixture.config, skillPaths: [declared] }) });
   try {
     await agent.bindExtensions({ mode: "rpc" });
     assert.match(agent.systemPrompt, /You are Chief/);
@@ -599,7 +606,7 @@ test("Chief loads declared skills and excludes ambient Pi skills and packages", 
     await agent.prompt("Verify configured capability.");
     assert.match(JSON.stringify(fixture.requests.at(-1)!.messages), /as-ops capability marker/);
   } finally { await agent.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }); agent.dispose(); }
-  const empty = await createChiefAgent({ ...fixture.config, work: fixture.work });
+  const empty = await openFixtureDomain({ ...fixture.config, work: fixture.work });
   try { assert.doesNotMatch(empty.systemPrompt, /ambient capability marker|as-ops capability marker/); }
   finally { await empty.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }); empty.dispose(); }
 });
@@ -645,7 +652,7 @@ test("Chief executes Work and independent Input tools through the SDK and keeps 
   assert.equal((await fixture.run("继续聊天", "chief-resumed")).stopReason, "end_turn");
   const sessionFile = (await SessionManager.listAll(join(fixture.config.agentDir, "sessions"))).find(s => s.id === fixture.binding().identity.id)!.path;
   await assert.rejects(createPiAgent({ ...fixture.config, sessionFile }), /does not belong/);
-  await assert.rejects(createChiefAgent({ ...fixture.config, sessionFile,
+  await assert.rejects(openFixtureDomain({ ...fixture.config, sessionFile,
     owner: { ...fixture.config.owner, uid: "another-resource" }, work: { ...fixture.work, topicId: "another" } as WorkService }), /does not belong/);
 });
 
@@ -771,7 +778,7 @@ test("Chief accepts an Aide-only model and freezes configuration across SDK refr
   assert.equal(fixture.requests.at(-1)!.model, "aide-only-model");
   assert.equal(fixture.requestHeaders.at(-1)!["x-provider"], "snapshot");
   assert.equal(fixture.config.config.modelRuntime.getModel("fixture", "aide-only-model")!.contextWindow, 64000);
-  const fresh = await createChiefAgent({ ...fixture.config, work: fixture.work });
+  const fresh = await openFixtureDomain({ ...fixture.config, work: fixture.work });
   try { await fresh.prompt("new native session"); assert.equal(fixture.requests.at(-1)!.model, "aide-only-model"); }
   finally { fresh.dispose(); }
   // A new startup can see the changed source. Explicit false/limits still win when supplied.
@@ -1059,7 +1066,7 @@ test("Weave uses a dedicated native session and commits grouping through its res
     selected.push({ uid: topic.metadata.uid, version: understandingVersion(topic) });
   }
   await aide.start(); await aide.settled();
-  assert.equal(aide.topics.list().filter(t => !isRootTopic({ spec: t })).length, 2);
+  assert.equal(aide.topics.list().filter(t => !isDomainTopic({ spec: t })).length, 2);
   const weave = (await aide.runtime.plugins.resourceClient("personal").list<Record<string, never>, import("../plugins/personal/weave/model.ts").WeaveStatus>(WEAVE_TYPE))[0]!;
   assert.equal(weave.status.agent?.harness, "weave");
   assert.ok(weave.status.agent?.sessionId);
@@ -1656,7 +1663,7 @@ test("Chief selects tools and records Usage for successive executions on the sam
   const { UsageStore } = await import("../plugins/personal/observation/usage-store.ts");
   const usageStore = new UsageStore(join(fixture.config.cwd, "usage.sqlite"));
   t.after(() => usageStore.close());
-  const session = await createChiefAgent({ ...fixture.config, owner: { ...fixture.config.owner, uid: "usage-test" },
+  const session = await openFixtureDomain({ ...fixture.config, owner: { ...fixture.config.owner, uid: "usage-test" },
     config: { ...fixture.config.config, observeEntry: usageStore.record.bind(usageStore) }, work: fixture.work, inputBinding: {
     read: () => task,
     changed: current => switched.push(current.origin),
@@ -1693,7 +1700,7 @@ test("followup cannot create Work or revise another Ongoing", async t => {
     if (index === 1) return { tool: "upsert_work", args: { kind: "ongoing", workId: "other", version: "1", progress: "Updated" } };
     return { text: "Continue the assigned check only" };
   }, "chief");
-  const session = await createChiefAgent({ ...fixture.config, work: fixture.work, inputBinding: {
+  const session = await openFixtureDomain({ ...fixture.config, work: fixture.work, inputBinding: {
     read: () => ({ executionId: "check", origin: "aide:followup", inputs: [{ id: "assigned", origin: "aide:followup", text: "Verify receipt" }] }),
     ongoingUid: async () => "unrelated-check", changed() {},
   } });
@@ -1715,7 +1722,7 @@ test("Chief restores the same session with the new execution's Input tools", { t
   const inputBinding: import("../plugins/personal/chief/agent/input-tools.ts").ChiefInputBinding = {
     read: () => task, changed() {},
   };
-  const first = await createChiefAgent({ ...fixture.config, work: fixture.work, inputBinding });
+  const first = await openFixtureDomain({ ...fixture.config, work: fixture.work, inputBinding });
   const sessionId = first.sessionId;
   try {
     await first.sendCustomMessage({ customType: "aide.input", content: "Review input", display: true,
@@ -1723,7 +1730,7 @@ test("Chief restores the same session with the new execution's Input tools", { t
     assert.equal(first.sessionManager.getEntries().filter(entry => entry.type === "compaction").length, 1);
   } finally { first.dispose(); }
   task = { executionId: "business", origin: "channel", inputs: [{ id: "business", origin: "channel", text: "Respond now" }] };
-  const resumed = await createChiefAgent({ ...fixture.config, sessionId, work: fixture.work, inputBinding });
+  const resumed = await openFixtureDomain({ ...fixture.config, sessionId, work: fixture.work, inputBinding });
   try {
     await resumed.prompt("Business input");
     assert.equal(resumed.sessionId, sessionId);
@@ -1746,7 +1753,7 @@ test("Chief Summary tools edit only the owner of the admitted Input", async t =>
   ];
   const fixture = await setup(t, (_request, index) => index < args.length ? { tool: "upsert_note", args: args[index] } : { text: "Done" }, "chief");
   const written: unknown[] = [];
-  const session = await createChiefAgent({ ...fixture.config, work: fixture.work,
+  const session = await openFixtureDomain({ ...fixture.config, work: fixture.work,
     topicNote: async update => { written.push(update); return {}; },
     inputBinding: {
       read: () => ({ executionId: "review", origin: "aide:summary", inputs: [
@@ -1860,7 +1867,7 @@ test("Chief can retrieve an earlier Input after curate compacts its history", { 
 test("A truncated curate answer keeps the Chief transcript", async t => {
   const fixture = await setup(t, () => ({ text: "Partial review", stop: "length" }));
   const config = fixture.config.config;
-  const session = await createChiefAgent({ ...fixture.config, work: fixture.work, config: {
+  const session = await openFixtureDomain({ ...fixture.config, work: fixture.work, config: {
     ...config, settings: { ...config.settings, compaction: { enabled: false }, retry: { enabled: false } },
   } });
   try {

@@ -1,4 +1,4 @@
-import { isGateTopic } from "./boundary.ts";
+import { isRootTopic } from "./boundary.ts";
 import { workPhase } from "../work/status.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { Resource, ResourceValidationContext } from "@compforge/aide-plugin";
@@ -10,7 +10,7 @@ import { requireOrganization, requireTopic } from "./ownership.ts";
 export function guardWork(current: Resource<import("../work/model.ts").WorkSpecFields, WorkAgentStatus>, context: ResourceValidationContext, previous?: Resource<import("../work/model.ts").WorkSpecFields, WorkAgentStatus>) {
   if (previous && isDeepStrictEqual(previous.status.topic, current.status.topic)) return;
   const target = requireTopic(current.status.topic, context);
-  if (!previous && isGateTopic(target) && current.kind !== "Routine") throw new Error("Gate delegates Tasks to domain Chiefs; it cannot own new Work of this kind");
+  if (!previous && isRootTopic(target) && current.kind !== "Routine") throw new Error("Gate delegates Tasks to domain Chiefs; it cannot own new Work of this kind");
   if (previous) requireOrganization(current.status.organization, context, [requireTopic(previous.status.topic, context), target]);
   if (previous && (previous.status.execution || current.status.execution || workPhase(previous) === "running" || workPhase(current) === "running"))
     throw new Error("Finish Work execution before moving Topic ownership");

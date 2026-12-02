@@ -1,6 +1,6 @@
 import { ONGOING_TYPE } from "../ongoing/model.ts";
 import { ChiefWorkloadSchema } from "./workload.ts";
-import { isGateTopic, isRootTopic, isProcessingRoot } from "./boundary.ts";
+import { isRootTopic, isDomainTopic, isProcessingRoot } from "./boundary.ts";
 import { NotePressureSchema } from "../note/pressure.ts";
 import { PersonRefsSchema } from "../person/model.ts";
 import { validateSummary } from "../note/summary.ts";
@@ -35,7 +35,7 @@ import { understandingVersion } from "./tree.ts";
  * @link docs/personal/topic.md#默认主题
  */
 function validateDefault(resource: Readonly<TopicResource>, context: ResourceValidationContext, previous?: Readonly<TopicResource>) {
-  const gate = isGateTopic(resource);
+  const gate = isRootTopic(resource);
   if ((gate && resource.metadata.namespace !== "v1") || gate !== (resource.spec.id === GATE_TOPIC_ID) || gate !== (resource.metadata.name === digest(GATE_TOPIC_ID)))
     throw new Error("Gate Topic identity is reserved for the system");
   if (gate && (resource.spec.parentRef || resource.spec.default || resource.spec.topicKey || resource.spec.address || resource.spec.review?.enabled))
@@ -44,7 +44,7 @@ function validateDefault(resource: Readonly<TopicResource>, context: ResourceVal
   if (systemDefault !== (resource.spec.id === DEFAULT_TOPIC_ID) || systemDefault !== (resource.metadata.name === digest(DEFAULT_TOPIC_ID)))
     throw new Error("Default Topic identity is reserved for the system");
   if (systemDefault && (resource.spec.address || resource.spec.topicKey)) throw new Error("Default Topic cannot have a source address or key");
-  if (resource.spec.default && !isRootTopic(resource)) throw new Error("Default Topic must remain a root");
+  if (resource.spec.default && !isDomainTopic(resource)) throw new Error("Default Topic must remain a root");
   if (resource.spec.topicKey && !resource.metadata.deletionTimestamp && context.list<TopicSpec, TopicStatus>(TOPIC_TYPE, { matchIndex: { name: "topicKey", value: resource.spec.topicKey } }).some(c => c.metadata.uid !== resource.metadata.uid && !c.metadata.deletionTimestamp && c.spec.topicKey === resource.spec.topicKey))
     throw new Error("Topic key already exists");
   const visited = new Set([resource.metadata.uid]);
@@ -106,7 +106,7 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
     // @spec Deletion checks current indexed dependents in the write transaction, including preceding writes.
     // @case tests/resource-validation-scope.test.ts
     // @link docs/personal/topic.md#回收资格
-    if (isGateTopic(resource)) throw new TopicDeletionBlocked("gate", "Gate Topic cannot be deleted");
+    if (isRootTopic(resource)) throw new TopicDeletionBlocked("gate", "Gate Topic cannot be deleted");
     if (resource.spec.default) throw new TopicDeletionBlocked("default", "Default Topic cannot be deleted");
     if (context.page(ONGOING_TYPE, { limit: 1, matchIndex: { name: "openTopic", value: resource.metadata.uid } }).items.length) throw new TopicDeletionBlocked("busy", "Topic has open ongoing matters");
     if (context.page(BATCH_TYPE, { limit: 1, matchIndex: { name: "open", value: resource.metadata.uid } }).items.length) throw new TopicDeletionBlocked("busy", "Topic has pending Batch");
@@ -115,23 +115,23 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
     const pending = context.page(INPUT_TYPE, { limit: 1, matchIndex: { name: "assessPending", value: resource.metadata.uid } }).items.length;
     if (pending) throw new TopicDeletionBlocked("busy", "Topic has pending Input");
     if (DELEGATED_WORK_TYPES.some(type => context.page(type, { limit: 1, matchIndex: { name: "topic", value: resource.metadata.uid } }).items.length)) throw new TopicDeletionBlocked("work", "Topic still owns Work");
-    if (!isRootTopic(resource) && !knowledgeReleased(resource, context))
+    if (!isDomainTopic(resource) && !knowledgeReleased(resource, context))
       throw new TopicDeletionBlocked("knowledge", "Release this Topic's current knowledge before deletion");
   } },
-  indexes: { domain: r => !r.metadata.deletionTimestamp && !isGateTopic(r) ? ["domain"] : [], address: r => !r.metadata.deletionTimestamp && r.spec.address ? [r.spec.address.uid] : [], uid: r => [r.metadata.uid], default: r => r.spec.default && !r.metadata.deletionTimestamp ? ["default"] : [],
+  indexes: { domain: r => !r.metadata.deletionTimestamp && !isRootTopic(r) ? ["domain"] : [], address: r => !r.metadata.deletionTimestamp && r.spec.address ? [r.spec.address.uid] : [], uid: r => [r.metadata.uid], default: r => r.spec.default && !r.metadata.deletionTimestamp ? ["default"] : [],
     topicKey: r => r.metadata.deletionTimestamp || !r.spec.topicKey ? [] : [r.spec.topicKey],
     liveParent: r => !r.metadata.deletionTimestamp && r.spec.parentRef ? [r.spec.parentRef.uid] : [],
-    parent: r => r.spec.parentRef ? [r.spec.parentRef.uid] : [], weaveRoot: r => !r.metadata.deletionTimestamp && isRootTopic(r) && !r.spec.default ? ["root"] : [], root: r => !r.metadata.deletionTimestamp && isRootTopic(r) ? ["root"] : [] },
+    parent: r => r.spec.parentRef ? [r.spec.parentRef.uid] : [], weaveRoot: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default ? ["root"] : [], root: r => !r.metadata.deletionTimestamp && isDomainTopic(r) ? ["root"] : [] },
   orderedIndexes: {
-    summaryReview: r => !r.metadata.deletionTimestamp && !isGateTopic(r) ? [{ value: "owner", order: r.status.summaryReviewedAt ?? "0" }] : [],
+    summaryReview: r => !r.metadata.deletionTimestamp && !isRootTopic(r) ? [{ value: "owner", order: r.status.summaryReviewedAt ?? "0" }] : [],
     notePressure: r => !r.metadata.deletionTimestamp && r.status.notePressure
       ? [{ value: r.status.notePressure.rootUid, order: r.status.notePressure.nextAt }] : [],
-    weavePending: r => !r.metadata.deletionTimestamp && isRootTopic(r) && !r.spec.default && r.status.weaveReview?.version !== candidateVersion(r)
+    weavePending: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default && r.status.weaveReview?.version !== candidateVersion(r)
       ? [{ value: "root", order: r.status.weaveReview?.at ?? "" }] : [],
-    weaveReviewed: r => !r.metadata.deletionTimestamp && isRootTopic(r) && !r.spec.default && r.status.weaveReview?.version === candidateVersion(r)
+    weaveReviewed: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default && r.status.weaveReview?.version === candidateVersion(r)
       ? [{ value: "root", order: r.status.weaveReview.at }] : [],
   },
-  retention: { releasedAt: r => !isGateTopic(r) && !r.spec.default && !r.status.execution && !r.status.agent?.sessionId
+  retention: { releasedAt: r => !isRootTopic(r) && !r.spec.default && !r.status.execution && !r.status.agent?.sessionId
     ? r.status.lastInputAt ?? r.metadata.creationTimestamp : undefined,
     canEvict: canReclaimTopic, references: () => [] },
 };

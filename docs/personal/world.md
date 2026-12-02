@@ -14,7 +14,9 @@
 | Session / History | 同一职责可以续接原生会话。新 session 从资源恢复当前认识，按需回看事实、答复与办理回执。 | 承担职责的 Topic、Route、Task 或 Routine 的 `status.agent.sessionId`，以及 Input / Output 等资源 |
 | I/O tools | Route 可以提交分派，领域 Chief 可以处理领域工作，Gate 可以读跨领域证据并维护全局 Routine。调用时按当前 execution 和目标资源校验。 | Harness 按角色和资源绑定的工具 |
 
-[World 接口](../../plugins/personal/execution/world.ts) 在 Host 按 owner UID 装配。Route、Topic、Task 和 Routine 各自保存 session。秘书为根及直属 Topic 选活，Chief 进入所选 Topic 的 World。根的常驻 Summary 记录全局职责，工具提供跨领域查询、交办和全局 Routine 管理。领域 World 提供本领域的执行与知识维护工具。
+[World 接口](../../plugins/personal/execution/world.ts) 在 Host 按 owner UID 装配。Route、Topic、Task 和 Routine 各自保存 session。秘书为根及直属 Topic 选活，Chief 进入所选 Topic 的 World。Host 根据 Topic 在树上的位置装配 World，绑定该 Topic 的 session、背景读取、职责说明和 I/O。Chief 接受装配好的 World。首次接活、恢复会话以及同一会话收到新 Input，都走相同的 Chief 入口。[Topic World 装配](../../plugins/personal/topic/world.ts) · [Chief 入口](../../plugins/personal/chief/agent/agent.ts)
+
+根的 Summary 记录受理 Me 的全局请求、优先交给相应领域及跟进回复的职责。根的 World 可以用 `list_topics`、`read_topic` 找到领域和 Note 目录，按需读取 Note、Input 和 Work。引用认识时保留 Note 的 UID 与版本，判断进展时查看最新回执。跨域读取只提供证据，写入工具会校验本轮 execution 和目标。根通过 `schedule_routine` 维护自己承担的周期职责，通过 `update_summary` 修订常驻认识；一次性领域任务交给相应 domain。domain 的 World 提供领域内的 Note、子 Topic 和 Work 操作。[根 Topic 的工具与背景](../../plugins/personal/topic/root-world.ts)
 
 Activation 表达本次唤醒的原因。Input 投递携带 deliveryId、成员身份、origin 和可选 batchId。Task 或 Routine 的 timer 携带原定 dueAt。运行中的新消息在被原生 session 接纳时切换当前材料与工具。World 每次推理前读取当前 Knowledge，权属和工具范围由执行层校验。
 
@@ -22,7 +24,7 @@ Activation 表达本次唤醒的原因。Input 投递携带 deliveryId、成员�
 
 Me 在 Gate 说「把仓库下载到 devbox」。接收时 `status.initialTopic` 和 `status.topic` 都指向 Gate。Route 若选中开发环境 domain，便把同一条 Input 的 `status.topic` 改挂到该 domain。Chief 用自己的工具执行，在原对话返回路径和 commit。Gate 由 `initialTopic` 找回这条消息，由 Output 回执得知用户是否收到结果。收到领域答复或追问后，Gate 让领域继续说。超时或交付异常时，由 Gate 在原处交代状态。
 
-如果 Me 说「每天给我一个跨领域简报」，Route 可以把 Input 留给 Gate。Gate 在自己名下创建 Routine，记录指令、时区和触发条件。Routine 到点后读取当时的领域资料并回报。Me 后续调整简报时，可以更新同一项 Routine。两种请求从同一入口进入，交付责任分别落在 domain 和 Gate。[路由](route.md) · [Gate](gate.md) · [Work](work.md)
+如果 Me 说「每天给我一个跨领域简报」，Route 可以把 Input 留给 Gate。Gate 在自己名下创建 Routine，记录指令、时区和触发条件。Routine 到点后读取当时的领域资料并回报。Me 后续调整简报时，可以更新同一项 Routine。两种请求从同一入口进入，交付责任分别落在 domain 和 Gate。[路由](route.md) · [Chief 的交办与回复](chief.md#单聊中的交办与回复) · [Work](work.md)
 
 ## 用 Summary 试验 RSI
 

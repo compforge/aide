@@ -1,5 +1,5 @@
-import { isGateInput } from "../gate/input.ts";
-import { isGateTopic, isRootTopic, isProcessingRoot } from "./boundary.ts";
+import { isGateInput } from "../input/conversation.ts";
+import { isRootTopic, isDomainTopic, isProcessingRoot } from "./boundary.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { Resource, ResourceReader, ResourceRef, ResourceValidationContext } from "@compforge/aide-plugin";
 import { deliveryFinished, type InputSpec, type InputStatus } from "../input/model.ts";
@@ -39,7 +39,7 @@ export function guardInputTopic(previous: Resource<InputSpec, InputStatus>, curr
   const target = requireTopic(current.status.topic, context);
   // A pending Gate inbox entry has a receiver before Route commits its first decision.
   const gateRouting = isGateInput(previous.spec) && !previous.status.route?.completedAt && !previous.status.assess && previous.status.topic &&
-    isGateTopic(requireTopic(previous.status.topic, context)) && isRootTopic(target) &&
+    isRootTopic(requireTopic(previous.status.topic, context)) && isDomainTopic(target) &&
     current.status.route?.result?.topics[0]?.uid === target.metadata.uid && current.status.route?.completedAt;
   if (previous.status.topic && !gateRouting) requireOrganization(current.status.organization, context, [requireTopic(previous.status.topic, context), target]);
   if (previous.status.topic && ((previous.status.assess?.executionId && !deliveryFinished(previous.status.assess))
@@ -54,7 +54,7 @@ export function guardInputTopic(previous: Resource<InputSpec, InputStatus>, curr
  */
 export function requireOrganization(organization: Organization | undefined, context: ResourceValidationContext, topics: readonly TopicResource[]) {
   const actor = organization && context.get<TopicSpec, TopicStatus>(TOPIC_TYPE, organization.actorUid);
-  if (!actor || isGateTopic(actor) || topics.some(t => isGateTopic(t)) || actor.metadata.deletionTimestamp || !isRootTopic(actor) || !organization?.executionId
+  if (!actor || isRootTopic(actor) || topics.some(t => isRootTopic(t)) || actor.metadata.deletionTimestamp || !isDomainTopic(actor) || !organization?.executionId
     || actor.status.execution?.id !== organization.executionId) throw new Error("Organization requires the active root Chief");
   for (const topic of topics) {
     let current = topic;

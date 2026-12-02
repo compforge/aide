@@ -1,5 +1,5 @@
 import { ONGOING_TYPE } from "../ongoing/model.ts";
-import { isGateTopic } from "./boundary.ts";
+import { isRootTopic } from "./boundary.ts";
 import { summaryText } from "../note/summary.ts";
 import type { ResourceValidationContext } from "@compforge/aide-plugin";
 import { TOPIC_TYPE, type TopicResource } from "./model.ts";
@@ -21,7 +21,7 @@ export function reclamationVersion(topic: TopicResource, reader: NoteReader): st
  * @link docs/personal/topic.md#回收资格
  */
 export function canReclaimTopic(topic: TopicResource, context: ResourceValidationContext): boolean {
-  if (isGateTopic(topic) || topic.spec.default || topic.metadata.deletionTimestamp || topic.status.execution || topic.status.agent?.sessionId || topic.status.lastError) return false;
+  if (isRootTopic(topic) || topic.spec.default || topic.metadata.deletionTimestamp || topic.status.execution || topic.status.agent?.sessionId || topic.status.lastError) return false;
   const uid = topic.metadata.uid;
   if (context.page(ONGOING_TYPE, { limit: 1, matchIndex: { name: "openTopic", value: uid } }).items.length
     || context.page(TOPIC_TYPE, { limit: 1, matchIndex: { name: "parent", value: uid } }).items.length

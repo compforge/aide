@@ -1,9 +1,9 @@
 import { resourceRef } from "../input/state.ts";
 import { patchStatus } from "../status.ts";
-import { routeGateMention } from "../gate/mentions.ts";
-import { isGateInput } from "../gate/input.ts";
-import { isGateTopic, isRootTopic } from "../topic/boundary.ts";
-import { ensureGateTopic } from "../gate/topic.ts";
+import { routeGateMention } from "./mentions.ts";
+import { isGateInput } from "../input/conversation.ts";
+import { isRootTopic, isDomainTopic } from "../topic/boundary.ts";
+import { ensureGateTopic } from "../topic/root.ts";
 import { ensureDefaultTopic } from "../topic/default.ts";
 import { digest } from "../identity.ts";
 import { DEFAULT_TOPIC_ID, GATE_TOPIC_ID, TOPIC_TYPE, initialTopicName, type TopicSpec, type TopicStatus } from "../topic/model.ts";
@@ -40,7 +40,7 @@ export async function routeByRules(context: RoutingContext, original: RoutingInp
     await deliver(context, input, [topic.metadata], "Source topic key");
     return true;
   }
-  const topics = (await context.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE)).filter(c => !c.metadata.deletionTimestamp && !isGateTopic(c));
+  const topics = (await context.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE)).filter(c => !c.metadata.deletionTimestamp && !isRootTopic(c));
   const destinations = new Map<string, Destination>();
   if (input.spec.topicId) {
     const address = input.spec.source && await context.resources.get<import("../address/model.ts").AddressSpec, import("../address/model.ts").AddressStatus>(input.spec.source);
@@ -64,7 +64,7 @@ export async function routeByRules(context: RoutingContext, original: RoutingInp
     for (const c of topics) if (preceding?.status.topic?.uid === c.metadata.uid) { destinations.set(c.metadata.uid, c.metadata); break; }
   }
   if (!destinations.size) {
-    if (topics.some(c => !c.spec.default && isRootTopic(c))) return false;
+    if (topics.some(c => !c.spec.default && isDomainTopic(c))) return false;
     await deliver(context, input, [await defaultDestination(context)], "No non-Default Topic candidates");
     return true;
   }

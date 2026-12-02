@@ -34,6 +34,14 @@ Chief 运行中直接接收业务 Input，Immediate 使用 `steer`，High 和 No
 
 普通待办查询按明确负责人索引，不发现责任树。处理当前任务时，按需工具可读取责任子树内的知识；待办查询边界不限制知识读取。
 
+### 单聊中的交办与回复
+
+Me 在根 Topic 的单聊里直接发消息，由 Route 选择 domain 或留给根。开头的单个 `@领域` 唯一命中时，同一条 Immediate Input 直接挂到该领域。Web 候选项同时携带 Topic UID，可区分同名角色。`@Gate`、多方提及或名称有歧义时，由根上的 Chief 协调。各领域在原会话中追问或交付结果。[Topic 归属](topic.md#归属调整与责任交接) · [Web 对话](../channel/web.md#实时进展与历史)
+
+需要拆出子请求时，根上的 Chief 用 `append_input` 生成独立的 `aide:handoff`。相同来源与目标复用交办 ID，补充材料通过 `continueFrom` 沿用该事项的 requestId。交办保留原话、发送者和回复坐标，另附需要沿用的上下文。目标 Reconciler 接纳 Input，唤醒或通知已有 Chief。
+
+领域的正式 Output 通过 conversation 回到原处，根依据接纳、Work 和送达回执跟进。领域已经回复或追问时由它继续。两个 Topic 调度周期后仍无接收回执，在原处提示等待；接收失败、送达异常或本轮结束仍缺回复时，按对应状态提示。相同 Input 的同一状态跨重启只提示一次。[交办与去重测试](../../tests/gate-handoff.test.ts) · [跨 Topic 执行与恢复测试](../../tests/pi-agent.test.ts)
+
 ### 完成与重试
 
 材料进入 Chief 上下文后，运行时原子提交投递回执、Chief 工作量和维护调度水位。每个 Input 或 Batch 计一次。成员投影和重复通知不重复计数。见 [Secretary](secretary.md#工作量与时间窗口)。
@@ -90,9 +98,9 @@ Chief 持续关注用户已交付的目标，并发现与这些目标相关的�
 
 各 Personal Agent 共用 `plugins/personal/execution/agent/identity.ts` 的助理身份与归属规则，遵守 [身份边界](README.md#助理身份与授权)。Me 上下文明确人物和渠道身份；已知 Aide 渠道身份随入站证据提供。摘要工具保留作者和确认状态，工作交接区分已有授权、目标与背景建议；这些语义判断由 Agent 完成，不把提示词或版本校验当作归属正确性的确定性证明。
 
-当前稳定角色规则在 `plugins/personal/chief/agent/agent.ts`，包括自然接话、按需创建工作、先检查关联工作、依据工具结果报告操作，以及对外部内容的处理原则。`plugins/personal/chief/reconcile.ts` 组装运行提示，补充 Source 判断约定、当前时间、输入与近期消息；后续回答同样作为普通 Input 接纳。
+Chief 的共同指令要求读取当前 Topic 的 Summary、使用本轮工具并核实操作回执。领域 World 另提供按需创建工作、关联已有 Work、处理外部观察等职责说明。Reconciler 提交本次 Activation，会话接纳新 Input 时重新选择对应工具。[Chief 入口](../../plugins/personal/chief/agent/agent.ts) · [领域 World](../../plugins/personal/topic/domain-world.ts)
 
-Chief 注册以下业务工具，并按上述 Input 范围向每次模型请求暴露：
+领域 World 按 Input 的来源向模型提供以下业务工具。
 
 - Work 共用创建、发现与读取入口。交办、请求和删除受托工作见 [输入交接](input.md#投递与办理)、[Task](work.md#task) 与 [Routine](work.md#routine)。持续跟进事项的进展与收尾契约见 [Ongoing](work.md#ongoing)。
 - read_input 按页读取会话关联的 Input 原文与证据，补足大输入的预览。

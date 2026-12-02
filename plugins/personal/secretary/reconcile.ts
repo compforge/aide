@@ -2,7 +2,7 @@ import { reviewAttention, type InternalCandidate } from "./candidate.ts";
 import { selectStow } from "./stow.ts";
 import { summaryCandidate } from "./summary.ts";
 import { selectOngoing } from "./ongoing.ts";
-import { readTopicSubtree } from "../topic/tree.ts";
+import { readProcessingScope } from "../topic/scope.ts";
 import { NOTE_TYPE, type NoteResource } from "../note/model.ts";
 import { noteCandidate } from "./note.ts";
 import { topicWatch, materialWatch } from "../topic/watch.ts";
@@ -16,7 +16,7 @@ import { prepareInputs } from "./batching.ts";
 import { assignmentWatch, resourceRef } from "../input/state.ts";
 import { dueNotePressure, refreshNotePressure } from "../note/pressure.ts";
 import { commitStatus } from "../status.ts";
-import { isGateTopic, isRootTopic } from "../topic/boundary.ts";
+import { isRootTopic, isDomainTopic } from "../topic/boundary.ts";
 import { topicPolicy, type TopicPolicy } from "../topic/config.ts";
 import { maintenanceAgenda, observeCapacity, organizationCandidate } from "./maintenance.ts";
 import type { ReviewPreparation } from "./review.ts";
@@ -40,7 +40,7 @@ export async function listInternalCandidates(context: PluginContext, initial: To
   const topic = Object.keys(schedule.patch).length ? await context.resources.patchStatus(initial, schedule.patch) : initial;
   const candidates: InternalCandidate[] = [];
   const now = Date.now();
-  const topics = await readTopicSubtree(context.resources, resourceRef(topic));
+  const topics = await readProcessingScope(context.resources, resourceRef(topic));
   const followup = await selectOngoing(context, topics, policy);
   candidates.push(...followup.candidates);
   next = Math.min(next, followup.requeueAfterMs);
@@ -100,11 +100,11 @@ export async function listInternalCandidates(context: PluginContext, initial: To
  */
 export async function prepareSecretary(context: PluginContext, topic: TopicResource, policy: TopicPolicy) {
   if (topic.metadata.deletionTimestamp) return;
-  if (isGateTopic(topic)) return summaryCandidate(context, topic);
+  if (isRootTopic(topic)) return summaryCandidate(context, topic);
   await refreshNotePressure(context, topic);
   // Persist pressure onset even when no domain selection runs during a long Chief invocation.
   await observeCapacity(context, topic, policy);
-  if (isRootTopic(topic)) return { requeueAfterMs: await prepareInputs(context, topic, policy) };
+  if (isDomainTopic(topic)) return { requeueAfterMs: await prepareInputs(context, topic, policy) };
   await reconcileBatches(context, topic);
 }
 

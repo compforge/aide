@@ -93,7 +93,8 @@ plugins/personal/
     locator.ts             # Channel / Source 提供 Topic 定位信息的领域契约
     store.ts               # Host 侧 Topic、Input 消费与消息投影
     config.ts              # 以 Topic 为作用域的策略配置及默认值
-  gate/                    # 全局问答、领域交办；agent/ 为 Host 工厂与提示词
+    scope.ts               # 独立接活的 Topic 及其办理范围
+    world.ts               # 根据 Topic 装配根或领域的 World
   route/                   # 初始归属、规则分派；agent/ 为语义路由能力
   weave/                   # 全局 root 关系整理；agent/ 为组织判断能力
   task/                    # 有限目标 CRD 与 Reconcile；agent/ 绑定 Host 工具范围
@@ -132,7 +133,7 @@ scripts/install-service.sh # Linux 用户级 systemd 服务
 
 ## 关键约定
 
-- Gate 是全局信息域与行动范围，暂由 Me 与 Aide 独享，仅双方单聊进入。Gate 是唯一无 parentRef 的 Topic，统一通过 isGateTopic 判断；其直接子 Topic 是独立领域 root，统一通过 isRootTopic 判断；秘书为 Gate 及直属领域选活，Chief 进入对应 Topic 的 World。Gate 跨域读取并交办给领域 Chief，领域承担执行及知识沉淀；原单聊地址承接回复，Gate 汇集对话与交办连续性。Gate 不参与领域 Route 候选、Weave、知识维护与回收，可以创建跨领域 Routine。见 [Gate](docs/personal/gate.md)。
+- Gate 是全局信息域与行动范围，暂由 Me 与 Aide 独享，仅双方单聊进入。Gate 是唯一无 parentRef 的 Topic，统一通过 isRootTopic 判断；其直接子 Topic 是独立领域 root，统一通过 isDomainTopic 判断；秘书为 Gate 及直属领域选活，Chief 进入对应 Topic 的 World。Gate 跨域读取并交办给领域 Chief，领域承担执行及知识沉淀；原单聊地址承接回复，Gate 汇集对话与交办连续性。Gate 不参与领域 Route 候选、Weave、知识维护与回收，可以创建跨领域 Routine。见 [Topic](docs/personal/topic.md)、[World](docs/personal/world.md) 与 [Chief](docs/personal/chief.md#单聊中的交办与回复)。
 - Aide 以独立助理的身份服务 Me，各 Agent 共享这一身份。外部交流提供证据，代表 Me 表态、承诺或行动需要相应授权。凭证决定访问能力。摘要、归并和工作交接始终区分原作者、助理推断、用户采纳和获授权的执行范围。[助理身份与授权](docs/personal/README.md#助理身份与授权)
 - 应用在 `src/app.ts` 通过 ApplicationRuntime 装配插件、通信入口、Connector 与可选的 Harness。通用资源与调度层独立于 Personal，当前使用本地 SQLite 持久化。Personal 拥有自己的资源定义、业务完成条件和恢复策略。纯资源插件可以独立运行。[Plugin](docs/plugin/README.md)
 - 修改资源更新、并发、条件写入或协调机制时，先核对 [Resource 更新契约](docs/plugin/resource.md#更新操作与并发) 与 Kubernetes / controller-runtime；通用能力缺口优先在底座解决，再接入业务调用方。明确当前实现与设计目标，不用上层逐点重试或独立版本体系替代缺失的写入语义。

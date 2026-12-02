@@ -2,7 +2,7 @@ import { reviewAttention } from "./candidate.ts";
 import type { PluginContext } from "@compforge/aide-plugin";
 import { NOTE_TYPE, noteMaterial, noteVersion, pendingCuration, type NoteResource } from "../note/model.ts";
 import { noteRoot } from "../note/reconcile.ts";
-import { isRootTopic } from "../topic/boundary.ts";
+import { isDomainTopic } from "../topic/boundary.ts";
 import { type TopicPolicy } from "../topic/config.ts";
 import { maintenanceAgenda } from "./maintenance.ts";
 import { tryCreateMaintenanceInput } from "./input.ts";
@@ -19,7 +19,7 @@ export async function noteCandidate(context: PluginContext, note: NoteResource, 
   const at = new Date(now).toISOString();
   if (note.status.curateAt && note.status.curateAt > at) return { requeueAfterMs: Date.parse(note.status.curateAt) - now };
   const topic = await noteRoot(context, note);
-  if (!topic || expectedRoot && topic.metadata.uid !== expectedRoot || !isRootTopic(topic)) return;
+  if (!topic || expectedRoot && topic.metadata.uid !== expectedRoot || !isDomainTopic(topic)) return;
   // Give an unchanged Note a full curation window before it can consume another Chief turn.
   const cooldown = Math.max(policy.capacityCooldownSeconds, policy.curation.maxWaitSeconds);
   let next: number;

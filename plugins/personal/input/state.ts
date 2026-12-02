@@ -2,7 +2,7 @@ import { patchStatus } from "../status.ts";
 import type { Resource, ResourceClient, ResourceRef, Watch } from "@compforge/aide-plugin";
 import { deliveryFinished, INPUT_TYPE, type InputSpec, type InputStatus, type Attempt } from "./model.ts";
 import type { TopicResource } from "../topic/model.ts";
-import { readTopicSubtree } from "../topic/tree.ts";
+import { readProcessingScope } from "../topic/scope.ts";
 export type Input = Readonly<Resource<InputSpec, InputStatus>>;
 export const inputRef = (name: string) => ({ ...INPUT_TYPE, namespace: "v1" as const, name });
 export const resourceRef = (r: Readonly<Resource<unknown, unknown>>) => ({ apiVersion: r.apiVersion, kind: r.kind, namespace: r.metadata.namespace, name: r.metadata.name, uid: r.metadata.uid });
@@ -30,7 +30,7 @@ export function attemptPatch(input: Input, owner: ResourceRef, change: AttemptCh
 }
 export async function topicScope(resources: ResourceClient, owner: ResourceRef): Promise<TopicResource[]> {
   if (owner.kind !== "Topic") return [];
-  return readTopicSubtree(resources, owner);
+  return readProcessingScope(resources, owner);
 }
 export async function pendingInputs(resources: ResourceClient, owner: ResourceRef) {
   if (owner.kind !== "Topic") return resources.list<InputSpec, InputStatus>(INPUT_TYPE, { matchIndex: stage(owner) === "route"

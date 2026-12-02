@@ -1,13 +1,13 @@
 import type { PluginContext, ReconcileContext } from "@compforge/aide-plugin";
 import type { TopicResource } from "../topic/model.ts";
-import { isGateTopic } from "../topic/boundary.ts";
+import { isRootTopic } from "../topic/boundary.ts";
 import { immediate } from "../execution/input.ts";
 import { topicPolicy } from "../topic/config.ts";
 import { preparedInputs } from "./queue.ts";
 
 export async function submitTopicPending(context: PluginContext, execution: ReconcileContext, owner: Readonly<TopicResource>) {
   if (!owner.status.execution) return;
-  const gate = isGateTopic(owner);
+  const gate = isRootTopic(owner);
   const ready = await preparedInputs(context.resources, owner, gate ? 10 : 1, true, topicPolicy(context.instance.config.topic).trigger.intervalSeconds * 1000);
   if (ready.length) {
     const urgent = ready.filter(i => immediate(i.spec));

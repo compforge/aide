@@ -1,4 +1,4 @@
-import { isProcessingRoot, isGateParent } from "./boundary.ts";
+import { isProcessingRoot, isRootTopicRef } from "./boundary.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { ResourceValidationContext } from "@compforge/aide-plugin";
 import { TOPIC_TYPE, type TopicResource, type TopicSpec, type TopicStatus } from "./model.ts";
@@ -17,7 +17,7 @@ export function guardTopicOrganization(current: TopicResource, context: Resource
   const organization = current.status.organization;
   if (organization?.executionId && (!previous || !isDeepStrictEqual(previous.status.organization, organization))) {
     const topics = previous ? [previous] : [];
-    if (current.spec.parentRef && !isGateParent(current.spec.parentRef)) topics.push(requireTopic(current.spec.parentRef, context));
+    if (current.spec.parentRef && !isRootTopicRef(current.spec.parentRef)) topics.push(requireTopic(current.spec.parentRef, context));
     const actor = requireOrganization(organization, context, topics);
     if (previous?.metadata.uid === actor.metadata.uid) throw new Error("Only a descendant may move or become independent");
   }

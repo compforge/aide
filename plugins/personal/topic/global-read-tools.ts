@@ -4,9 +4,9 @@ import { workKindField } from "../work/agent/tools.ts";
 import { batchForInput } from "../batch/view.ts";
 import { Type, type TSchema } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { isGateTopic } from "../topic/boundary.ts";
+import { isRootTopic } from "./boundary.ts";
 import type { Store } from "../work/store.ts";
-import { TOPIC_TYPE, type TopicSpec, type TopicStatus } from "../topic/model.ts";
+import { TOPIC_TYPE, type TopicSpec, type TopicStatus } from "./model.ts";
 import { topicCandidatePage } from "../background.ts";
 import { summaryText, summaryReference } from "../note/summary.ts";
 import { noteDirectory } from "../note/directory.ts";
@@ -28,7 +28,7 @@ const pageText = (value: unknown, start: number) => {
 export const topicURL = (id: string) => id === "gate" ? "/gate" : `/?topic=${encodeURIComponent(id)}`;
 
 /** @spec Gate has global read tools; every call revalidates the live owner, and none mutates domain resources.
- * @link docs/personal/gate.md
+ * @link docs/personal/world.md
  */
 export function gateReadTools(store: Store, active: () => unknown): ToolDefinition[] {
   const topic = (uid: string) => {
@@ -63,7 +63,7 @@ export function gateReadTools(store: Store, active: () => unknown): ToolDefiniti
       async execute(_id, args) {
         const owner = topic(args.topicUid);
         const page = await store.client.page<InputSpec, InputStatus>(INPUT_TYPE, { limit: 20, continue: args.continue,
-          matchIndex: { name: isGateTopic(owner) ? "initialTopic" : "topic", value: args.topicUid } });
+          matchIndex: { name: isRootTopic(owner) ? "initialTopic" : "topic", value: args.topicUid } });
         return result({ items: page.items.map(i => ({ id: i.metadata.name, at: i.metadata.creationTimestamp, text: i.spec.text.slice(0, 500), truncated: i.spec.text.length > 500 })), continue: page.metadata.continue });
       } }),
     tool({ name: "read_input", label: "Read Input", description: "Read any retained Input as evidence, in text pages. Reading domain inputs grants no authority to assess them or control their Work.",

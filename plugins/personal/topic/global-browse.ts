@@ -4,7 +4,7 @@ import { NOTE_TYPE, noteName, type NoteResource, type NoteSpec } from "../note/m
 import { ONGOING_TYPE, ongoingView, type OngoingResource } from "../ongoing/model.ts";
 import { ROUTINE_TYPE } from "../routine/model.ts";
 import { TASK_TYPE } from "../task/model.ts";
-import { TOPIC_TYPE } from "../topic/model.ts";
+import { TOPIC_TYPE } from "./model.ts";
 import type { WorkResource } from "../work/resources.ts";
 import { workDueAt, workPhase } from "../work/status.ts";
 

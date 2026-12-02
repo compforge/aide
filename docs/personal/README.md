@@ -1,6 +1,6 @@
 # Personal：理解人，承接目标，持续推进
 
-Personal 是 Aide 的内置个人助手插件。Me 与 Aide 单聊时，[Gate](gate.md) 可以跨 Topic 回答问题，也可以把请求交给负责领域。下图描述领域 Chief 如何处理交办、消息与外部观察。
+Personal 是 Aide 的内置个人助手插件。Me 与 Aide 单聊时，[根 Topic 的 World](world.md) 可以跨 Topic 回答问题，也可以把请求交给负责领域。下图描述领域 Chief 如何处理交办、消息与外部观察。
 
 0.3.0 用 **Agent = Model + Harness + World** 描述同一个 agent 如何承担不同职责。World 包含常驻和按需知识、会话历史以及当前可用的工具。[World 与《楚门的世界》的启发](world.md)
 
@@ -52,7 +52,7 @@ Chief 空闲时，Secretary 安排 `aide:summary` 复核一个 Topic、Person �
 | 流程 | 负责的角色与对象 |
 | --- | --- |
 | 接收与归位 | [Route](route.md) 确定 Input 的 Topic。[Secretary](secretary.md) 将适合一起处理的 Deferred Input 组成 [Batch](input.md#batch)。 |
-| 处理与沟通 | [Gate](gate.md) 承接 Me 的跨领域请求。[Chief](chief.md) 处理领域输入，按需沟通、安排 Work 或留下 Note 草稿。 |
+| 处理与沟通 | [根 Topic 的 World](world.md) 承接 Me 的跨领域请求。[Chief](chief.md) 处理领域输入，按需沟通、安排 Work 或留下 Note 草稿。 |
 | 主题整理 | [Weave](weave.md) 组织相关领域。[Topic](topic.md) 保存父子关系，每个领域 root 的 Chief 处理其子树。 |
 
 ## 角色与协作

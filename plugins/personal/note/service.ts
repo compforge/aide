@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Resource, ResourceClient, ResourceCommit } from "@compforge/aide-plugin";
 import { personRefs, PersonRefsSchema } from "../person/model.ts";
-import { readTopicRoot } from "../topic/tree.ts";
+import { readProcessingOwner } from "../topic/scope.ts";
 import { resourceRef } from "../input/state.ts";
 import { clearCurationSchedule, NOTE_TYPE, pendingCuration, noteMaterial, noteIdPrefix, NoteNameSchema, NoteNatureSchema, MaxCharsSchema, noteMaxChars, WriterResourceSchema, SubjectSchema, noteView, noteVersion, type NoteSpec, type NoteStatus, type NoteResource } from "./model.ts";
 
@@ -74,7 +74,7 @@ export async function upsertNote(resources: ResourceClient, actor: Resource<unkn
   if (previous && equalResourceValue(previous.spec, spec)) return noteReceipt(previous);
   const updatedAt = new Date(now).toISOString();
   const topic = actor.kind === "Topic" ? writer.resource : (actor.status as import("../work/model.ts").WorkStatus).topic;
-  const root = topic && await readTopicRoot(resources, topic);
+  const root = topic && await readProcessingOwner(resources, topic);
   const sameMaterial = previous && noteMaterial(previous.spec) === noteMaterial(spec);
   const status = { ...(previous && (sameMaterial ? previous.status : clearCurationSchedule(previous.status))), updatedAt, writer, curationRoot: root?.metadata.uid,
     pendingSince: sameMaterial ? previous.status.pendingSince : (previous && pendingCuration(previous)) ?? updatedAt, ...(pruning ? { pruned: pruning } : {}) };

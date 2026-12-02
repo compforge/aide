@@ -2,11 +2,11 @@ import { inputExpired } from "./retention.ts";
 import { SubjectSchema } from "../note/model.ts";
 import { BATCH_TYPE, type BatchStatus, type BatchSpec } from "../batch/model.ts";
 import { compareInputPriority, inputAttention, INPUT_TYPE, type InputSpec, type InputStatus } from "./model.ts";
-import { topicSubtree } from "../topic/tree.ts";
+import { processingScope } from "../topic/scope.ts";
 import { TOPIC_TYPE, type TopicResource } from "../topic/model.ts";
 import { z } from "zod";
 import { requireTopic } from "../topic/ownership.ts";
-import { isRootTopic } from "../topic/boundary.ts";
+import { isDomainTopic } from "../topic/boundary.ts";
 import { topicReview } from "../topic/review.ts";
 import { ResourceVersionConflict, type ResourceValidationContext } from "@compforge/aide-plugin";
 
@@ -31,17 +31,17 @@ export function validateReviewRequest(input: { metadata: { name: string }; spec:
   reviewEvidence(input.spec);
   const topic = requireTopic(input.status.topic, context);
   if (input.spec.originRef?.uid !== topic.metadata.uid) throw new Error("Internal Input target changed");
-  if (input.spec.origin === "aide:stow" && (!isRootTopic(topic) || topic.status.execution
+  if (input.spec.origin === "aide:stow" && (!isDomainTopic(topic) || topic.status.execution
     || !topic.status.agent?.sessionId || topic.status.agent.sessionId !== input.spec.observation?.sessionId
     || topic.status.agent.promptTokens !== input.spec.observation?.promptTokens)) throw new ResourceVersionConflict("Stow observation has changed");
   if (input.spec.origin === "aide:summary") {
     const ref = SummaryOwnerSchema.parse(input.spec.observation?.summaryOwner);
     const owner = context.get(ref, ref.uid);
-    if (!owner || owner.metadata.name !== ref.name || owner.metadata.deletionTimestamp || !isRootTopic(topic))
+    if (!owner || owner.metadata.name !== ref.name || owner.metadata.deletionTimestamp || !isDomainTopic(topic))
       throw new Error("Summary review owner or domain unavailable");
     if (ref.kind === "Topic") {
       let root = requireTopic(ref, context);
-      while (root.spec.parentRef && !isRootTopic(root)) root = requireTopic(root.spec.parentRef, context);
+      while (root.spec.parentRef && !isDomainTopic(root)) root = requireTopic(root.spec.parentRef, context);
       if (root.metadata.uid !== topic.metadata.uid) throw new Error("Summary review Topic moved");
     } else if (!topic.spec.default) throw new Error("Shared Summary reviews belong to the default Chief");
     // The indexes and execution are read in the same transaction that hands the Input to Chief.
@@ -55,9 +55,9 @@ export function validateReviewRequest(input: { metadata: { name: string }; spec:
     if (topic.status.execution || queued("assignedPending", topic.metadata.uid)
       || context.list<BatchSpec, BatchStatus>(BATCH_TYPE, { matchIndex: { name: "open", value: topic.metadata.uid } })
         .some(b => b.status.phase === "ready" && !b.status.assess?.lastError && compareInputPriority({ attention: b.spec.attention, createdAt: b.metadata.creationTimestamp }, priority) < 0)
-      || topicSubtree(topic, children).some(child => queued("unassigned", child.metadata.uid)))
+      || processingScope(topic, children).some(child => queued("unassigned", child.metadata.uid)))
       throw new Error("Chief has queued work");
   }
-  if (input.spec.origin === "aide:curate" && (!isRootTopic(topic) || (!topicReview(topic.spec.review).enabled && !["understanding", "note_pressure", "notes_changed"].includes(String(input.spec.observation?.trigger)))))
+  if (input.spec.origin === "aide:curate" && (!isDomainTopic(topic) || (!topicReview(topic.spec.review).enabled && !["understanding", "note_pressure", "notes_changed"].includes(String(input.spec.observation?.trigger)))))
     throw new Error("Review requires an eligible root Topic");
 }

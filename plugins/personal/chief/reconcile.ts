@@ -1,4 +1,4 @@
-import { gateDelegation } from "../gate/input.ts";
+import { gateDelegation } from "../input/conversation.ts";
 import { topicWatch, materialWatch } from "../topic/watch.ts";
 import { isProcessingRoot } from "../topic/boundary.ts";
 import { notePressureWatch } from "../note/reconcile.ts";

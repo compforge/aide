@@ -1,7 +1,7 @@
-import { ensureGateTopic } from "../../plugins/personal/gate/topic.ts";
+import { ensureGateTopic } from "../../plugins/personal/topic/root.ts";
 import type { Resource, ResourceClient, ResourceRef } from "@compforge/aide-plugin";
 import { resourceRef } from "../../plugins/personal/input/state.ts";
-import { readTopicRoot } from "../../plugins/personal/topic/tree.ts";
+import { readProcessingOwner } from "../../plugins/personal/topic/scope.ts";
 import { TOPIC_TYPE } from "../../plugins/personal/topic/model.ts";
 import { NOTE_TYPE, SubjectSchema, type NoteSpec } from "../../plugins/personal/note/model.ts";
 import { addressRef } from "../../plugins/personal/address/model.ts";
@@ -11,7 +11,7 @@ export async function seedNotes(resources: ResourceClient, subject: Resource<unk
   let target = subject;
   if (["Person", "Address"].includes(subject.kind)) target = await resources.get({ ...TOPIC_TYPE, namespace: "v1", name: "note-fixture" })
     ?? await resources.create(TOPIC_TYPE, { name: "note-fixture", spec: { id: "note-fixture", parentRef: resourceRef(await ensureGateTopic(resources)) }, status: {} });
-  const actor = target.kind === "Topic" ? (await readTopicRoot(resources, resourceRef(target)))! : target as Resource<unknown, { execution?: { id: string; startedAt: string } | null }>;
+  const actor = target.kind === "Topic" ? (await readProcessingOwner(resources, resourceRef(target)))! : target as Resource<unknown, { execution?: { id: string; startedAt: string } | null }>;
   const existing = actor.status.execution;
   const live = existing ? actor : await resources.patchStatus(actor, { execution: { id: "fixture", startedAt: new Date().toISOString() } });
   for (const entry of entries) await resources.create(NOTE_TYPE, { name: `${subject.metadata.uid}-${entry.id}`,

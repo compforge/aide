@@ -1,4 +1,4 @@
-import { gateDelegation } from "../gate/input.ts";
+import { gateDelegation } from "./conversation.ts";
 import { validateMembership, memberCanEvict } from "../batch/membership.ts";
 import { InputPolicySchema } from "./config.ts";
 import { inputExpiry, inputHardExpiry, inputPressure } from "./retention.ts";

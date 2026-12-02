@@ -407,4 +407,4 @@ harnesses:
 
 ## Gate
 
-根 Topic 使用 `harnesses.chief` 的模型和技能配置。旧 `harnesses.gate` 配置可随原文件启动，日志会提示清理。首次办理新 Input 时根 Topic 建立新的 Chief session，历史记录可继续查询。[Gate](personal/gate.md)
+根 Topic 使用 `harnesses.chief` 的模型和技能配置。旧 `harnesses.gate` 配置可随原文件启动，日志会提示清理。首次办理新 Input 时根 Topic 建立新的 Chief session，历史记录可继续查询。[Chief 会话](personal/chief.md#会话释放)

@@ -1,6 +1,6 @@
-import { gateDelegation } from "../gate/input.ts";
+import { gateDelegation } from "./conversation.ts";
 import type { Store } from "../work/store.ts";
-import { INPUT_TYPE, type InputSpec, type InputStatus } from "../input/model.ts";
+import { INPUT_TYPE, type InputSpec, type InputStatus } from "./model.ts";
 import { OUTPUT_TYPE, type OutputSpec, type OutputStatus } from "../output/model.ts";
 import { mailView } from "../stream/writer.ts";
 import type { TopicResource } from "../topic/model.ts";

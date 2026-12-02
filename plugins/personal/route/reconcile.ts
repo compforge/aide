@@ -1,5 +1,5 @@
-import { isGateParent } from "../topic/boundary.ts";
-import { isGateInput } from "../gate/input.ts";
+import { isRootTopicRef } from "../topic/boundary.ts";
+import { isGateInput } from "../input/conversation.ts";
 import type { PluginContext, ReconcileContext, Watch } from "@compforge/aide-plugin";
 import { INPUT_TYPE } from "../input/model.ts";
 import { pendingInputs, resourceRef } from "../input/state.ts";
@@ -31,7 +31,7 @@ export async function reconcileRoute(context: PluginContext, route: Readonly<Rou
   for (const input of await pendingInputs(context.resources, resourceRef(route))) {
     if (input.metadata.deletionTimestamp) continue;
     try {
-      if (input.status.route?.lastError && input.status.route.retryable === false && isGateInput(input.spec) && input.status.initialTopic && isGateParent(input.status.initialTopic)) {
+      if (input.status.route?.lastError && input.status.route.retryable === false && isGateInput(input.spec) && input.status.initialTopic && isRootTopicRef(input.status.initialTopic)) {
         await deliver(context, input, [input.status.initialTopic], "Gate follows up after terminal routing failure");
       } else if (!input.status.route?.executionId) await routeByRules(context, input);
     } catch (error) { failed = true; context.logger.error("Rule routing failed; Input retained", { attributes: { inputId: input.metadata.name, error: String(error) } }); }

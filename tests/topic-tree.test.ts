@@ -7,7 +7,8 @@ import pino from "pino";
 import type { PluginContext, ResourceClient, ResourceListOptions, ResourceType } from "@compforge/aide-plugin";
 import { Aide } from "../src/app.ts";
 import { fakeOptions } from "./fake-harness.ts";
-import { readTopicSubtree, readTopicRoot } from "../plugins/personal/topic/tree.ts";
+import { topicPath, topicSubtree, readTopicSubtree } from "../plugins/personal/topic/tree.ts";
+import { readProcessingOwner } from "../plugins/personal/topic/scope.ts";
 import { resourceRef, topicScope } from "../plugins/personal/input/state.ts";
 import { TOPIC_TYPE, type TopicResource } from "../plugins/personal/topic/model.ts";
 import { relatedWork, topicParts } from "../plugins/personal/background.ts";
@@ -36,6 +37,14 @@ test("Topic reads follow the parent index in topological order within the select
   const a = await f.aide.topics.ensure("a"), b = await f.aide.topics.ensure("b"), leaf = await f.aide.topics.ensure("leaf");
   await f.attach(a, root); await f.attach(b, root); await f.attach(leaf, a);
   const allowed = new Set([root, a, b, leaf].map(topic => topic.metadata.uid));
+  const gate = f.aide.topics.resource("gate")!;
+  const all = await f.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE);
+  const descendants = topicSubtree(gate, parent => all.filter(t => t.spec.parentRef?.uid === parent.metadata.uid));
+  assert.deepEqual(new Set(descendants.map(t => t.metadata.uid)), new Set(all.map(t => t.metadata.uid)));
+  assert.deepEqual((await readTopicSubtree(f.resources, resourceRef(gate))).map(t => t.metadata.uid).sort(),
+    descendants.map(t => t.metadata.uid).sort());
+  assert.deepEqual(topicPath(all, f.current(leaf)).map(t => t.spec.id), ["leaf", "a", "root", "gate"]);
+  assert.deepEqual(f.aide.topics.scope(gate.metadata.uid).map(t => t.spec.id), ["gate"]);
   const queried: string[] = [];
   const reader: ResourceClient = { ...f.resources, async list<S, T>(type: ResourceType, options?: ResourceListOptions) {
     assert.equal(type.kind, "Topic"); assert.equal(options?.matchIndex?.name, "parent");
@@ -43,19 +52,21 @@ test("Topic reads follow the parent index in topological order within the select
     queried.push(options!.matchIndex!.value);
     return f.resources.list<S, T>(type, options);
   } };
+  assert.deepEqual((await topicScope(reader, resourceRef(gate))).map(t => t.spec.id), ["gate"]);
+  assert.deepEqual(queried, []);
   const topics = await readTopicSubtree(reader, resourceRef(root));
   assert.equal(topics[0]!.metadata.uid, root.metadata.uid);
   assert.deepEqual(new Set(topics.map(topic => topic.metadata.uid)), allowed);
   for (const topic of topics.slice(1)) assert.ok(topics.indexOf(topics.find(parent => parent.metadata.uid === topic.spec.parentRef!.uid)!) < topics.indexOf(topic));
   assert.equal(queried.length, allowed.size);
-  assert.equal((await readTopicRoot(reader, resourceRef(leaf)))!.metadata.uid, root.metadata.uid);
+  assert.equal((await readProcessingOwner(reader, resourceRef(leaf)))!.metadata.uid, root.metadata.uid);
   assert.deepEqual(await readTopicSubtree(reader, { ...resourceRef(root), uid: "stale-uid" }), []);
   assert.deepEqual(new Set(f.aide.topics.scope(root.metadata.uid).map(topic => topic.metadata.uid)), allowed);
 
   await f.attach(a, other);
   assert.deepEqual(new Set((await topicScope(f.resources, resourceRef(root))).map(topic => topic.spec.id)), new Set(["root", "b"]));
   assert.deepEqual(new Set(f.aide.topics.scope(other.metadata.uid).map(topic => topic.spec.id)), new Set(["other", "a", "leaf"]));
-  assert.equal((await readTopicRoot(f.resources, resourceRef(leaf)))!.metadata.uid, other.metadata.uid);
+  assert.equal((await readProcessingOwner(f.resources, resourceRef(leaf)))!.metadata.uid, other.metadata.uid);
   const latestLeaf = f.current(leaf);
   await f.resources.delete(TOPIC_TYPE, latestLeaf.metadata.name, "v1", { uid: latestLeaf.metadata.uid, resourceVersion: latestLeaf.metadata.resourceVersion });
   assert.deepEqual(new Set((await readTopicSubtree(f.resources, resourceRef(other))).map(topic => topic.spec.id)), new Set(["other", "a"]));

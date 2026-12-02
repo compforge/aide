@@ -1,6 +1,6 @@
 # Web Channel
 
-统一对话入口见 [Gate](../personal/gate.md)：根 Topic 对话、跨 Topic 问答和分析委托。
+Me 在 `/gate` 与 Aide 对话，可以点名领域 Chief，也可以等待 Router 选择承接方。[Chief 的交办与回复](../personal/chief.md#单聊中的交办与回复)
 
 Web 是 Aide 的浏览器 Channel，提供会话导航、聊天、工作列表与用户交互。与 Lark 的共同边界见 [Channel](README.md)。
 
@@ -35,6 +35,8 @@ Channel 与 Source 都从 Topic 关联的 Input 生成输入卡片，不创建�
 浏览器 bundle 内置 markdown-it，关闭原始 HTML 并保留 URL 校验；链接在新页打开，禁用图片语法以避免展示内容主动加载外部资源。工具原始参数与结果保持纯文本。渲染只改变展示，业务消息保存原文，执行内容由实时投影展示。
 
 ## 实时进展与历史
+
+输入框开头键入 `@` 可查看根和直属领域的角色，近期邀请排在前面。方向键浏览，Enter 选定，Esc 关闭。候选、邀请回执和发言都显示对应角色的头像。
 
 Gate 的「对话」「Note」「Work」分别用于沟通、浏览认识和查看各 Topic 的工作。Note 与 Work 默认每页 20 条，刷新保留当前页，末页清空时回到最后一个有效页。
 

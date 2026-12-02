@@ -1,8 +1,8 @@
 import { ONGOING_TYPE, type OngoingSpec } from "./ongoing/model.ts";
 import { composeMail, type MailDraft } from "./stream/writer.ts";
 import { statusPatch } from "./status.ts";
-import { isRootTopic } from "./topic/boundary.ts";
-import { topicSubtree } from "./topic/tree.ts";
+import { isDomainTopic } from "./topic/boundary.ts";
+import { processingScope } from "./topic/scope.ts";
 import { isDeepStrictEqual } from "node:util";
 import { TASK_TYPE, type TaskSpec } from "./task/model.ts";
 import { GATE_TOPIC_ID, TOPIC_TYPE, type TopicSpec, type TopicStatus } from "./topic/model.ts";
@@ -25,7 +25,7 @@ export function personalAdmission(inputs: InputStore, outputs: OutputStore): Res
           ?? writes.create(TOPIC_TYPE, { name: digest(GATE_TOPIC_ID), spec: { id: GATE_TOPIC_ID, name: "Gate", review: { enabled: false } }, status: { receipts: [] } });
         return writes.create(type, { ...init, spec: { ...spec, parentRef: resourceRef(gate) }, status: { phase: "active", ...status } });
       }
-      if (isRootTopic({ spec })) {
+      if (isDomainTopic({ spec })) {
         return writes.create(type, { ...init, status: { phase: "active", ...status } });
       }
     }
@@ -38,7 +38,7 @@ export function personalAdmission(inputs: InputStore, outputs: OutputStore): Res
       const target = isOngoing ? (init.spec as OngoingSpec).topic : (init.status as import("./task/model.ts").TaskStatus).topic;
       const topic = inputs.resources.get<TopicSpec, TopicStatus>(TOPIC_TYPE, target.name, target.namespace);
       if (topic.metadata.uid !== target.uid) throw new Error("Work Topic was replaced");
-      const members = new Set(topicSubtree(topic, parent => inputs.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE, { namespace: parent.metadata.namespace, matchIndex: { name: "parent", value: parent.metadata.uid } })).map(t => t.metadata.uid));
+      const members = new Set(processingScope(topic, parent => inputs.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE, { namespace: parent.metadata.namespace, matchIndex: { name: "parent", value: parent.metadata.uid } })).map(t => t.metadata.uid));
       const attached = input && input.status.topic && members.has(input.status.topic.uid);
       if (topic.metadata.deletionTimestamp || !input || input.metadata.deletionTimestamp || !attached)
         throw new Error("Initial Input is not assigned to the Work Topic");

@@ -1,4 +1,4 @@
-import type { GateNoteItem, GateWorkItem } from "../../../plugins/personal/gate/browse.ts";
+import type { GateNoteItem, GateWorkItem } from "../../../plugins/personal/topic/global-browse.ts";
 import { element } from "../shared/dom.ts";
 import { workStatusLabels } from "../shared/work-status.ts";
 

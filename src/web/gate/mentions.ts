@@ -1,4 +1,4 @@
-import type { GateParticipant } from "../../../plugins/personal/gate/participants.ts";
+import type { GateParticipant } from "../../../plugins/personal/topic/participants.ts";
 import { byId, element } from "../shared/dom.ts";
 import { request } from "../shared/http.ts";
 import { roleIcon } from "../shared/role-icon.ts";

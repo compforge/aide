@@ -19,6 +19,7 @@ type WorldIO = BundledTools & { tools: readonly WorldTool[] };
 export interface World {
   readonly owner: ResourceOwnerReference;
   readonly session: { scope: string; sessionId?: string };
+  readonly instructions: readonly string[];
   readonly readKnowledge: ReadBackground;
   /** Session registration catalog; the harness loads native tools and extensions once. */
   readonly io: WorldIO;
@@ -26,9 +27,9 @@ export interface World {
 }
 
 export function resourceWorld(owner: ResourceOwnerReference, sessionId: string | undefined,
-  readKnowledge: ReadBackground, io: WorldIO): World {
+  readKnowledge: ReadBackground, io: WorldIO, instructions: readonly string[] = []): World {
   const role = owner.kind === "Topic" ? "chief" : owner.kind.toLowerCase();
-  return { owner, session: { scope: `${role}:${owner.uid}`, sessionId }, readKnowledge, io,
+  return { owner, session: { scope: `${role}:${owner.uid}`, sessionId }, instructions, readKnowledge, io,
     toolsFor(activation) {
       const origin = activation.kind === "input" ? activation.delivery.inputs[0]?.origin : undefined;
       return io.tools.filter(tool => !tool.inputOrigins || (origin && tool.inputOrigins.includes(origin)));
@@ -44,7 +45,9 @@ type WorldRunOptions = Pick<PiAgentOptions, "cwd" | "config" | "systemPrompt" | 
 export async function openWorld(world: World, { cwd, config, systemPrompt, sessionFile }: WorldRunOptions,
   bind?: (session: AgentSession) => SelectWorldTools) {
   const { tools: catalog, ...bundled } = world.io;
-  const session = await createPiAgent({ cwd, config, systemPrompt, sessionFile, ...bundled, ...world.session, background: world.readKnowledge, tools: [...catalog] });
+  const instructions = world.instructions.length ? [systemPrompt, ...world.instructions].filter(Boolean).join("\n\n") : systemPrompt;
+  const session = await createPiAgent({ cwd, config, systemPrompt: instructions, sessionFile, ...bundled, ...world.session,
+    background: world.readKnowledge, tools: [...catalog] });
   const managed = new Set(catalog.map(tool => tool.name));
   let permitted: Set<string> | undefined;
   const select = bind?.(session) ?? ((activation?: Activation) => {

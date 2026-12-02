@@ -1,4 +1,4 @@
-import { isGateTopic } from "./topic/boundary.ts";
+import { isRootTopic } from "./topic/boundary.ts";
 import { validateSummary } from "./note/summary.ts";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -20,7 +20,7 @@ export function requireContentWriter(target: Resource<unknown, unknown>, writer:
     if (actor.metadata.uid !== target.metadata.uid) throw new Error("Work may only edit its own content");
     return;
   }
-  if (isGateTopic(requireTopic(writer.resource, context))) {
+  if (isRootTopic(requireTopic(writer.resource, context))) {
     if (actor.metadata.uid !== target.metadata.uid) throw new Error("Gate cannot write domain knowledge");
     return;
   }

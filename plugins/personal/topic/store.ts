@@ -1,17 +1,17 @@
-import { gateDelegation, isGateInput } from "../gate/input.ts";
+import { gateDelegation, isGateInput } from "../input/conversation.ts";
 import { DELEGATED_WORK_TYPES, type WorkResource } from "../work/resources.ts";
 import { BATCH_TYPE, type BatchStatus } from "../batch/model.ts";
 import { ONGOING_TYPE, type OngoingSpec, type OngoingStatus } from "../ongoing/model.ts";
-import { isGateTopic } from "./boundary.ts";
+import { isRootTopic } from "./boundary.ts";
 import { AddressRefSchema, type AddressRef } from "../address/model.ts";
 import { OUTPUT_TYPE } from "../output/model.ts";
 import { Addresses, type AddressTarget } from "../address/service.ts";
 import { replyIdentity } from "../address/reply.ts";
 import { commitStatus } from "../status.ts";
 import { agentCall } from "../observation/reference.ts";
-import { ensureGateTopic } from "../gate/topic.ts";
+import { ensureGateTopic } from "./root.ts";
 import { ensureDefaultTopic } from "./default.ts";
-import { topicSubtree } from "./tree.ts";
+import { processingScope } from "./scope.ts";
 import { resourceRef, belongsToTopic } from "../input/state.ts";
 import { randomUUID } from "node:crypto";
 import type { ResourceClient } from "@compforge/aide-plugin";
@@ -53,7 +53,7 @@ export class TopicStore {
   byKey(key: string): TopicResource | undefined {
     return this.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE, { matchIndex: { name: "topicKey", value: key } })[0];
   }
-  list(): Topic[] { return this.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE).filter((r) => !r.metadata.deletionTimestamp && !isGateTopic(r)).map((r) => this.project(r as TopicResource)); }
+  list(): Topic[] { return this.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE).filter((r) => !r.metadata.deletionTimestamp && !isRootTopic(r)).map((r) => this.project(r as TopicResource)); }
   get(id: string): Topic | undefined { const r = this.resource(id); return r && this.project(r); }
   /** @spec The creating Channel supplies its address and first-input name before asynchronous routing; later attachment cannot replace either. */
   async ensure(id: string, address?: AddressTarget, name?: string): Promise<TopicResource> {
@@ -208,7 +208,7 @@ export class TopicStore {
     let target = options.target && AddressRefSchema.parse(options.target);
     let replyToMessageId: string | undefined;
     let replyTo: import("../output/model.ts").OutputSpec["replyTo"];
-    let conversation = isGateTopic(initial) ? resourceRef(initial) : undefined;
+    let conversation = isRootTopic(initial) ? resourceRef(initial) : undefined;
     let receivers = options.receivers === undefined ? undefined : [...options.receivers];
     if (options.to) {
       if (target || options.receivers !== undefined) throw new Error("say must choose contact Me or an explicit destination");
@@ -317,7 +317,7 @@ export class TopicStore {
     const row = storage.db.prepare(`SELECT key FROM resources WHERE uid = ? AND scope = ? AND kind = 'aide.dev/Topic' AND json_extract(data, '$.object.apiVersion') = '${TOPIC_TYPE.apiVersion}'`)
       .get(uid, this.resources.scope);
     const root = row ? storage.read(row.key as string)?.object as TopicResource | undefined : undefined;
-    return root && root.metadata.namespace === "v1" ? topicSubtree(root, parent => this.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE,
+    return root && root.metadata.namespace === "v1" ? processingScope(root, parent => this.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE,
       { namespace: parent.metadata.namespace, matchIndex: { name: "parent", value: parent.metadata.uid } })) : [];
   }
   pending(uid: string) {
