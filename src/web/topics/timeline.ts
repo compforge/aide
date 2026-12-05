@@ -1,3 +1,4 @@
+import { webCitationText } from "../../stream/citations.ts";
 import { roleIcon } from "../shared/role-icon.ts";
 import { preserveTranscriptPosition } from './scroll.ts';
 import { byId as $, element } from '../shared/dom.ts';
@@ -39,7 +40,7 @@ export function createTimeline(topicId: string | null, signal: AbortSignal) {
     header.append(element('strong', block.type === 'input' ? block.role === 'user' ? '你' : block.label || '观察' : block.speaker || (gate ? 'Gate' : 'Aide')));
     if (block.at) header.append(element('time', new Date(block.at).toLocaleString(), 'muted'));
     if (block.group_id && (block.type === 'message' || block.group_id !== block.inputId)) header.append(processButton(block.group_id, block.content, block.type === 'message' && !block.lazy ? block.status : undefined));
-    const body = element('div', undefined, 'markdown message-body'); updateMarkdown(body, block.content || (block.generation === 'open' ? '正在准备回答…' : '暂无正文。'));
+    const body = element('div', undefined, 'markdown message-body'); updateMarkdown(body, webCitationText(block.content, block.references ?? []) || (block.generation === 'open' ? '正在准备回答…' : '暂无正文。'));
     if (gate && block.mention && block.content.trimStart().startsWith('@' + block.mention.name)) {
       (body.querySelector('p') ?? body).prepend(roleIcon(block.mention.uid));
     }

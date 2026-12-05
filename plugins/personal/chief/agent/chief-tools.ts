@@ -1,3 +1,4 @@
+import { citationInstructions, citationList, citations, legacyNotes } from "../../output/citation.ts";
 import { sayTool } from "../../output/tool.ts";
 import { Type, type TSchema } from "typebox";
 import { INPUT_ORIGINS, BUSINESS_INPUT_ORIGINS, type ChiefToolDefinition } from "./input-tools.ts";
@@ -9,11 +10,11 @@ const tool = <T extends TSchema>(definition: ChiefToolDefinition<T>): ChiefToolD
 const identity = { forge: text, path: text, number: Type.Integer({ minimum: 1 }) };
 
 /** Chief communicates through durable Output; subsequent replies are new Inputs. */
-export function chiefTools(connectors: ConnectorClient, say?: (id: string, input: import("../../output/model.ts").SayInput) => Promise<unknown>, readInput?: (id: string | undefined, offset: number) => unknown, confirm?: (input: import("../../note/confirm.ts").NoteConfirmation) => Promise<unknown>, cite?: (notes: import("../../stream/writer.ts").NoteCitation[]) => unknown): ChiefToolDefinition[] {
+export function chiefTools(connectors: ConnectorClient, say?: (id: string, input: import("../../output/model.ts").SayInput) => Promise<unknown>, readInput?: (id: string | undefined, offset: number) => unknown, confirm?: (input: import("../../note/confirm.ts").NoteConfirmation) => Promise<unknown>, cite?: (notes: readonly import("../../output/citation.ts").Citation[]) => unknown): ChiefToolDefinition[] {
   return [
-    tool({ name: "cite_output", inputOrigins: BUSINESS_INPUT_ORIGINS, label: "Cite live reply", description: "Attach Notes used by the active live reply to its Stream before completing. Copy uid and version from upsert_note/read_note receipts; invalid citations fail without changing the Stream. Cite all Notes that determine disclosure permissions for the entire Stream, including thoughts and tool results as well as the answer. You own complete citations and accurate classification; delivery routes by metadata without reviewing content. Include summary Notes. For external new Input facts first maintain a classified Note. Citations are delivery metadata, not additional messages. Use say.notes for separately submitted communications.",
-      parameters: Type.Object({ notes: Type.Array(Type.Object({ uid: text, version: text }), { minItems: 1, maxItems: 100 }) }),
-      async execute(_id, args) { if (!cite) throw new Error("Live citation unavailable"); return result(await cite(args.notes)); } }),
+    tool({ name: "cite_output", inputOrigins: BUSINESS_INPUT_ORIGINS, label: "Cite live reply", description: "Register references before writing the supported claim. Use the exact [ref_N] markers returned by this live Stream. " + citationInstructions,
+      parameters: Type.Object({ references: Type.Optional(citationList), notes: Type.Optional(legacyNotes) }),
+      async execute(_id, args) { if (!cite) throw new Error("Live citation unavailable"); return result(await cite(citations(args))); } }),
     tool({ name: "confirm_curated_notes", inputOrigins: ["aide:curate"], label: "Confirm reviewed Notes",
       description: "Record the exact versions of ordinary Notes reviewed during this curation. Reread Notes whose versions changed.",
       parameters: Type.Object({ inputId: text, curatedNotes: Type.Array(Type.Object({ noteId: text, version: text }), { maxItems: 32 }) }, { additionalProperties: false }),

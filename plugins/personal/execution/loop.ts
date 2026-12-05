@@ -1,3 +1,4 @@
+import { citationInstructions } from "../output/citation.ts";
 import { inputMessage, messagePrompt } from "../messages.ts";
 import { isProcessingRoot } from "../topic/boundary.ts";
 import { BATCH_TYPE, type Batch, type BatchSpec, type BatchStatus } from "../batch/model.ts";
@@ -80,7 +81,7 @@ export async function runInput(context: PluginContext, execution: ReconcileConte
       const stream = await execution.verbs.action<{ streaming: boolean }>("begin_output_stream", { inputIds: inputs.map(i => i!.metadata.name) });
       if (stream.state !== "success") throw new Error("Could not establish Chief output stream");
       streaming = stream.value.streaming;
-      if (streaming) prompt += "\nA live Output is already bound to this Immediate Input. Your agent events are written to its Stream. Before finishing, call cite_output for all Notes used by this reply; external new facts need a classified Note first. Write the reply directly in assistant text; do not call say for this same reply. Use say only for a separately intended communication. Do not emit an internal final acknowledgement.";
+      if (streaming) prompt += "\nA live Output is already bound to this Immediate Input. Your agent events are written to its Stream. Register sources with cite_output before writing supported claims; external new facts need a classified Note first. Write the reply directly in assistant text; do not call say for this same reply. Use say only for a separately intended communication. Do not emit an internal final acknowledgement. " + citationInstructions;
     }
     const material = inputIds.length ? inputMessage(prompt, execution.executionId, inputs as Input[], batch?.metadata.uid) : activation;
     const request = typeof material === "string" ? { prompt } : messagePrompt(material);

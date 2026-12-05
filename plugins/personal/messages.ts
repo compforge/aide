@@ -51,5 +51,5 @@ export function snapshotResult(snapshot: Snapshot["details"], body: unknown) {
 }
 
 export function noteResult<T extends { uid: string; version: string }>(note: T) {
-  return snapshotResult({ kind: "note", uid: note.uid, version: note.version }, note);
+  return snapshotResult({ kind: "note", uid: note.uid, version: note.version }, { ...note, citation: { kind: "Note", uid: note.uid, version: note.version } });
 }

@@ -1,3 +1,5 @@
+import { webCitationText } from "../../stream/citations.ts";
+import { updateMarkdown } from "../shared/markdown.ts";
 import './style.css';
 import { byId as $, element as node } from '../shared/dom.ts';
 import { request, errorMessage } from '../shared/http.ts';
@@ -110,7 +112,7 @@ function renderDetail(detail: OutputDetailView) {
   fact('output-facts', '创建时间', time(detail.at));
   fact('output-facts', 'Topic', refNode(detail.topic));
   fact('output-facts', '投递状态', statusLabels[detail.phase]);
-  $('output-text').textContent = detail.text;
+  updateMarkdown($('output-text'), webCitationText(detail.text, detail.references));
   $('output-think').textContent = detail.process;
   $('output-delivered-think').textContent = detail.delivery?.process ?? '';
   fact('output-facts', '生成状态', detail.stream.phase);
@@ -133,7 +135,7 @@ function renderDetail(detail: OutputDetailView) {
   fact('output-delivery', '送达时间', detail.deliveredAt && time(detail.deliveredAt));
   fact('output-delivery', '回执', detail.receipt && `${detail.receipt.scope} / ${detail.receipt.id}`);
   $('output-delivered-text').hidden = !detail.delivery;
-  $('output-delivered-text').textContent = detail.delivery?.text ?? '';
+  updateMarkdown($('output-delivered-text'), webCitationText(detail.delivery?.text ?? '', detail.delivery?.streamStatus.references ?? []));
   if (detail.delivery) {
     fact('output-delivery', '实际地址', detail.actualAddress && refNode(detail.actualAddress));
     fact('output-delivery', '投递位置', JSON.stringify(detail.delivery.target));
@@ -153,7 +155,7 @@ function renderDetail(detail: OutputDetailView) {
     if (input.href) { const link = node('a', input.id); link.href = input.href; return link; }
     return node('span', `${input.id}（已删除或未记录精确身份）`);
   }) : '无显式关联的 Input');
-  $('output-notes').textContent = detail.notes.length ? JSON.stringify(detail.notes, null, 2) : '无引用的 Note';
+  $('output-notes').textContent = detail.references.length ? JSON.stringify(detail.references, null, 2) : '无引用来源';
 }
 function schedule() { timer = setTimeout(() => { if (document.hidden) schedule(); else void refresh(); }, 5000); }
 async function refresh() {

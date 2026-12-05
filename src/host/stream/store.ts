@@ -65,13 +65,23 @@ export class StreamStore {
       this.storage.db.prepare("UPDATE resource_payload_sizes SET bytes=bytes+? WHERE uid=?").run(bytes, ref.uid);
     });
   }
-  cite(ref: StreamRef, references: readonly StreamReference[]): void {
-    if (!references.length) return;
+  /** @spec A reference index is permanent within its Stream, including across incremental calls and retries. */
+  cite(ref: StreamRef, references: readonly StreamReference[]): number[] {
+    const indices: number[] = [];
+    if (!references.length) return indices;
     this.change(ref, stream => {
-      const unique = new Map(stream.status.references.map(item => [JSON.stringify(item), item]));
-      for (const item of references) unique.set(JSON.stringify(item), item);
-      stream.status.references = [...unique.values()];
+      for (const item of references) {
+        const index = stream.status.references.findIndex(r => r.apiVersion === item.apiVersion && r.kind === item.kind && r.uid === item.uid && r.version === item.version);
+        if (index >= 0) {
+          if (stream.status.references[index]!.disclosureNoteUid !== item.disclosureNoteUid) throw new Error("Conflicting disclosure basis for existing Stream reference");
+          indices.push(index);
+        } else {
+          if (stream.status.references.length >= 100) throw new Error("Stream reference limit reached");
+          indices.push(stream.status.references.push(item) - 1);
+        }
+      }
     });
+    return indices;
   }
   complete(ref: StreamRef): void { this.finish(ref, "completed"); }
   interrupt(ref: StreamRef, reason: string): void { this.finish(ref, "interrupted", reason); }

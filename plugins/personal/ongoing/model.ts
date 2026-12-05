@@ -1,3 +1,4 @@
+import { ongoingCitation } from "../work/citation.ts";
 import type { Input } from "../input/state.ts";
 import { z } from "zod";
 import type { Resource } from "@compforge/aide-plugin";
@@ -36,6 +37,6 @@ export function nextCheckAfterRetention(matter: OngoingResource) {
   return new Date(Date.parse(matter.status.nextCheckAt) + DEFAULT_CHECK_INTERVAL_MS).toISOString();
 }
 export function ongoingView(matter: OngoingResource) {
-  return { id: matter.metadata.name, kind: "ongoing" as const, status: matter.status.closure ? "closed" as const : "open" as const, uid: matter.metadata.uid, version: matter.metadata.resourceVersion,
+  return { citation: ongoingCitation(matter), id: matter.metadata.name, kind: "ongoing" as const, status: matter.status.closure ? "closed" as const : "open" as const, uid: matter.metadata.uid, version: matter.metadata.resourceVersion,
     ...matter.spec, checkAt: matter.status.nextCheckAt, progress: matter.status.progress, closure: matter.status.closure };
 }

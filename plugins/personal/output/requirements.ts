@@ -1,3 +1,4 @@
+import { plainCitationText } from "../../../src/stream/citations.ts";
 import { readAgentStream } from "../../../src/stream/agent.ts";
 import { DeliveryError } from "@compforge/aide-connector";
 import type { OutputTransportResolver } from "./delivery.ts";
@@ -55,7 +56,8 @@ export function requirementTransport(store: OutputStore, connectors: Writer): Ou
     const account = await connectors.requirements.identity(target.source);
     if (account.scope !== target.scope) throw new DeliveryError({ kind: "permanent", code: "project_changed", message: "Connector project changed; cannot prepare the saved destination" });
     return { replay: "once", async send(message) {
-      const text = readAgentStream(message.stream).text;
+      const body = readAgentStream(message.stream);
+      const text = plainCitationText(body.text, body.references);
       if (!text.trim()) return undefined;
       store.storage.addReceipt(deliveryKey(message.id), JSON.stringify({ target, hash: hash(text) }));
       const external = await connectors.addRequirementComment(target, { text: text, deliveryId: message.id });

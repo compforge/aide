@@ -1,3 +1,4 @@
+import { delegatedCitation } from "./citation.ts";
 import { workPhase, workDueAt } from "./status.ts";
 import type { WorkAgentStatus } from "./agent-status.ts";
 import { WorkSchema, validateTrigger, type Work, type WorkStatus } from "./model.ts";
@@ -22,5 +23,5 @@ export function toWork(resource: WorkResource, topicId: string, recent: import("
   const trigger = "trigger" in resource.spec ? resource.spec.trigger : null;
   const work = WorkSchema.parse({ id: resource.metadata.name, uid: resource.metadata.uid, ...resource.spec, ...observation, summary, summaryUid: summaryNote?.uid ?? "", summaryNote, recent, topicId, kind, trigger, revision: resource.metadata.generation, status: workPhase(resource), nextAt: workDueAt(resource), question: resource.status.waiting?.question ?? null });
   validateTrigger(kind, work.trigger, new Date());
-  return { ...work, uid: resource.metadata.uid };
+  return { ...work, uid: resource.metadata.uid, citation: delegatedCitation(resource) };
 }

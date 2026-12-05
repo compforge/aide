@@ -55,7 +55,7 @@ export function outputDetail(aide: WebService, id: string, uid?: string) {
   return { ...summary(aide, output, actual), text: raw.text, think: raw.think, process: mailProcess(raw), stream: { ref: spec.stream, ...raw }, target: spec.target, disclosureDetail: status.disclosure,
     delivery: status.delivery && { ...status.delivery, text: actual.text, think: actual.think, process: mailProcess(actual), streamStatus: actual, receivers: [...status.delivery.receivers].map(ref => reference(aide, ref)) },
     receipt: status.receipt, work: spec.work && reference(aide, spec.work), purpose: spec.purpose, producer: spec.producer ? reference(aide, spec.producer) : spec.executionId || spec.createdBy ? reference(aide, spec.topic) : undefined, executionId: spec.executionId,
-    createdBy: spec.createdBy, notes: raw.references, inputs: (spec.inputIds ?? []).map(id => {
+    createdBy: spec.createdBy, references: raw.references, notes: raw.references.filter(r => r.kind === "Note"), inputs: (spec.inputIds ?? []).map(id => {
       const uid = spec.inputUids?.[id], store = aide.topics.inputStore;
       const input = store.storage.read(store.key(id))?.object;
       const available = !!uid && input?.metadata.uid === uid && !input.metadata.deletionTimestamp;

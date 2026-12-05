@@ -1,3 +1,7 @@
+import { TASK_TYPE, type TaskSpec, type TaskStatus } from "../plugins/personal/task/model.ts";
+import { delegatedCitation } from "../plugins/personal/work/citation.ts";
+import type { Citation } from "../plugins/personal/output/citation.ts";
+import { plainCitationText, validateMarkers, webCitationText } from "../src/stream/citations.ts";
 import { fixtureGateRef } from "./summary-fixture.ts";
 import { deliveryIdentity } from "../plugins/personal/output/model.ts";
 import { MailWriter, composeMail, mailView } from "../plugins/personal/stream/writer.ts";
@@ -44,8 +48,8 @@ async function setup(t: TestContext) {
     contactMe: async () => ({ address: addressFor(home, webAddress("topic")), target: webAddress("topic"), receivers: [personRef(me)] }) };
   const checker = new OutputDisclosure(store, ports, pino({ level: "silent" }));
   store.check = id => checker.reconcile(id);
-  async function note(sensitivity: Sensitivity = "L1", visibility: Visibility = "any", people: PersonRef[] = []) {
-    return await client.create(NOTE_TYPE, { name: `n-${store.resources.list(NOTE_TYPE).length}`, spec: { nature: "semantic", subject: resourceRef(topic), text: "A verified fact", sensitivity, visibility, people: personRefs(people) }, status: { updatedAt: new Date().toISOString() } }) as NoteResource;
+  async function note(sensitivity: Sensitivity = "L1", visibility: Visibility = "any", people: PersonRef[] = [], text = "A verified fact") {
+    return await client.create(NOTE_TYPE, { name: `n-${store.resources.list(NOTE_TYPE).length}`, spec: { nature: "semantic", subject: resourceRef(topic), text, sensitivity, visibility, people: personRefs(people) }, status: { updatedAt: new Date().toISOString() } }) as NoteResource;
   }
   function output(id: string, n?: NoteResource, target = larkPersonAddress("app", "ou_c")) {
     allowAddress(home, target);
@@ -556,4 +560,53 @@ test("retirement preserves queued Output disclosure and retained Streams pin the
   assert.ok(await f.client.get({ ...NOTE_TYPE, namespace: "v1", name: note.metadata.name }), "queued Output pins retired Note under capacity pressure");
   await f.checker.reconcile(output.metadata.name);
   assert.equal(f.store.get(output.metadata.name)!.status.disclosure?.decision, "allowed");
+});
+
+test("mixed Note and Work evidence pins the read report and stable zero-based slots", async t => {
+  const f = await setup(t), n = await f.note("L1", "any", [], "Zhang chose Cantonese"), client = createResourceClient(f.store.resources);
+  const task = await client.create<TaskSpec, TaskStatus>(TASK_TYPE, { name: "dinner", spec: {
+    title: "Dinner", instruction: "Reserve a table", initialInputId: "request",
+  }, status: { topic: resourceRef(f.topic), conditions: [], lastReport: { at: new Date().toISOString(), text: "Zhang chose Cantonese" } } });
+  const note = { kind: "Note" as const, uid: n.metadata.uid, version: noteVersion(n) };
+  const work = { ...delegatedCitation(task), disclosureNoteUid: note.uid };
+  const target = larkPersonAddress("app", "ou_c");
+  allowAddress(f.store.storage.home, target);
+  const send = (id: string, text: string, references: Citation[]) => composeMail(f.store, "topic", id,
+    mailDraft(f.topic, { topicId: "topic", text, target }, { references }));
+  const reply = send("mixed", "He chose Cantonese[ref_1].", [note, work]);
+  assert.equal(reply.spec.work, undefined);
+  const refs = mailView(f.store, reply).references;
+  assert.deepEqual(refs.map(r => r.uid), [note.uid, work.uid]);
+  assert.match(webCitationText("He chose Cantonese[ref_1].", refs), /².*evidence=Task/);
+  assert.equal(plainCitationText("He chose Cantonese[ref_1].", refs), "He chose Cantonese[2].\n\n[2] Task");
+  await f.checker.reconcile("mixed");
+  assert.equal(f.store.get("mixed")!.status.disclosure?.decision, "allowed");
+  const live = composeMail(f.store, "topic", "live-indices", mailDraft(f.topic, { topicId: "topic", target, text: "" }, { contentKind: "agent" }));
+  const writer = new MailWriter(f.store.streams, live.spec.stream);
+  assert.deepEqual(writer.cite([work, note]).map(i => i.index), [0, 1]);
+  assert.deepEqual(writer.cite([note, work]).map(i => i.marker), ["[ref_1]", "[ref_0]"]);
+  assert.throws(() => send("bad-index", "[ref_2]", [note, work]), /Unknown inline reference/);
+  assert.throws(() => send("duplicates", "[ref_1]", [note, note]), /Duplicate reference/);
+  assert.ok(!f.store.get("bad-index") && !f.store.get("duplicates"));
+
+  send("unsupported", "Dinner[ref_0]", [delegatedCitation(task), note]);
+  await f.checker.reconcile("unsupported");
+  assert.equal(f.store.get("unsupported")!.status.disclosure?.decision, "denied");
+  send("before-change", "Dinner[ref_1]", [note, work]);
+  const latest = await client.patchStatus(task, { lastReport: { at: new Date().toISOString(), text: "Booking cancelled" } });
+  assert.equal(latest.metadata.generation, task.metadata.generation);
+  assert.notEqual(delegatedCitation(latest).version, work.version);
+  assert.throws(() => send("stale-work", "Booked[ref_0]", [work]), /stale/);
+  await f.checker.reconcile("before-change");
+  assert.equal(f.store.get("before-change")!.status.disclosure?.decision, "denied");
+});
+
+test("ordinary answers and literal Markdown examples require no citations", () => {
+  const text = "Ask him what he wants. Example: `[ref_8]`\n\n~~~md\n[ref_9]\n~~~\n";
+  validateMarkers(text, 0);
+  assert.equal(plainCitationText(text, []), text);
+  assert.equal(webCitationText(text, []), text);
+  for (const marker of ["[ref_0]", "[ref_-1]", "[ref_01]"]) {
+    assert.throws(() => validateMarkers(marker, 0), /Unknown inline reference/);
+  }
 });

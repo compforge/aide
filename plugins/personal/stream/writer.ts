@@ -1,3 +1,6 @@
+import { CitationSchema, citations, type Citation, type NoteCitation } from "../output/citation.ts";
+import { workEvidence } from "../work/evidence.ts";
+import { validateMarkers } from "../../../src/stream/citations.ts";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import type { StreamRef } from "@compforge/aide-plugin";
@@ -7,12 +10,12 @@ import { NOTE_TYPE, noteVersion, noteTextVersion, type NoteResource } from "../n
 import { OUTPUT_TYPE, type Output, type OutputSubmission } from "../output/model.ts";
 import type { OutputStore } from "../output/store.ts";
 
-export type NoteCitation = { uid: string; version: string };
+
 const MailContentSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("text"), text: z.string().min(1), notes: z.array(z.object({ uid: z.string().min(1), version: z.string().min(1) }).strict()).max(100).optional() }).strict(),
+  z.object({ kind: z.literal("text"), text: z.string().min(1), references: z.array(CitationSchema).max(100).optional(), notes: z.array(z.object({ uid: z.string().min(1), version: z.string().min(1) }).strict()).max(100).optional() }).strict(),
   z.object({ kind: z.literal("agent") }).strict(),
 ]);
-export type MailContent = { kind: "text"; text: string; notes?: readonly NoteCitation[] } | { kind: "agent" };
+export type MailContent = { kind: "text"; text: string; notes?: readonly NoteCitation[]; references?: readonly Citation[] } | { kind: "agent" };
 export type MailDraft = Omit<OutputSubmission, "stream"> & { content: MailContent };
 /** @spec Personal generates mail and pins its evidence; Output only owns the delivery envelope.
  * @link docs/personal/output.md
@@ -25,9 +28,16 @@ export class MailWriter {
    * @case tests/output-disclosure.test.ts
    * @link docs/personal/disclosure.md
    */
-  cite(notes: readonly NoteCitation[]) {
-    this.streams.storage.transaction(() => {
-      const references = notes.map(({ uid, version }) => {
+  cite(sources: readonly (NoteCitation | Citation)[]) {
+    return this.streams.storage.transaction(() => {
+      const references = sources.map(source => {
+        const { uid, version } = source;
+        if ("kind" in source && source.kind !== "Note") {
+          const evidence = workEvidence(this.streams.resources, source.kind, uid);
+          if (!evidence || evidence.version !== version) throw new Error("Work citation is unavailable or stale; reread the Work");
+          return { apiVersion: evidence.apiVersion, kind: evidence.kind, uid, version, ...(source.disclosureNoteUid ? { disclosureNoteUid: source.disclosureNoteUid } : {}) };
+        }
+        if ("disclosureNoteUid" in source) throw new Error("Only Work citations accept a disclosure Note");
         const note = this.streams.resources.page<NoteResource["spec"], NoteResource["status"]>(NOTE_TYPE, { namespace: "v1", limit: 1, matchIndex: { name: "uid", value: uid } }).items[0];
         if (!note || note.metadata.deletionTimestamp)
           throw new Error(`Note ${uid} is unavailable; use the uid and version returned by upsert_note or read_note`);
@@ -35,7 +45,7 @@ export class MailWriter {
           throw new Error(`Note ${uid} citation version conflict; read_note again and cite its current uid and version`);
         return { ...NOTE_TYPE, uid, version, contentVersion: noteTextVersion(note) };
       });
-      this.streams.cite(this.ref, references);
+      return this.streams.cite(this.ref, references).map(index => ({ index, marker: `[ref_${index}]` }));
     });
   }
   close(error?: string) { if (error) this.streams.interrupt(this.ref, error); else this.streams.complete(this.ref); }
@@ -53,7 +63,13 @@ export function composeMail(store: OutputStore, owner: string, id: string, draft
     if (previous) return output;
     store.streams.create(ref, { ...OUTPUT_TYPE, namespace: output.metadata.namespace, name: id, uid: output.metadata.uid }, AGENT_STREAM_PROTOCOL);
     const writer = new MailWriter(store.streams, ref);
-    if (content.kind === "text") { writer.cite(content.notes ?? []); writer.append([textEvent(content.text)]); writer.close(); }
+    if (content.kind === "text") {
+      const slots = writer.cite(citations(content));
+      if (content.references && slots.some((slot, index) => slot.index !== index)) throw new Error("Duplicate reference in ordered say.references");
+      validateMarkers(content.text, store.streams.get(ref).status.references.length);
+      writer.append([textEvent(content.text)]);
+      writer.close();
+    }
     return output;
   });
 }

@@ -56,12 +56,20 @@ async function poll() {
   finally { polling = false; }
 }
 async function evidence() {
-  const noteId = new URL(location.href).searchParams.get("note");
-  if (!noteId) return;
+  const params = new URL(location.href).searchParams;
+  const noteId = params.get("note"), kind = params.get("evidence");
+  if (!noteId && !kind) return;
   const panel = byId<HTMLDetailsElement>("evidence"), body = byId("evidence-body");
   panel.hidden = false; panel.open = true; body.textContent = "加载引用…";
   try {
-    const note = await request<Note>("/gate/note?id=" + encodeURIComponent(noteId), { signal });
+    if (kind) {
+      const query = new URLSearchParams({ kind, uid: params.get("uid") ?? "", version: params.get("version") ?? "" });
+      const source = await request<{ title: string; text: string; changed: boolean }>("/gate/evidence?" + query, { signal });
+      updateMarkdown(body, source.text);
+      body.prepend(element("h3", source.title), element("p", source.changed ? "引用后有更新，以下为当前内容。" : kind));
+      return;
+    }
+    const note = await request<Note>("/gate/note?id=" + encodeURIComponent(noteId!), { signal });
     if (signal.aborted) return;
     updateMarkdown(body, note.text); body.prepend(element("h3", (note.nameMissing ? "[未命名] " : "") + (note.name ?? "未命名笔记"))); renderNoteClassification(body, note);
   } catch (error) { if (!signal.aborted) body.textContent = errorMessage(error); }
