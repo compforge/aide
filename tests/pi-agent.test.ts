@@ -91,15 +91,15 @@ test("Root Chief reads across domains, delegates analysis and resumes after rest
       case 1: return { tool: "read_topic", args: { uid: firstUid } };
       case 2: return { tool: "read_topic", args: { uid: secondUid } };
       case 3: return { tool: "read_note", args: { noteId: evidence.id } };
-      case 4: return { tool: "cite_output", args: { notes: [{ uid: evidence.uid, version: evidence.version }] } };
-      default: return { text: "两个领域的进展有共同点。" };
+      case 4: return { tool: "cite_output", args: { references: [{ kind: "Note", uid: evidence.uid, version: evidence.version }] } };
+      default: return { text: "领域 A 已核实事实[ref_0]。" };
     }
     if (phase === 1) switch (gateStep++) {
       case 0: return { tool: "list_work", args: { kind: "task" } };
       case 1: return { tool: "append_input", args: { topicUid: firstUid, text: "Analyze current domain evidence", inputId: currentInput() } };
       default: return { text: "已创建分析事项，结果会回到 Gate。" };
     }
-    assert.match(JSON.stringify(request.messages), /两个领域的进展有共同点/);
+    assert.match(JSON.stringify(request.messages), /领域 A 已核实事实/);
     return { text: "继续上次讨论。" };
   });
   const home = join(fixture.config.cwd, "gate-native-home");
@@ -123,7 +123,9 @@ test("Root Chief reads across domains, delegates analysis and resumes after rest
     const gate = aide.topics.resource("gate")!;
     assert.equal(gate.status.agent?.harness, "chief"); assert.ok(gate.status.agent?.sessionId);
     assert.ok(aide.topics.inputs("gate")[0]!.status.assess?.completedAt);
-    assert.ok(aide.outputs().some(o => o.text.includes("两个领域的进展")));
+    const cited = aide.outputs().find(o => o.text.endsWith("领域 A 已核实事实[ref_0]。"));
+    assert.deepEqual(cited?.references?.map(({ kind, uid, version }) => ({ kind, uid, version })),
+      [{ kind: "Note", uid: evidence.uid, version: evidence.version }]);
     assert.equal(aide.work("gate").list().length, 0);
     phase = 1; gateStep = 0;
     await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "analysis", text: "@Gate 委托一个深入分析任务" }));

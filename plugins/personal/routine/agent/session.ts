@@ -1,3 +1,4 @@
+import { delegatedCitation } from "../../work/citation.ts";
 import { snapshotResult } from "../../messages.ts";
 import { noteDirectory } from "../../note/directory.ts";
 import { isRootTopic } from "../../topic/boundary.ts";
@@ -46,7 +47,7 @@ export function routineSession(scope: ExecutionScope, config: PiConfig, store: S
         parameters: Type.Object({ offset: Type.Optional(Type.Integer({ minimum: 0 })) }),
         async execute(_id, { offset = 0 }) { return result(contextPage(relatedWork(store, store.topicId(current().status.topic)), offset)); } }),
       tool({ name: "read_routine", label: "Read routine", description: "Read this Routine's objective, state, latest handling report, long-lived summary and Note directory. Use read_note for complete bodies.", parameters: Type.Object({}),
-        async execute() { const r = current(); return snapshotResult({ kind: "routine", uid: r.metadata.uid, version: contentVersion(r) }, { ...r, summaryText: summaryText(store.resources, r), summaryNote: summaryReference(store.resources, r), version: contentVersion(r), notes: noteDirectory(store.resources.storage, r.metadata.uid) }); } }),
+        async execute() { const r = current(); return snapshotResult({ kind: "routine", uid: r.metadata.uid, version: contentVersion(r) }, { ...r, citation: delegatedCitation(r), summaryText: summaryText(store.resources, r), summaryNote: summaryReference(store.resources, r), version: contentVersion(r), notes: noteDirectory(store.resources.storage, r.metadata.uid) }); } }),
       tool({ name: "read_topic", label: "Read topic", description: "Read the owning Topic as context, not additional authority.", parameters: Type.Object({}),
         async execute() { const c = store.topics.resource(store.topicId(current().status.topic)); return c ? snapshotResult({ kind: "topic", uid: c.metadata.uid }, { ...c.spec, summary: summaryText(store.resources, c), summaryUid: summaryReference(store.resources, c)?.uid, summaryNote: summaryReference(store.resources, c), notes: noteDirectory(store.resources.storage, c.metadata.uid) }) : result(null); } }),
       tool({ name: "read_input", label: "Read input", description: "List pending assigned inputs, or page through one assigned input. Failed attempts need effect inspection.",

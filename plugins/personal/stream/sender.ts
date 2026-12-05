@@ -1,5 +1,8 @@
 import { agentStreamKinds, type AgentStreamEvent } from "../../../src/stream/agent.ts";
-import { MailWriter, type NoteCitation } from "./writer.ts";
+import { validateMarkers } from "../../../src/stream/citations.ts";
+import { readAgentStream } from "../../../src/stream/agent.ts";
+import type { Citation } from "../output/citation.ts";
+import { MailWriter } from "./writer.ts";
 import type { Logger } from "pino";
 import type { StreamRef } from "@compforge/aide-plugin";
 import { type AnyEventEnvelope } from "../../../src/host/event/index.ts";
@@ -38,11 +41,11 @@ export class MailSender {
     this.log.info({ outputId: receipt.outputId, streamUid: output.spec.stream.uid, executionId }, "Chief output stream opened");
     return true;
   }
-  cite(executionId: string, notes: readonly NoteCitation[]) {
+  cite(executionId: string, notes: readonly Citation[]) {
     const writer = this.writers.get(executionId);
     if (!writer || writer.error) throw new Error("No writable live Stream for this execution");
-    new MailWriter(this.outputs.streams, writer.stream).cite(notes);
-    return { stream: writer.stream };
+    const references = new MailWriter(this.outputs.streams, writer.stream).cite(notes);
+    return { stream: writer.stream, references };
   }
   finish(executionId: string, error?: string): void {
     const writer = this.writers.get(executionId);
@@ -51,7 +54,17 @@ export class MailSender {
       if (writer.error) throw new Error(writer.error);
       this.flush(writer);
       if (error) this.outputs.streams.interrupt(writer.stream, error);
-      else this.outputs.streams.complete(writer.stream);
+      else {
+        const view = readAgentStream(this.outputs.streams.reader(writer.stream));
+        try { validateMarkers(view.text, view.references.length); }
+        catch (cause) {
+          const reason = cause instanceof Error ? cause.message : String(cause);
+          this.outputs.streams.interrupt(writer.stream, reason);
+          this.log.warn({ outputId: writer.outputId, executionId, reason }, "Invalid inline reference in final answer");
+          return;
+        }
+        this.outputs.streams.complete(writer.stream);
+      }
       this.log.info({ outputId: writer.outputId, streamUid: writer.stream.uid, error }, "Chief output stream closed");
     } catch (cause) {
       this.fail(writer, cause);

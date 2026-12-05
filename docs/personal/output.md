@@ -19,8 +19,9 @@ Output.spec 的 receivers/target/stream 表达原定意图，status.delivery 对
 投递坐标和 Stream，并通过 confirmedSeq 与 receipt 保存实际投递进度。Reconcile 无需
 更改内容时复用原始 Stream；需要话术时由系统邮件 writer 创建同协议的 Stream 并关闭，不改原始流。
 
-Note 引用放在 Stream.status.references，记录 UID、读取版本与正文指纹。实时生成期间通过
-`cite_output` 补充引用，关闭后冻结；say 的 notes 参数在写信时转成相同引用。Note 保持原 subject
+正文实际使用的 Note 或 Work 可在相应事实后写 `[ref_0]` 等标记，数字是本 Stream 的 references 数组下标。模型先考虑已有材料，选择直接支撑判断的证据；普通建议或无相关依据的回答允许零引用。实时回复在使用前通过 `cite_output({references})` 登记，回执返回稳定 index 和 marker。重复登记同一版本复用原下标。一次性 `say({text,references})` 按提交顺序原子校验，拒绝重复项和越界角标。旧 notes 参数仍接受 Note 的 uid/version。整条 Stream 披露所用的 Note 可以没有正文角标。
+
+Work 详情的 citation 固定所读业务内容的版本，包括报告、进展和结论。外发 Work 事实时，Work 引用通过 disclosureNoteUid 指定承载该事实的已分类 Note，并同时登记该 Note。Web 角标打开按 UID 定位的当前来源，版本变化会显示更新提示。Note 保持原 subject
 和生命周期。Agent 负责整份 Stream 的内容、分类和引用完整性。Reconcile 读取引用及 Note 当前权限、敏感度，
 核对引用有效性后决定下一跳；内容不经模型复审或长度门槛。Output.spec 不再承载 notes、think、text 或工具事件。
 

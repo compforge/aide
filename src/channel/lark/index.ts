@@ -1,3 +1,4 @@
+import { plainCitationText } from "../../stream/citations.ts";
 import { larkInputKey } from "./input-key.ts";
 import { readAgentStream } from "../../stream/agent.ts";
 import { mailProcess } from "../mail.ts";
@@ -256,23 +257,25 @@ export class LarkChannel implements TopicLocator<{ chatId: string; threadId?: st
     const endpoint = larkEndpoint(message.target);
     if (!endpoint || endpoint.appId !== this.appId) throw new Error("Lark target belongs to another transport");
     const content = readAgentStream(message.stream, this);
+    const privateUrl = this.transport.cards || content.references.length ? await this.processLink?.(message) : undefined;
+    const text = plainCitationText(content.text, content.references, privateUrl);
     if (this.transport.cards && !message.permitMuted) {
       const view: LarkProgress = { id: `output:${message.id}`, phase: content.phase === "open" ? "running" : content.phase === "completed" ? "done" : "failed",
-        think: Array.from(content.think).slice(-2000).join(""), content: Array.from(content.text).slice(0, 4000).join(""), overflow: Array.from(content.text).length > 4000, messageIds: [] };
+        think: Array.from(content.think).slice(-2000).join(""), content: Array.from(text).slice(0, 4000).join(""), overflow: Array.from(text).length > 4000, messageIds: [] };
       view.process = processPreview(view.phase, [{ type: "thought", content: content.think }, ...content.tools.map(t => ({ type: "tool", content: t.title ?? t.toolCallId, status: t.status ?? undefined }))]);
       view.think = Array.from(mailProcess(content)).slice(-2000).join("");
-      view.processUrl = await this.processLink?.(message);
+      view.processUrl = privateUrl;
       while (Buffer.byteLength(JSON.stringify({ type: "card_json", data: JSON.stringify(progressCard(view, content.phase === "open")) })) > 28_000) {
         view.think = Array.from(view.think).slice(-Math.floor(Array.from(view.think).length * 0.75)).join("");
         view.content = Array.from(view.content).slice(0, Math.floor(Array.from(view.content).length * 0.75)).join("");
-        view.overflow = view.content.length < content.text.length;
+        view.overflow = view.content.length < text.length;
       }
       try { await this.updateCard("", endpoint.receiveId, view, message.target); }
       catch (error) { throw larkDeliveryError(error); }
-      if (content.phase !== "open" && view.overflow) await this.sendText({ ...message, id: `${message.id}:overflow` }, content.text.slice(view.content.length));
+      if (content.phase !== "open" && view.overflow) await this.sendText({ ...message, id: `${message.id}:overflow` }, text.slice(view.content.length));
       return { id: this.state.cards[view.id]!.cardId, scope: this.appId };
     }
-    return this.sendText(message, content.text);
+    return this.sendText(message, text);
   }
 
   private async sendText(message: OutputMessage, body: string) {

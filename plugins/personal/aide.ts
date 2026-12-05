@@ -1,3 +1,4 @@
+import { citationInstructions } from "./output/citation.ts";
 import { inputMessage, messagePrompt } from "./messages.ts";
 import { recoverInputDeliveries } from "./chief/delivery.ts";
 import type { ReadSession } from "./observation/session.ts";
@@ -208,7 +209,7 @@ export class Personal {
       const items = chiefPreviews(batch, budget - 2000);
       let prompt = `New Inputs:\n${JSON.stringify({ inputId: items[0]!.inputId, inputIds: items.map(i => i.inputId) })}\n${items.map(i => i.description).join("\n\n")}`;
       if (input.spec.origin === "channel" && immediate(input.spec) && input.spec.source)
-        prompt += "\nReply in the live Output for this Input. Use cite_output for Notes used by this reply.";
+        prompt += "\nReply in the live Output for this Input. Register sources with cite_output before writing supported claims. " + citationInstructions;
       try {
         const result = await this.plugins.executionVerbs(scope.executionId, scope.attributes ?? {}).harness({
           operation: args.operation, invocationId: invocation.invocationId,

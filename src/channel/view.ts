@@ -16,6 +16,7 @@ export interface TopicBlock extends BaseBlock {
   status?: string;
   endedAt?: string;
   generation?: string;
+  references?: import("@compforge/aide-plugin").StreamReference[];
   detail?: string;
   inputId?: string;
   origin?: InputOrigin;
@@ -99,7 +100,7 @@ export function topicView(aide: ChannelService, topicId: string, before?: string
   const summaries = new Map(state.invocationSummaries.filter((turn) => relatedTurns.has(turn.invocationId)).map((turn) => [turn.invocationId, turn]));
   const executions = new Map<string, { header: TopicBlock; blocks: TopicBlock[] }>();
   const roots: TopicBlock[] = messages.filter(message => message.text.trim() || message.generation === "open")
-    .map((message) => ({ id: `message:${message.id}`, type: "message", role: message.role, at: message.at, content: message.text, generation: message.generation, label: outputLabel(message.status), detail: message.status.disclosure?.reason, receivers: message.receivers, target: message.target,
+    .map((message) => ({ id: `message:${message.id}`, type: "message", role: message.role, at: message.at, content: message.text, references: message.references, generation: message.generation, label: outputLabel(message.status), detail: message.status.disclosure?.reason, receivers: message.receivers, target: message.target,
       ...(messageRuns.has(message.id) ? { group_id: messageRuns.get(message.id), status: runPhases.get(messageRuns.get(message.id)!) ?? "unknown" } : {}),
     }));
   for (const input of page.inputs) {

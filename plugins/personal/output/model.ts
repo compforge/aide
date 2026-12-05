@@ -57,6 +57,7 @@ export interface SayInput {
   readonly text: string;
   readonly workId?: string;
   readonly purpose?: "question";
+  readonly references?: readonly import("./citation.ts").Citation[];
   readonly notes?: readonly { uid: string; version: string }[];
   readonly inputIds?: readonly string[];
   readonly idempotencyKey?: string;
