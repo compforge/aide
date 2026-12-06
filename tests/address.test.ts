@@ -253,13 +253,12 @@ test("Invalid receivers cannot publish an Output or mutate its Topic; receiver i
   assert.deepEqual(store.outputs("topic").map(o => o.id), [sent.outputId]);
 });
 
-/** @case Application admission uses bot configuration, not the Connector's observation address; restart diagnoses stranded Outputs. */
-test("Aide rejects unowned targets and diagnoses pending delivery after the Channel is disabled", async t => {
+test("Aide retains an observed Lark destination across missing Channel configuration and restart", async t => {
   const { aide, root, options } = setup(t);
   const c = aide.topics;
-  await assert.rejects(c.say("default", undefined, "do not queue", undefined,
-    { target: addressFor(aide.topics.resources.storage.home, larkAddress("connector-app", "observed-chat")) }), /No configured Channel/);
-  assert.equal(aide.outputs().length, 0);
+  const observed = addressFor(aide.topics.resources.storage.home, larkAddress("connector-app", "observed-chat"));
+  const original = await c.say("default", undefined, "保留正文", undefined, { target: observed });
+  assert.equal(aide.outputStore.get(original.outputId)!.spec.target.uid, observed.uid);
   const receipt = await c.say("default", undefined, "queued", undefined, { target: addressFor(aide.topics.resources.storage.home, larkAddress("app", "bot-chat")) });
   assert.deepEqual(receipt, { outputId: receipt.outputId, accepted: true });
   assert.equal(aide.outputStore.get(receipt.outputId)!.status.phase, "pending");
@@ -268,14 +267,11 @@ test("Aide rejects unowned targets and diagnoses pending delivery after the Chan
   try {
     await restarted.start(); await restarted.settled();
     const output = restarted.outputStore.get(receipt.outputId)!;
-    assert.equal(output.status.phase, "delivered");
-    assert.equal(output.status.disclosure?.decision, "denied");
-    assert.match(output.status.disclosure!.reason, /Channel is disabled/);
-    assert.deepEqual(output.status.delivery?.target, webAddress("me"));
-    assert.equal(output.status.attempts, 1, "The same Output records its actual Web delivery attempt");
-    await assert.rejects(restarted.topics.say("default", undefined, "still disabled", undefined,
-      { target: addressFor(aide.topics.resources.storage.home, larkAddress("app", "bot-chat")) }), /disabled/);
-    assert.equal(restarted.outputs().length, 1);
+    assert.equal(output.status.phase, "failed");
+    assert.equal(output.status.delivery, undefined);
+    assert.equal(output.status.attempts, 0);
+    assert.equal(restarted.outputStore.get(original.outputId)!.spec.target.uid, observed.uid);
+    assert.equal(restarted.outputs().length, 2);
   } finally { await restarted.close(); }
 });
 

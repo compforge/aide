@@ -13,15 +13,19 @@ import { browseOutputs, outputFacets } from "../plugins/personal/output/browse.t
 import { outputList, outputDetail, outputFilters, outputSession } from "../src/api/outputs.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
 import { TOPIC_TYPE } from "../plugins/personal/topic/model.ts";
-import { personRefs, PERSON_TYPE } from "../plugins/personal/person/model.ts";
-import { webAddress } from "../src/channel/address.ts";
+import { personRef, personRefs, PERSON_TYPE, type PersonResource } from "../plugins/personal/person/model.ts";
+import { addressRefs, addressRef } from "../plugins/personal/address/model.ts";
+import { NOTE_TYPE, noteVersion, type NoteResource } from "../plugins/personal/note/model.ts";
+import { DeliveryError } from "@compforge/aide-connector";
+import { OutputDelivery } from "../plugins/personal/output/delivery.ts";
+import { larkAddress, larkPersonAddress, webAddress } from "../src/channel/address.ts";
 import { addressFor } from "./address-fixture.ts";
 import type { OutputListView } from "../src/api/types.ts";
 
 const log = pino({ level: "silent" });
-async function setup(t: TestContext) {
+async function setup(t: TestContext, larkAppId?: string) {
   const home = mkdtempSync(join(tmpdir(), "aide-output-browse-"));
-  const aide = new Aide(home, fakeOptions({ async chief() { return "ok"; }, async execute() { throw new Error("No Work expected"); } }, home), log);
+  const aide = new Aide(home, fakeOptions({ async chief() { return "ok"; }, async execute() { throw new Error("No Work expected"); } }, home, [], home, larkAppId), log);
   t.after(async () => { await aide.close(); rmSync(home, { recursive: true, force: true }); });
   const topic = await aide.topics.ensure("a", webAddress("a"), "主题 A");
   const store = aide.topics.outputStore;
@@ -29,6 +33,58 @@ async function setup(t: TestContext) {
   const create = (id: string, text = `正文 ${id} needle 中文 %_`) => composeMail(store, "test", id, { ...spec, content: { kind: "text", text: text } });
   return { home, aide, topic, store, spec, create };
 }
+
+test("Manual Lark handoff follows the pinned destination and current disclosure without recording a send", async t => {
+  const { aide, topic, store, spec } = await setup(t, "sender");
+  const client = aide.addresses.client;
+  const person = async (name: string) => personRef(await client.create(PERSON_TYPE, { name,
+    spec: { name, identities: [], clearance: "L1" }, status: { updatedAt: new Date().toISOString(), updatedBy: "user" } }) as PersonResource);
+  const recipient = await person("recipient"), outsider = await person("outsider");
+  const endpoint = larkAddress("sender", "oc_group");
+  const group = addressRef(aide.addresses.observe(endpoint, [recipient], { type: "group", muted: true }));
+  const dm = addressRef(aide.addresses.observe(larkPersonAddress("observer", "ou_recipient"), [recipient], { type: "direct", muted: false }));
+  const note = await client.create(NOTE_TYPE, { name: "fact", spec: { nature: "semantic", subject: resourceRef(topic),
+    text: "结论", people: personRefs([recipient]), addresses: addressRefs([]), sensitivity: "L1", visibility: "people" },
+    status: { updatedAt: new Date().toISOString() } }) as NoteResource;
+  const content = { kind: "text" as const, text: "结论[ref_0]", notes: [{ uid: note.metadata.uid, version: noteVersion(note) }] };
+  const create = async (id: string, url: string, target = group) => {
+    const message = { id, chatId: "oc_group", url, threadId: "omt_thread" };
+    const input = aide.topics.inputStore.submit("a", id, { origin: "source", originId: "lark", source: group, text: "问题",
+      observation: { provider: "lark", accountId: "sender", message } });
+    composeMail(store, "test", id, { ...spec, target, content, replyToMessageId: id,
+      replyTo: { input: resourceRef(input), key: id, messageId: id } });
+    assert.equal(outputDetail(aide, id)!.conversationAction, undefined, "active delivery stays automatic");
+    const result = await store.prepare(id);
+    assert.equal(result.status.phase, "failed"); assert.equal(result.status.attempts, 0);
+    assert.equal(result.status.disclosure?.decision, "allowed"); assert.equal(result.status.delivery, undefined);
+    return outputDetail(aide, id)!.conversationAction;
+  };
+  const link = "https://applink.feishu.cn/client/chat/open?openChatId=oc_group&position=12";
+  const thread = "https://applink.feishu.cn/client/thread/open?openchatid=oc_group&openthreadid=omt_thread&thread_position=2";
+  assert.deepEqual(await create("reply", link), { url: link, place: "原消息", verify: false });
+  assert.deepEqual(await create("thread", thread), { url: thread, place: "原消息", verify: false });
+  const foreign = await create("foreign", link.replace("oc_group", "oc_elsewhere"));
+  assert.deepEqual(foreign, { url: "https://applink.feishu.cn/client/chat/open?openChatId=oc_group", place: "群聊", verify: false });
+  assert.deepEqual(await create("unsafe", "https://example.org/client/message/link/open?token=x"), foreign);
+  assert.deepEqual(await create("other-target", link, dm),
+    { url: "https://applink.feishu.cn/client/chat/open?openId=ou_recipient", place: "私聊", verify: false });
+  assert.match(store.get("other-target")!.status.lastError!, /No configured/);
+  const accessed = () => store.storage.db.prepare("SELECT key, accessed FROM resources ORDER BY key").all();
+  const before = accessed();
+  outputDetail(aide, "reply"); assert.deepEqual(accessed(), before);
+  aide.addresses.setMuted(group, false, true);
+  composeMail(store, "test", "forbidden", { ...spec, target: group, content });
+  const delivery = new OutputDelivery(store, () => ({ replay: "idempotent", async send() {
+    throw new DeliveryError({ kind: "permanent", code: "permission_denied", message: "Bot cannot send to this chat" });
+  } }), log);
+  await delivery.reconcile("forbidden");
+  assert.equal(store.get("forbidden")!.status.attempts, 1);
+  assert.deepEqual(outputDetail(aide, "forbidden")!.conversationAction, foreign);
+  aide.addresses.observe(endpoint, [outsider]);
+  assert.equal(outputDetail(aide, "reply")!.conversationAction, undefined, "a new participant cannot inherit clearance");
+  store.uncertain("foreign", "Provider response lost");
+  assert.deepEqual(outputDetail(aide, "foreign")!.conversationAction, { ...foreign, verify: true });
+});
 
 test("Outputs filter before stable pagination and browsing never refreshes retention", async t => {
   const { aide, store, create, topic } = await setup(t);
@@ -70,6 +126,7 @@ test("Disclosure denial and successful fallback delivery remain separate and bot
   assert.equal(outputFacets(store).receivers.length, 2);
   assert.equal(outputFacets(store).addresses.length, 2);
   const detail = outputDetail(aide, 'redirected')!;
+  assert.equal(detail.conversationAction, undefined);
   assert.equal(detail.text, '原始私密内容'); assert.equal(detail.delivery!.text, '已阻止外发');
   assert.equal(detail.disclosure, 'denied'); assert.equal(detail.phase, 'delivered');
   assert.equal(detail.actualAddress!.href, '/addresses?' + new URLSearchParams({ name: actualAddress.name, uid: actualAddress.uid }));

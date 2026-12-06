@@ -45,11 +45,13 @@ export class Addresses {
   /** @spec Permission reads neither discover places nor alter participants. All membership reads share one transaction snapshot. */
   audience(ref: AddressRef) {
     return this.resources.storage.transaction(() => {
-      const address = this.read(ref);
+      const address = this.resources.storage.getByUid<AddressSpec, AddressStatus>(this.resources.scope, ADDRESS_TYPE, ref.uid);
+      if (!address || address.metadata.name !== ref.name || address.metadata.deletionTimestamp)
+        return { people: [], private: false, unavailable: "Address no longer exists" };
       const people = [];
       for (const ref of address.status.people) {
-        const person = this.resources.find<Person, PersonStatus>(PERSON_TYPE, ref.name, ref.namespace);
-        if (!person || person.metadata.uid !== ref.uid || person.metadata.deletionTimestamp)
+        const person = this.resources.storage.getByUid<Person, PersonStatus>(this.resources.scope, PERSON_TYPE, ref.uid);
+        if (!person || person.metadata.name !== ref.name || person.metadata.deletionTimestamp)
           return { people, private: false, muted: address.spec.muted, unavailable: "Known Address participant no longer resolves" };
         people.push(person);
       }

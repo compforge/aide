@@ -59,7 +59,7 @@ Chief 为 Immediate Channel Input 提前创建 Output，以批次追加 think/te
 Stream 结束后关闭 streaming_mode，最终更新成功才返回回执；Output 的 delivered 还要求确认最后一个 seq。
 更新失败交给 Output 重试，不把成功创建卡片当成送达。正文超过卡片预算时，卡片显示前缀，剩余正文按稳定 UUID
 分段补发，确认全部成功才结束投递。卡片预算包含序列化 JSON 的转义开销；完整内容保留在 Stream / Web。
-中断的 Stream 显示中断状态，Output 记录 failed。固定禁言提示仍走普通文字发送，不带任何 raw think/text。
+中断的 Stream 显示中断状态，Output 记录 failed。
 
 需要额外开通 `cardkit:card:write` 并发布应用，客户端需支持 Card JSON 2.0。协议依据：[创建卡片实体](https://open.feishu.cn/document/cardkit-v1/card/create)、[流式更新文本](https://open.feishu.cn/document/cardkit-v1/card-element/content)、[更新卡片配置](https://open.feishu.cn/document/cardkit-v1/card/settings)、[批量局部更新](https://open.feishu.cn/document/cardkit-v1/card/batch_update)、[全量更新](https://open.feishu.cn/document/cardkit-v1/card/update)。
 
@@ -93,7 +93,7 @@ Chief 通过 say 提问，用户在原聊天回复形成新 Input，群内回复
 Output 重试继续使用稳定的分片 UUID；已持久确认的分片不重发，后续分片失败不会提前确认整个 Output。
 适配器报告安全诊断，不透传 SDK 自由文本、响应体或凭证。完整生命周期见 [Output 投递与恢复](../personal/output.md#投递与恢复)。
 
-发送前由 [Address](../personal/address.md) 的 muted 控制 Aide 能否发言；进度卡和 Channel 固定错误提示也遵守此设置。唯一例外是 Output Reconcile 为 Immediate Input 保存的固定禁言提示，标记与文本均须匹配，仍使用原目标和逐段回执去重。新发现的外部场合默认禁言，在 Web Addresses 页面解除禁言后仍须通过披露检查。
+发送前由 [Address](../personal/address.md) 的 muted 控制 Aide 能否发言；进度卡和 Channel 固定错误提示也遵守此设置。禁言期间原计划回复保留在 Web Output。新发现的外部场合默认禁言，在 Web Addresses 页面解除禁言后仍须通过披露检查。
 
 引用消息的 `parentId` / `rootId` 随 Input 保留，Chief 可按需读取原文；详见[引用消息读取](../connector/lark-messages.md#引用消息读取)。
 

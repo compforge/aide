@@ -1,5 +1,4 @@
 import { larkInputKey } from "../src/channel/lark/input-key.ts";
-import { readAgentStream } from "../src/stream/agent.ts";
 import { composeMail, mailView } from "../plugins/personal/stream/writer.ts";
 import { addressFor } from "./address-fixture.ts";
 import assert from "node:assert/strict";
@@ -15,14 +14,12 @@ import { ADDRESS_TYPE, addressRef, addressRefs } from "../plugins/personal/addre
 import { personRefs, personRef, PERSON_TYPE, LOCAL_ME, type PersonResource } from "../plugins/personal/person/model.ts";
 import { PersonDefinition } from "../plugins/personal/person/definition.ts";
 import { InputAttention } from "../plugins/personal/input/model.ts";
-import { DeliveryError } from "@compforge/aide-connector";
-import { MUTED_OUTPUT_TEXT } from "../plugins/personal/stream/notices.ts";
 import { InputStore } from "../plugins/personal/input/store.ts";
 import { NOTE_TYPE, noteVersion, type NoteResource } from "../plugins/personal/note/model.ts";
 import { upsertNote } from "../plugins/personal/note/service.ts";
 import { contentVersion } from "../plugins/personal/context-write.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
-import { larkAddress, larkThreadAddress, webAddress, larkEndpoint } from "../src/channel/address.ts";
+import { larkAddress, webAddress, larkEndpoint } from "../src/channel/address.ts";
 import { TopicStore, seedInput } from "./topic-fixture.ts";
 import { OutputDisclosure } from "../plugins/personal/output/disclosure.ts";
 import { OutputDelivery } from "../plugins/personal/output/delivery.ts";
@@ -85,7 +82,7 @@ test("Address summary uses a protected Note and recent address association prese
   assert.equal(f.addresses.read(ref).spec.muted, true, "Agent knowledge edits cannot unmute the place");
 });
 
-test("Unmuted group checks all known people; late mute privately redirects the unsent Output", async t => {
+test("Unmuted group checks all known people; late mute stops automatic delivery while preserving the content refusal", async t => {
   const f = await setup(t), place = f.addresses.observe(group, [personRef(f.a)]), ref = addressRef(place);
   f.addresses.setMuted(ref, false, true);
   const note = await f.addresses.client.create(NOTE_TYPE, { name: "evidence", spec: { nature: "semantic", subject: resourceRef(f.topic), text: "公开进展", people: personRefs([personRef(f.a)]), addresses: addressRefs([]), sensitivity: "L1", visibility: "people" }, status: { updatedAt: new Date().toISOString() } }) as NoteResource;
@@ -98,21 +95,21 @@ test("Unmuted group checks all known people; late mute privately redirects the u
   const sent: unknown[] = [];
   const delivery = new OutputDelivery(f.store, () => ({ replay: "idempotent", async send(message) { sent.push(message.target); return undefined; } }), log);
   await delivery.reconcile("muted");
-  assert.deepEqual(sent, [webAddress("test")]);
-  assert.match(f.store.get("muted")!.status.disclosure!.reason, /muted/);
+  assert.deepEqual(sent, []);
+  assert.match(f.store.get("muted")!.status.disclosure!.reason, /outside visibility/);
 });
 
-test("Muted Output uses pinned Input attention to choose an original-address notice or default-address fallback", async t => {
+test("Muted Output retains the original body and address without any send across Input priorities", async t => {
   const f = await setup(t), inputs = new InputStore(f.home);
   const place = f.addresses.observe(group, [personRef(f.a)]), ref = addressRef(place);
   const cases = [
-    { id: "channel-default", origin: "channel" as const, notice: true },
-    { id: "source-immediate", origin: "source" as const, attention: InputAttention.Immediate, notice: true },
-    { id: "channel-normal", origin: "channel" as const, attention: InputAttention.Normal, notice: false },
-    { id: "source-normal", origin: "source" as const, notice: false },
-    { id: "deferred", origin: "channel" as const, attention: InputAttention.Deferred, notice: false },
-    { id: "stale-uid", origin: "channel" as const, notice: false },
-    { id: "no-input", origin: "channel" as const, notice: false },
+    { id: "channel-default", origin: "channel" as const },
+    { id: "source-immediate", origin: "source" as const, attention: InputAttention.Immediate },
+    { id: "channel-normal", origin: "channel" as const, attention: InputAttention.Normal },
+    { id: "source-normal", origin: "source" as const },
+    { id: "deferred", origin: "channel" as const, attention: InputAttention.Deferred },
+    { id: "stale-uid", origin: "channel" as const },
+    { id: "no-input", origin: "channel" as const },
   ];
   for (const item of cases) {
     inputs.submit("test", item.id, { origin: item.origin, originId: "test", attention: item.attention, source: group, text: "问题" });
@@ -125,43 +122,13 @@ test("Muted Output uses pinned Input attention to choose an original-address not
     const sent: import("../plugins/personal/output/delivery.ts").OutputMessage[] = [];
     const reconcile = new OutputDelivery(f.store, () => ({ replay: "idempotent", async send(message) { sent.push(message); return undefined; } }), log);
     await reconcile.reconcile(item.id); await reconcile.reconcile(item.id);
-    assert.equal(sent.length, 1, item.id);
-    assert.deepEqual(sent[0]!.target, item.notice ? larkThreadAddress("app", "group", "original-message") : webAddress("test"), item.id);
-    assert.equal(sent[0]!.permitMuted, item.notice, item.id);
-    if (item.notice) assert.equal(readAgentStream(sent[0]!.stream).text, MUTED_OUTPUT_TEXT);
-    else { assert.match(readAgentStream(sent[0]!.stream).text, /原始隐私正文/); }
+    assert.deepEqual(sent, [], item.id);
     const output = f.store.get(item.id)!;
     assert.equal(mailView(f.store, output).text, raw); assert.equal(output.spec.target.uid, ref.uid);
-    assert.equal(output.status.phase, "delivered"); assert.equal(output.status.disclosure!.decision, "denied");
+    assert.equal(output.status.phase, "failed"); assert.equal(output.status.disclosure!.decision, "denied");
+    assert.equal(output.status.attempts, 0); assert.equal(output.status.delivery, undefined);
     assert.equal(f.addresses.read(ref).spec.muted, true);
   }
-});
-
-test("An Immediate mute notice remains fixed through retry, Input loss and unmute", async t => {
-  const f = await setup(t), inputs = new InputStore(f.home);
-  const ref = addressRef(f.addresses.observe(group, [personRef(f.a)]));
-  inputs.submit("test", "immediate", { origin: "channel", originId: "test", source: group, text: "问题" });
-  const input = inputs.get("immediate")!;
-  composeMail(f.store, "test", "retry-notice", mailDraft(f.topic, { topicId: "test", text: "不能泄露的原文", target: group }, {
-    inputIds: ["immediate"], inputUids: { immediate: input.metadata.uid },
-  }));
-  const sent: import("../plugins/personal/output/delivery.ts").OutputMessage[] = [];
-  const transport = { replay: "idempotent" as const, async send(message: import("../plugins/personal/output/delivery.ts").OutputMessage) {
-    sent.push(message);
-    if (sent.length === 1) throw new DeliveryError({ kind: "retryable", message: "limited", retryAfterMs: 0 });
-    return undefined;
-  } };
-  await new OutputDelivery(f.store, () => transport, log).reconcile("retry-notice");
-  assert.equal(f.store.get("retry-notice")!.status.phase, "pending");
-  // Once fixed, the notice no longer depends on the Input's lifetime or a later unmute.
-  f.store.storage.db.prepare("DELETE FROM resources WHERE key=?").run(inputs.resources.key(input, input.metadata.name));
-  f.addresses.setMuted(ref, false, true);
-  const recovered = new OutputDelivery(f.store, () => transport, log);
-  await recovered.reconcile("retry-notice"); await recovered.reconcile("retry-notice");
-  assert.equal(sent.length, 2); assert.deepEqual(readAgentStream(sent[0]!.stream), readAgentStream(sent[1]!.stream));
-  assert.equal(readAgentStream(sent[1]!.stream).text, MUTED_OUTPUT_TEXT); assert.deepEqual(sent[1]!.target, group);
-  assert.equal(f.store.get("retry-notice")!.status.phase, "delivered");
-  assert.equal(mailView(f.store, f.store.get("retry-notice")!).text, "不能泄露的原文");
 });
 
 test("Source and Channel mentions share one reply; explicit target remains Chief's choice", async t => {
@@ -258,6 +225,7 @@ test("Denied Output indexes the waiting and actual Me Address until delivery com
   const fallback = addressRef(f.addresses.observe(webAddress("test"), [personRef(f.me)]));
   f.addresses.setMuted(fallback, true, false);
   const origin = f.addresses.ref(group);
+  f.addresses.setMuted(origin, false, true);
   composeMail(f.store, "test", "blocked", mailDraft(f.topic, { topicId: "test", text: "private", target: origin }));
   await assert.rejects(f.checker.reconcile("blocked"), /not a verified private/);
   assert.deepEqual(f.store.get("blocked")!.status.waitingAddress, fallback);

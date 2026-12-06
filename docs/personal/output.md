@@ -25,9 +25,7 @@ Work 详情的 citation 固定所读业务内容的版本，包括报告、进�
 和生命周期。Agent 负责整份 Stream 的内容、分类和引用完整性。Reconcile 读取引用及 Note 当前权限、敏感度，
 核对引用有效性后决定下一跳；内容不经模型复审或长度门槛。Output.spec 不再承载 notes、think、text 或工具事件。
 
-Immediate Input 遇到 mute：实际地址保持原计划地址，实际流替换成固定禁言提示。
-其它 Input 遇到 mute：实际地址改为 Me 默认地址，正文复用原始流。默认地址仍需通过
-私密 Me 身份、可用性和禁言检查。禁言例外只允许固定提示，不能夹带生成内容。
+目标 Address 被禁言或缺少对应的飞书 Channel 时，Output 保留原地址和完整正文，自动投递停止。已完成且通过原地址披露检查的正文，在 Web 的 Output 详情可复制并打开飞书原消息、群聊或私聊。用户自行粘贴和发送。点击入口只操作剪贴板和页面跳转。投递结果未知时，入口只打开会话供核对。
 
 Reconcile 建立投递后，Host 持有可关闭、可恢复的 Stream 消费任务，Runner 只进行生命周期
 协调与失败重试。Stream 追加不通过 Watch 唤醒 Output。投递按 750ms 节奏合并更新，
@@ -85,7 +83,7 @@ Chief 生产 Stream 与 Output 投递是独立生命周期。Chief 自行完成�
 
 失败日志记录 Output ID 和安全提取的诊断，Lark 另记录目的地、分片、平台错误码、HTTP 状态或网络错误码。SDK 请求配置、凭证、消息正文和自由文本不写入日志或 Output.status。
 
-Address.muted 对原文、分片及进度卡均生效；Immediate Input 对应的 Output 由 Reconcile 在原地址投递固定禁言提示，其它禁言 Output 转投 Me 的默认地址，详见 [披露边界](disclosure.md)。Chief 提交 raw Output，实际 target/stream 调整只保存在 status.delivery。群成员使用持续观察积累的 Address.people。Lark 长消息继续使用逐段回执和稳定的 provider UUID；重启后 sending 可继续投递。网络超时可能发生在远端接受之后，稳定 UUID 与本地回执降低重复风险，但不能超出提供方的去重保证。已保存的 target 让待发 Output 在 Topic 删除后仍可完成投递。进展卡片消费实际 Stream；私密 Me 地址可显示 Stream 内的思考、工具与正文；外部地址等待完整披露检查，工具过程同样来自经过选择的邮件。
+Address.muted 对原文、分片及进度卡均生效。群成员使用持续观察积累的 Address.people。Lark 长消息继续使用逐段回执和稳定的 provider UUID；重启后 sending 可继续投递。网络超时可能发生在远端接受之后，稳定 UUID 与本地回执降低重复风险，但不能超出提供方的去重保证。已保存的 target 让待发 Output 在 Topic 删除后仍可完成投递。进展卡片消费实际 Stream；私密 Me 地址可显示 Stream 内的思考、工具与正文；外部地址等待完整披露检查，工具过程同样来自经过选择的邮件。
 
 需求平台评论发送使用独立的 Host 投递器。没有已确认的提供方幂等键时，发送中断或超时进入 uncertain；匹配目标、正文及持久投递记录的回读可以确认成功，自动重发停止。详情见 [需求平台](../connector/requirements.md)。
 
@@ -137,7 +135,7 @@ Topic 的 `spec.address?: AddressRef` 只在创建时从首个 Channel Input 初
 
 `Output.receivers` 是可选的 Person 资源引用列表，与 Input.sender 使用相同引用结构。它记录内容说给谁，target 记录送到哪里：可以在同一个群回复多人，也可以把多处信息整理后向另一个地址的负责人汇报。显式 receivers 覆盖直接回复的默认值，空列表表示不指定个人；仅关联 inputIds 不推导收件人。显式收件人不改变投递数量、不添加群内 @。默认通知固定接收人为 Me，由应用结合所选 Channel 解析其平台身份；其他收件人可以通过 to 与 channelId 解析私聊位置，或明确提供 target。
 
-Channel 地址在 Output 持久化之前还要通过实际投递配置校验：未启用 Lark 或 appId 与机器人 Channel 不一致时拒绝创建，ResourceClient 的组合事务整笔回滚。Connector 观察身份不等于机器人发送身份，不能直接替换 appId 来猜一个可达地址。
+Output 创建时校验原 Address 的精确身份；投递时检查对应 Channel 是否可用。Connector 观察身份不等于机器人发送身份，不能直接替换 appId 来猜一个可达地址。
 
 地址选择遵循“明确规则 → Agent 判断 → 默认联系 Me”的顺序。多个 immediate 地址冲突或缺失时，不从其中猜一个群；Agent 可以明确选择，无法确定则默认联系 Me。显式指定的无效 target 或缺少 source 的 respondToInputId 仍返回错误，不悄悄改投其他地址。可以为多个 Input 合并生成一个 Output，也可以不关联 Input 而主动通知。Chief 提示词保留当前 Input 地址与 Topic 的来源地址供明确选路；默认通知按 Channel 配置发送，不将 Topic 的来源地址当成默认出口。
 

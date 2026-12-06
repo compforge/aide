@@ -2,7 +2,6 @@ import { aideErrorDetails } from "@compforge/aide-common";
 import { outputPolicy, type OutputPolicy } from "./config.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import type { StreamReader } from "@compforge/aide-plugin";
-import { isMuteMail } from "../stream/notices.ts";
 import { Addresses } from "../address/service.ts";
 import { deliveryFailure, type DeliveryFailure } from "@compforge/aide-connector";
 import { nextDeliveryAt } from "./frequency.ts";
@@ -13,7 +12,7 @@ import type { Logger } from "pino";
 import type { OutputStore } from "./store.ts";
 import { type Output, type OutputReconcileResult, type OutputStatus } from "./model.ts";
 
-export type OutputMessage = { id: string; target: Address; stream: StreamReader; permitMuted?: boolean };
+export type OutputMessage = { id: string; target: Address; stream: StreamReader };
 export interface OutputTransport {
   replay: "idempotent" | "once";
   streaming?: boolean;
@@ -148,8 +147,7 @@ export class OutputDelivery {
         if (!output.status.delivery) return { requeueAfterMs: 1000 };
         const delivery = output.status.delivery;
         const content = delivery.operation?.snapshot ?? this.store.streams.get(delivery.stream).status;
-        const notice = isMuteMail(this.store, output);
-        if (new Addresses(this.store.storage.home).read(delivery.address).spec.muted && !notice) throw new Error("Address was muted before transport dispatch");
+        if (new Addresses(this.store.storage.home).read(delivery.address).spec.muted) throw new Error("Address was muted before transport dispatch");
         if (!delivery.operation && content.phase === "open" && (!transport.streaming || content.lastSeq === (delivery.confirmedSeq ?? 0))) {
           await this.store.streams.wait(delivery.stream, content.lastSeq, this.stopping.signal);
           continue;
@@ -161,7 +159,7 @@ export class OutputDelivery {
         const operation = this.store.get(id)!.status.delivery!.operation!;
         const stream = this.store.streams.reader(delivery.stream, operation.snapshot);
         dispatching = true;
-        const receipt = await transport.send({ id, target, stream, permitMuted: notice });
+        const receipt = await transport.send({ id, target, stream });
         dispatching = false;
         if (!this.store.get(id) || this.store.get(id)?.metadata.deletionTimestamp) return {};
         this.store.confirm(id, receipt);

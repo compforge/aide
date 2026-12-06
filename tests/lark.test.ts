@@ -1,5 +1,4 @@
 import { mailReader } from "./stream-fixture.ts";
-import { MUTED_OUTPUT_TEXT } from "../plugins/personal/stream/notices.ts";
 import { fixtureCanSpeak } from "./address-fixture.ts";
 import { allowAddress } from "./address-fixture.ts";
 import { transportFixture } from "./output-fixture.ts";
@@ -476,19 +475,14 @@ test("Lark preserves adapter retry semantics and resumes only unconfirmed parts 
 });
 
 
-test("Muted Lark sends only the courier-authorized system mail and preserves its receipt across restart", async t => {
-  const home = mkdtempSync(join(tmpdir(), "aide-lark-muted-notice-"));
+test("Muted Lark refuses text delivery at dispatch", async t => {
+  const home = mkdtempSync(join(tmpdir(), "aide-lark-muted-"));
   const aide = { canSpeak: () => false, receive: async () => { throw new Error("unused"); } };
   const { transport, sent } = fakeTransport();
-  let channel = new LarkChannel(home, "cli_test", aide, transport, log);
+  const channel = new LarkChannel(home, "cli_test", aide, transport, log);
   t.after(async () => { await channel.close(); rmSync(home, { recursive: true, force: true }); });
-  const message = { id: "notice", target: larkAddress("cli_test", "oc_chat"), stream: mailReader("completed", 1, "", MUTED_OUTPUT_TEXT), permitMuted: true };
-  await assert.rejects(channel.send({ ...message, permitMuted: false }));
+  await assert.rejects(channel.send({ id: "reply", target: larkAddress("cli_test", "oc_chat"), stream: mailReader("completed", 1, "", "正文") }));
   assert.equal(sent.length, 0);
-  await channel.send(message);
-  await channel.close(); channel = new LarkChannel(home, "cli_test", aide, transport, log);
-  await channel.send(message);
-  assert.equal(sent.length, 1); assert.equal(sent[0]!.text, MUTED_OUTPUT_TEXT); assert.equal(sent[0]!.chatId, "oc_chat");
 });
 
 /** @case Typed p2p mentions discover scoped human contacts before Chief sees the request. */
