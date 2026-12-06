@@ -97,11 +97,11 @@ export function gateReadTools(store: Store, active: () => unknown): ToolDefiniti
       parameters: Type.Object({ id: text, offset }),
       async execute(_id, { id, offset = 0 }) {
         const matter = store.resources.find<OngoingSpec, OngoingStatus>(ONGOING_TYPE, id);
-        if (matter && !matter.metadata.deletionTimestamp) return snapshotResult({ kind: "ongoing", uid: matter.metadata.uid, version: matter.metadata.resourceVersion }, { id, ...pageText(ongoingView(matter), offset) });
+        if (matter && !matter.metadata.deletionTimestamp) return snapshotResult({ kind: "ongoing", uid: matter.metadata.uid, version: matter.metadata.resourceVersion }, { id, citation: ongoingView(matter).citation, ...pageText(ongoingView(matter), offset) });
         const work = DELEGATED_WORK_TYPES.map(type => store.resources.find<WorkSpec, WorkAgentStatus>(type, id)).find(Boolean);
         if (!work || work.metadata.deletionTimestamp) throw new Error("Work is unavailable");
         const value = store.toWork(work);
-        return snapshotResult({ kind: value.kind, uid: work.metadata.uid, version: value.revision }, { id, url: topicURL(value.topicId), ...pageText(value, offset) });
+        return snapshotResult({ kind: value.kind, uid: work.metadata.uid, version: value.revision }, { id, citation: value.citation, url: topicURL(value.topicId), ...pageText(value, offset) });
       } }),
   ];
   return tools.map(t => ({ ...t, execute: (...args: Parameters<typeof t.execute>) => { active(); return t.execute(...args); } }));

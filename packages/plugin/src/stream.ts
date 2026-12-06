@@ -5,7 +5,7 @@ export type StreamRef = ResourceRef & { uid: string };
 /** The protocol owner interprets records; the store only persists ordered JSON. */
 export interface StreamEvent { kind: string; payload: unknown }
 export interface StreamRecord extends StreamEvent { seq: number }
-export interface StreamReference { apiVersion: string; kind: string; uid: string; version: string; contentVersion?: string }
+export interface StreamReference { apiVersion: string; kind: string; uid: string; version: string; contentVersion?: string; disclosureNoteUid?: string }
 export interface StreamStatus {
   phase: "open" | "completed" | "interrupted";
   lastSeq: number;

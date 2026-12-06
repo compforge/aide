@@ -1,3 +1,4 @@
+import { workEvidence } from "../work/evidence.ts";
 import { isProcessingRoot } from "../topic/boundary.ts";
 import { DeliveryError, deliveryFailure } from "@compforge/aide-connector";
 import { deliveryEndpoint } from "../address/locator.ts";
@@ -88,7 +89,17 @@ export class OutputDisclosure {
       if (subject.kind === "Topic") return subject;
       return subject.status.topic ? get<TopicSpec, TopicStatus>(subject.status.topic) : undefined;
     };
-    for (const ref of privateMe ? [] : this.store.streams.get(output.spec.stream).status.references) {
+    const stream = this.store.streams.get(output.spec.stream).status;
+    if (!privateMe && stream.phase === "interrupted" && stream.error?.startsWith("Unknown inline reference ")) refusal ||= stream.error;
+    const references = privateMe ? [] : stream.references;
+    for (const ref of references) {
+      if (["Task", "Routine", "Ongoing"].includes(ref.kind)) {
+        const work = workEvidence(this.store.resources, ref.kind, ref.uid);
+        dependencies.push([ref, work?.version]);
+        if (!work || work.apiVersion !== ref.apiVersion || work.version !== ref.version) refusal ||= "Work changed since generation";
+        if (!references.some(n => n.kind === NOTE_TYPE.kind && n.uid === ref.disclosureNoteUid)) refusal ||= "Work fact requires its cited disclosure Note";
+        continue;
+      }
       if (ref.kind !== NOTE_TYPE.kind || ref.apiVersion !== NOTE_TYPE.apiVersion) { refusal ||= "Unsupported disclosure reference"; continue; }
       const note = this.store.resources.page<NoteResource["spec"], NoteResource["status"]>(NOTE_TYPE, { namespace: "v1", limit: 1, matchIndex: { name: "uid", value: ref.uid } }).items[0];
       dependencies.push([ref, note && [note.metadata.uid, note.metadata.deletionTimestamp, note.spec, note.status.updatedAt]]);

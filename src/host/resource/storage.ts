@@ -238,6 +238,15 @@ export class ResourceStorage {
     (resource as { spec: unknown }).spec = definition.schema.spec.parse(resource.spec);
     (resource as { status: unknown }).status = definition.schema.status.parse(resource.status);
   }
+  getByUid<S, T>(scope: string, type: ResourceType, uid: string): Resource<S, T> | undefined {
+    this.assertPrepared(scope, type);
+    const row = this.db.prepare("SELECT data FROM resources WHERE scope=? AND uid=? AND kind=?").get(scope, uid, kindKey(type));
+    if (!row) return;
+    const resource = (JSON.parse(row.data as string) as StoredResource).object;
+    if (resource.apiVersion !== type.apiVersion || resource.kind !== type.kind) return;
+    this.parse(scope, resource);
+    return resource as Resource<S, T>;
+  }
   /** @spec Validators read transaction-local dependencies without turning observations into writes.
    * @link docs/plugin/resource.md#事务与删除
    * @case tests/resource-definition.test.ts
@@ -245,15 +254,7 @@ export class ResourceStorage {
   private validationContext(scope: string): ResourceValidationContext {
     return {
       page: <S, T>(type: ResourceType, options: ResourcePageOptions) => this.page<S, T>(scope, type, options),
-      get: <S, T>(type: ResourceType, uid: string) => {
-        this.assertPrepared(scope, type);
-        const row = this.db.prepare("SELECT data FROM resources WHERE scope=? AND uid=? AND kind=?").get(scope, uid, kindKey(type));
-        if (!row) return;
-        const resource = (JSON.parse(row.data as string) as StoredResource).object;
-        if (resource.apiVersion !== type.apiVersion || resource.kind !== type.kind) return;
-        this.parse(scope, resource);
-        return resource as Resource<S, T>;
-      },
+      get: <S, T>(type: ResourceType, uid: string) => this.getByUid<S, T>(scope, type, uid),
       list: <S, T>(type: ResourceType, options?: Parameters<ResourceValidationContext["list"]>[1]) => {
         this.assertPrepared(scope, type);
         if (options?.matchIndex && !this.definition(scope, type).indexes?.[options.matchIndex.name])

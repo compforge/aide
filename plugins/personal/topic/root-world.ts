@@ -1,3 +1,4 @@
+import { citationInstructions, citationList, citations, legacyNotes } from "../output/citation.ts";
 import { resourceWorld } from "../execution/world.ts";
 import type { TopicResource } from "./model.ts";
 import { WorkService } from "../work/service.ts";
@@ -23,7 +24,6 @@ import { recentInvitations } from "../input/invitations.ts";
 import { gateReadTools } from "./global-read-tools.ts";
 
 const text = Type.String({ minLength: 1 });
-const citations = Type.Array(Type.Object({ uid: text, version: text }), { maxItems: 100 });
 const result = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }], details: {} });
 const tool = <T extends TSchema>(value: ToolDefinition<T>): ToolDefinition<T> => value;
 
@@ -61,12 +61,12 @@ export function rootWorld(topic: TopicResource, sessionId: string | undefined, c
     tool({ name: "append_input", label: "Invite or address a Chief", description: "Address the Chief of a domain Topic with an Immediate Input, using the original Gate inputId. Send original words once. For a clarification set continueFrom to a previous delegated inputId of this matter. Optional text supplies earlier context (e.g. the repo URL); keep user requirements separate. The receipt confirms invitation only. Once invited, let the domain reply in the original conversation.",
       parameters: Type.Object({ inputId: text, topicUid: text, continueFrom: Type.Optional(text), text: Type.Optional(Type.String({ minLength: 1, maxLength: 16000 })) }),
       async execute(_id, args) { const receipt = appendGateInput(store, current(), args); log.info({ ...receipt, sourceInputId: args.inputId }, "Gate Input forwarded"); return result(receipt); } }),
-    tool({ name: "say", label: "Reply in Gate", description: "Reply to Me in the original direct conversation; specify respondToInputId when needed. With an active live Output, write assistant text instead of duplicating that reply. Acceptance does not prove delivery.",
-      parameters: Type.Object({ text, notes: Type.Optional(citations), respondToInputId: Type.Optional(text) }),
+    tool({ name: "say", label: "Reply in Gate", description: "Reply to Me in the original direct conversation; specify respondToInputId when needed. With an active live Output, write assistant text instead of duplicating that reply. Acceptance does not prove delivery. Use references in the order of the inline markers. " + citationInstructions,
+      parameters: Type.Object({ text, references: Type.Optional(citationList), notes: Type.Optional(legacyNotes), respondToInputId: Type.Optional(text) }),
       async execute(id, args) { const gate = current(); return result(await say(plugins.executionVerbs(gate.status.execution!.id, { topicId: gate.spec.id }), { ...args, idempotencyKey: id })); } }),
-    tool({ name: "cite_output", label: "Cite live reply", description: "Attach all Notes used by the live reply, including summary Notes. Copy exact uid/version from read tools. Citations preserve disclosure and provenance for the entire Stream.",
-      parameters: Type.Object({ notes: citations }),
-      async execute(_id, args) { return result(mail.cite(current().status.execution!.id, args.notes)); } }),
+    tool({ name: "cite_output", label: "Cite live reply", description: "Register references before writing the supported claim. Use the exact [ref_N] markers returned by this live Stream. " + citationInstructions,
+      parameters: Type.Object({ references: Type.Optional(citationList), notes: Type.Optional(legacyNotes) }),
+      async execute(_id, args) { return result(mail.cite(current().status.execution!.id, citations(args))); } }),
   ];
   const background = async () => {
     const gate = current();

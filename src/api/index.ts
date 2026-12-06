@@ -1,3 +1,5 @@
+import { workEvidence } from "../../plugins/personal/work/evidence.ts";
+import { noteVersion } from "../../plugins/personal/note/model.ts";
 import { gateParticipants, GateParticipantChanged } from "../../plugins/personal/topic/participants.ts";
 import { INPUT_ORIGINS } from "../../plugins/personal/input/model.ts";
 import { OngoingInputUnavailable } from "../../plugins/personal/work/service.ts";
@@ -192,6 +194,21 @@ export function httpChannel(aide: WebService, log: Logger, settings?: ChannelSet
           if (!(error instanceof OngoingInputUnavailable)) throw error;
           if (error.reason === "closed") json(response, 409, { error: "该事项已关闭。" });
           else json(response, 404, { error: "该事项已不存在。" });
+        }
+        return;
+      }
+      if (request.method === "GET" && url.pathname === "/gate/evidence") {
+        const { kind, uid, version } = z.object({ kind: z.enum(["Note", "Task", "Routine", "Ongoing"]), uid: z.string().min(1), version: z.string().min(1) }).parse(Object.fromEntries(url.searchParams));
+        await aide.start();
+        const store = aide.topics.resources;
+        if (kind === "Note") {
+          const note = store.storage.getByUid<NoteSpec, NoteStatus>(store.scope, NOTE_TYPE, uid);
+          if (!note || note.metadata.deletionTimestamp) { json(response, 404, { error: "引用来源已不可用" }); return; }
+          json(response, 200, { title: noteView(note).name, text: note.spec.text, changed: noteVersion(note) !== version });
+        } else {
+          const work = workEvidence(store, kind, uid);
+          if (!work) { json(response, 404, { error: "引用来源已不可用" }); return; }
+          json(response, 200, { title: work.title, text: work.text, changed: work.version !== version });
         }
         return;
       }
