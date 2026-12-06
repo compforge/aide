@@ -335,7 +335,7 @@ export class Aide {
 
   async validateDefaultAddress(ref: AddressRef): Promise<void> {
     const audience = await this.outputAudience(ref);
-    if (audience.unavailable || !audience.private || !audience.people.length || audience.people.some(p => !isMe(p.spec, this.meMarks)))
+    if (audience.unavailable || audience.deliveryUnavailable || !audience.private || !audience.people.length || audience.people.some(p => !isMe(p.spec, this.meMarks)))
       throw new Error("Default Address must be a private, available destination for Me");
     const contacts = await Promise.all(audience.people.map(person => this.persons.read(person.metadata.name, person.metadata.uid)));
     if (!contacts.some(person => person.contacts.some(contact => contact.ref.uid === ref.uid)))
@@ -350,10 +350,15 @@ export class Aide {
 
   canSpeak(target: import("@compforge/aide-plugin").Address): boolean { return this.addresses.canSpeak(target); }
 
-  private async outputAudience(ref: AddressRef) {
-    try { assertChannelDelivery(this.addresses.endpoint(ref), enabledLarkApps(this.options.config?.channels ?? {})); }
-    catch { return { people: [], private: false, unavailable: "Destination Channel is disabled or unavailable" }; }
-    return this.addresses.audience(ref);
+  canShareOutput(output: import("../plugins/personal/output/model.ts").Output): boolean {
+    return this.disclosure.permitsContent(output, this.addresses.audience(output.spec.target));
+  }
+
+  private async outputAudience(ref: AddressRef): Promise<import("../plugins/personal/output/disclosure.ts").OutputAudience> {
+    const audience = this.addresses.audience(ref);
+    if (audience.muted === undefined) return audience; // The original Address no longer resolves.
+    const route = this.outputStore.deliveryCapability(ref);
+    return route.configured === false ? { ...audience, deliveryUnavailable: route.reason } : audience;
   }
 
   private async initializePeople() {

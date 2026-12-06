@@ -1,4 +1,5 @@
-import { webCitationText } from "../../stream/citations.ts";
+import { copyText } from "../shared/clipboard.ts";
+import { plainCitationText, webCitationText } from "../../stream/citations.ts";
 import { updateMarkdown } from "../shared/markdown.ts";
 import './style.css';
 import { byId as $, element as node } from '../shared/dom.ts';
@@ -61,7 +62,7 @@ function renderList(result: OutputListView) {
     if (selected?.id === output.id) link.setAttribute('aria-current', 'page');
     link.append(node('strong', output.preview), node('span', `${output.topic.label} · ${time(output.at)}`, 'muted'),
       node('span', `原定：${output.receivers.map(r => r.label).join('、') || '未指定个人'} → ${output.address.label}`, 'muted'),
-      node('span', `披露：${disclosureLabels[output.disclosure]} · 投递：${statusLabels[output.phase]}`, 'muted'));
+      node('span', `披露：${disclosureLabels[output.disclosure]} · 自动投递：${statusLabels[output.phase]}`, 'muted'));
     if (output.actualAddress && output.actualAddress.ref.uid !== output.address.ref.uid)
       link.append(node('span', `实际地址：${output.actualAddress.label}`, 'muted'));
     if (output.wait) link.append(node('span', `${output.wait.label} · ${time(output.wait.until)}`, 'muted'));
@@ -102,6 +103,30 @@ function fact(section: string, label: string, value: string | Node | Node[] | un
   else dd.append(value);
   $(section).append(node('dt', label), dd);
 }
+function renderConversation(detail: OutputDetailView) {
+  const container = $('output-conversation');
+  container.replaceChildren();
+  const action = detail.conversationAction;
+  if (!action) return;
+  const open = node('a', '打开' + action.place + '核对');
+  open.href = action.url;
+  if (action.verify) { container.append(open); return; }
+  const button = node('button', '复制正文并打开' + action.place);
+  button.type = 'button';
+  const feedback = node('span');
+  feedback.setAttribute('role', 'status');
+  button.onclick = async () => {
+    try {
+      await copyText(plainCitationText(detail.text, detail.references));
+      feedback.textContent = '正文已复制';
+      window.location.assign(action.url);
+    } catch {
+      open.textContent = '打开' + action.place;
+      feedback.replaceChildren('复制失败，请手动复制正文。', open);
+    }
+  };
+  container.append(button, feedback);
+}
 function renderDetail(detail: OutputDetailView) {
   const encoded = JSON.stringify(detail);
   if (encoded === lastDetail) return;
@@ -111,8 +136,9 @@ function renderDetail(detail: OutputDetailView) {
   for (const id of ['facts', 'intent', 'check', 'delivery', 'provenance']) $('output-' + id).replaceChildren();
   fact('output-facts', '创建时间', time(detail.at));
   fact('output-facts', 'Topic', refNode(detail.topic));
-  fact('output-facts', '投递状态', statusLabels[detail.phase]);
+  fact('output-facts', '自动投递状态', statusLabels[detail.phase]);
   updateMarkdown($('output-text'), webCitationText(detail.text, detail.references));
+  renderConversation(detail);
   $('output-think').textContent = detail.process;
   $('output-delivered-think').textContent = detail.delivery?.process ?? '';
   fact('output-facts', '生成状态', detail.stream.phase);

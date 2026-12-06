@@ -1,3 +1,7 @@
+import type { AddressSpec, AddressStatus } from "../../plugins/personal/address/model.ts";
+import { INPUT_TYPE, type InputSpec, type InputStatus } from "../../plugins/personal/input/model.ts";
+import { larkEndpoint } from "../channel/address.ts";
+import { deliveryEndpoint } from "../../plugins/personal/address/locator.ts";
 import { mailProcess } from "../channel/mail.ts";
 import { mailView } from "../../plugins/personal/stream/writer.ts";
 import type { ResourceRef, Resource } from "@compforge/aide-plugin";
@@ -42,6 +46,51 @@ export function outputFilters(aide: WebService) {
     .sort((a, b) => a.label.localeCompare(b.label) || a.value.localeCompare(b.value));
   return { topics: options(facets.topics), receivers: options(facets.receivers), addresses: options(facets.addresses) };
 }
+/** Use only the pinned reply's provider link. A related Input may belong to a different conversation. */
+function originalMessageLink(aide: WebService, spec: Output["spec"], endpoint: NonNullable<ReturnType<typeof larkEndpoint>>) {
+  const resources = aide.topics.inputStore.resources;
+  const messageId = spec.replyToMessageId ?? spec.replyTo?.messageId;
+  const inputs = spec.replyTo ? [[spec.replyTo.input.name, spec.replyTo.input.uid] as const] : Object.entries(spec.inputUids ?? {});
+  if (!messageId) return;
+  for (const [name, uid] of inputs) {
+    const input = resources.storage.getByUid<InputSpec, InputStatus>(resources.scope, INPUT_TYPE, uid);
+    if (!input || input.metadata.name !== name || input.metadata.deletionTimestamp || input.spec.source?.uid !== spec.target.uid) continue;
+    const evidence = input.spec.observation;
+    const msg = evidence?.message as { id?: string; chatId?: string; threadId?: string; url?: string; deleted?: boolean } | undefined;
+    if (evidence?.provider !== "lark" || evidence.accountId !== endpoint.appId || msg?.id !== messageId
+      || msg.chatId !== endpoint.receiveId || msg.deleted || typeof msg.url !== "string") continue;
+    const link = URL.parse(msg.url);
+    if (!link || link.username || link.password || !["https://applink.feishu.cn", "https://applink.larksuite.com"].includes(link.origin)) continue;
+    const p = link.searchParams;
+    const positioned = link.pathname === "/client/chat/open" && p.get("openChatId") === msg.chatId && p.has("position");
+    const thread = link.pathname === "/client/thread/open" && !!msg.threadId && p.get("openchatid") === msg.chatId
+      && p.get("openthreadid") === msg.threadId && p.has("thread_position");
+    if (positioned || thread || (link.pathname === "/client/message/link/open" && p.get("token")))
+      return link.href;
+  }
+}
+
+function conversationAction(aide: WebService, output: Output, complete: boolean) {
+  const { spec, status } = output;
+  if (status.phase !== "failed" && status.phase !== "uncertain") return;
+  if (status.delivery && status.delivery.address.uid !== spec.target.uid) return;
+  const resources = aide.addresses.resources;
+  const address = resources.storage.getByUid<AddressSpec, AddressStatus>(resources.scope, spec.target, spec.target.uid);
+  if (!address || address.metadata.name !== spec.target.name || address.metadata.deletionTimestamp || address.status.retiring) return;
+  const endpoint = larkEndpoint(deliveryEndpoint(address));
+  if (!endpoint) return;
+  const verify = status.phase === "uncertain" || !!status.delivery?.confirmedSeq || !!status.receipt;
+  if (!verify && (!complete || status.disclosure?.decision !== "allowed" || !aide.canShareOutput(output))) return;
+
+  const message = originalMessageLink(aide, spec, endpoint);
+  if (message) return { url: message, place: "原消息", verify };
+  const person = endpoint.receiveIdType === "open_id";
+  if (!(person ? /^ou_[a-zA-Z0-9_-]+$/ : /^oc_[a-zA-Z0-9_-]+$/).test(endpoint.receiveId)) return;
+  const params = new URLSearchParams({ [person ? "openId" : "openChatId"]: endpoint.receiveId });
+  const place = address.spec.type === "direct" || person ? "私聊" : address.spec.type === "group" ? "群聊" : "会话";
+  return { url: "https://applink.feishu.cn/client/chat/open?" + params, place, verify };
+}
+
 /**
  * @spec Original intent and actual delivery remain separate; current state is not a historical attempt log.
  * @link docs/personal/output.md#web-查询
@@ -52,7 +101,7 @@ export function outputDetail(aide: WebService, id: string, uid?: string) {
   if (!output || output.metadata.deletionTimestamp || (uid !== undefined && uid !== output.metadata.uid)) return;
   const { spec, status } = output;
   const raw = mailView(store, output), actual = status.delivery?.stream.uid === spec.stream.uid ? raw : mailView(store, output, true);
-  return { ...summary(aide, output, actual), text: raw.text, think: raw.think, process: mailProcess(raw), stream: { ref: spec.stream, ...raw }, target: spec.target, disclosureDetail: status.disclosure,
+  return { ...summary(aide, output, actual), conversationAction: conversationAction(aide, output, raw.phase === "completed" && !!raw.text.trim()), text: raw.text, think: raw.think, process: mailProcess(raw), stream: { ref: spec.stream, ...raw }, target: spec.target, disclosureDetail: status.disclosure,
     delivery: status.delivery && { ...status.delivery, text: actual.text, think: actual.think, process: mailProcess(actual), streamStatus: actual, receivers: [...status.delivery.receivers].map(ref => reference(aide, ref)) },
     receipt: status.receipt, work: spec.work && reference(aide, spec.work), purpose: spec.purpose, producer: spec.producer ? reference(aide, spec.producer) : spec.executionId || spec.createdBy ? reference(aide, spec.topic) : undefined, executionId: spec.executionId,
     createdBy: spec.createdBy, references: raw.references, notes: raw.references.filter(r => r.kind === "Note"), inputs: (spec.inputIds ?? []).map(id => {

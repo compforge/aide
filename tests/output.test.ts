@@ -169,20 +169,18 @@ test("Lark sends to explicit Output target after Topic deletion and reuses retry
 });
 
 
-/** @case A Connector app cannot masquerade as a configured bot; rejected publication rolls back business changes too. */
-test("Output admission rejects disabled or mismatched Lark targets before persistence", async t => {
+test("Unconfigured Lark destinations retain their own identity; stale targets still roll back admission", async t => {
   const f = await setup(t);
-  const bad = { ...f.spec(), target: larkAddress("connector-app", "chat") };
-  assert.throws(() => composeMail(f.outputs, "owner", "wrong-app", bad), /No configured Channel/);
-  assert.throws(() => composeMail(new OutputStore(f.root), "owner", "disabled", { ...f.spec(), target: larkAddress("app", "chat") }), /disabled/);
+  const target = larkAddress("connector-app", "chat");
+  const retained = composeMail(f.outputs, "owner", "unconfigured", { ...f.spec(), target });
+  assert.deepEqual(f.outputs.destination(retained), target);
+  assert.equal(f.outputs.deliveryCapability(retained.spec.target).configured, false);
   await assert.rejects(f.client.commit([
     { operation: "patchStatus", resource: f.topic, patch: { idleReviewCount: 99 } },
-    { operation: "create", type: OUTPUT_TYPE, name: "atomic", spec: bad },
-  ]), /No configured Channel/);
+    { operation: "create", type: OUTPUT_TYPE, name: "atomic", spec: { ...retained.spec, target: { ...retained.spec.target, uid: "replaced" } } },
+  ]));
   assert.notEqual(f.topics.resource("topic")!.status.idleReviewCount, 99);
-  assert.equal(f.outputs.list().length, 0);
   assert.equal(f.outputs.storage.hasReceipt("output:atomic"), false);
-  assert.ok(composeMail(f.outputs, "owner", "valid", { ...f.spec(), target: larkAddress("app", "chat") }));
 });
 
 /** @case Reconciliation of one failed Output cannot hold later Outputs behind a global scan. */

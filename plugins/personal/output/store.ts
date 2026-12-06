@@ -99,7 +99,7 @@ export class OutputStore {
       if (saved.fingerprint !== fingerprint) throw new Error("Output identity already exists with different content or owner");
       throw new Error("Output was already created and reclaimed; do not recreate delivery");
     }
-    this.validateTarget(endpoint);
+    if (!larkEndpoint(endpoint)) this.validateTarget(endpoint);
     // Preserve admission order even for same-ms outputs and after restart.
     const latest = this.storage.db.prepare("SELECT max(created) AS at FROM resources WHERE kind='aide.dev/Output'").get()?.at as string | null;
     const at = new Date(Math.max(Date.now(), latest ? Date.parse(latest) + 1 : 0)).toISOString();

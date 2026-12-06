@@ -73,7 +73,7 @@ upsert_note 回执返回 noteId、uid、version 和实际生效的 sensitivity/v
 
 写入引用时核对 Note 读取版本，并单独固定引用 Note 的正文指纹。发送前读取当前分类：分类变化触发重新计算，正文修改或 Note 回收导致引用失效。`status.disclosure.policy` 保存本次计算结果，fingerprint 标识材料、组织关系、人物与实际受众等依赖。
 
-Reconciler 按 Note 引用有效性、当前分类、Address 已知参与者与禁言设置决定实际投递。它将 Stream 内容视为不透明邮件，不解析正文、思考或工具结果，不调用审核模型，也不以内容长度决定权限。无有效引用、没有已知参与者、失效人物、地址禁言或权限不足时执行相应转投或提示策略。引用完整性由 Agent 负责，元数据检查不证明内容受到引用支持。Channel 按平台限制处理展示与消息分段。
+Reconciler 按 Note 引用有效性、当前分类、Address 已知参与者与禁言设置决定实际投递。它将 Stream 内容视为不透明邮件，不解析正文、思考或工具结果，不调用审核模型，也不以内容长度决定权限。引用、参与者身份及权限决定正文能否披露。禁言与 Channel 配置决定 Aide 能否自动投递。引用完整性由 Agent 负责，元数据检查不证明内容受到引用支持。Channel 按平台限制处理展示与消息分段。
 
 Web 是 Me 的私有界面。Lark 私聊按 app/open_id 或已观察的私聊人物解析；群聊按 Address.people 的已知参与者检查，不要求完整名单、不额外请求所有群成员。这是用户选择的近似边界，未知旁观者、机器人和转发不在保证内。Address 不另设 sensitivity / visibility，内容分类来自 Note，人物权限来自 clearance；参见 [Address](address.md)。
 
@@ -83,11 +83,9 @@ Web 是 Me 的私有界面。Lark 私聊按 app/open_id 或已观察的私聊人
 
 Output Reconciler 是检查、投递和重试的唯一协调者。底座按资源串行、不同资源并发，并负责错误退避和重启恢复。Channel/Connector 仅提供具体目的地的 transport，不遍历 Output，也不维护业务重试定时器。Lark 管理入站与固定错误提示，进度卡仅消费 Reconciler 选定的实际 Stream。
 
-Chief 只提交 raw Output，Reconciler 根据策略选择实际 target/stream，允许则投递原文。原目标禁言时，关联的精确 Input UID 中存在 Immediate Input（包括 Channel 的默认 Immediate）才将实际正文替换为固定话术“我当前被禁言。如需听我发言，请解除该地址的禁言。”，发送到原计划被禁言的 Address，保留回复坐标；不携带原文、引用材料或其它生成内容。实际投递持久化 notice=muted，投递层验证固定系统邮件的 UID、Output owner 与终态后，向 Channel 提供禁言许可；无需通过解析正文识别提示。原 spec 与 Address.muted 保持不变。Input 缺失、UID 不符、Normal、Deferred 或没有关联 Input 时均不获得这一例外。
+原目标禁言或缺少飞书 Channel 时，Reconciler 保留原 Output，停止自动发送。首次尝试前记录 failed 和原因；已有尝试时需核对外部回执。Web 详情仅在完整正文可向当前目标披露时提供复制并打开会话的入口。已终止的投递不会因解除禁言或重启而恢复。
 
-非 Immediate Output 遇到禁言时改投 Me 的 defaultAddress，复用 raw Stream。其它拒绝在同一 Output 上创建替换 Stream，通过 defaultAddress 私下通知 Me：“原计划给谁发什么、因为什么未发送”。不新建通知 Output。默认地址暂不可用时保留 pending/error，由此 Output 自己重试，不阻断其它 Output。
-
-异步解析受众或回退目的地后重新核对依赖；transport 准备完成后再检查一次，再记录 sending 并调用发送。被拒绝的原意图不会因权限放宽自动恢复外发；已经保存的禁言提示在 Input 回收、解除禁言或重启后仍只重试该提示。开始尝试后实际正文、目的地与接收者不可改变；变化使原投递无法继续时转 uncertain，核对外部回执。
+其它披露拒绝沿用同一 Output 的替换 Stream，通过 defaultAddress 私下通知 Me 原计划和原因。异步解析受众或回退地址后重新核对依赖；开始尝试后实际正文、目的地与接收者不可改变。
 
 幂等 transport 使用同一 Output ID 重试；Lark 按稳定分段 UUID 和本地回执续传。非幂等 transport 发送结果未知或进程中断后转 uncertain，不盲目重发或转投。Requirement 回读匹配目标、正文和投递标记后可恢复 delivered。提供方去重窗口之外不能承诺恰好一次。送达清理 lastError，运行时掌管退避时间，Output 不另存 nextAttemptAt。
 

@@ -259,7 +259,7 @@ export class LarkChannel implements TopicLocator<{ chatId: string; threadId?: st
     const content = readAgentStream(message.stream, this);
     const privateUrl = this.transport.cards || content.references.length ? await this.processLink?.(message) : undefined;
     const text = plainCitationText(content.text, content.references, privateUrl);
-    if (this.transport.cards && !message.permitMuted) {
+    if (this.transport.cards) {
       const view: LarkProgress = { id: `output:${message.id}`, phase: content.phase === "open" ? "running" : content.phase === "completed" ? "done" : "failed",
         think: Array.from(content.think).slice(-2000).join(""), content: Array.from(text).slice(0, 4000).join(""), overflow: Array.from(text).length > 4000, messageIds: [] };
       view.process = processPreview(view.phase, [{ type: "thought", content: content.think }, ...content.tools.map(t => ({ type: "tool", content: t.title ?? t.toolCallId, status: t.status ?? undefined }))]);
@@ -283,7 +283,7 @@ export class LarkChannel implements TopicLocator<{ chatId: string; threadId?: st
     for (const [index, text] of textParts(body).entries()) {
       const id = this.deliveryId(message.id, index);
       if (this.state.delivered.includes(id)) continue;
-      try { if (!this.aide.canSpeak(message.target) && !message.permitMuted) throw new Error("Aide is muted at this Address");
+      try { if (!this.aide.canSpeak(message.target)) throw new Error("Aide is muted at this Address");
         await this.transport.send(endpoint.receiveId, text, id, endpoint.receiveIdType, endpoint.replyToMessageId); }
       catch (error) {
         this.log.warn({ outputId: message.id, target: message.target, part: index, ...larkSendFailure(error) }, "Lark send failed");
