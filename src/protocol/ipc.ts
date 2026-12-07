@@ -4,7 +4,7 @@ import { DeliveryError, deliveryFailure, type DeliveryFailure } from "@compforge
 import type { RuntimeScope } from "./runtime.ts";
 import type { ReconcileScope, ReconcileKey } from "./reconcile.ts";
 import type { ConnectorRequest } from "./connectors.ts";
-import type { PluginDataDirectories, PluginInstance, PluginLogLevel, PluginLogContext, HookStage, Resource, ResourceListOptions, ResourcePageOptions, ResourcePatch, ResourcePatchOptions, ResourceOwnerReference, ResourceRef, ResourceNamespace, ResourceType } from "@compforge/aide-plugin";
+import type { PluginDataDirectories, PluginInstance, PluginLogLevel, PluginLogContext, HookStage, Resource, ResourceIndexCountOptions, ResourceListOptions, ResourcePageOptions, ResourcePatch, ResourcePatchOptions, ResourceOwnerReference, ResourceRef, ResourceNamespace, ResourceType } from "@compforge/aide-plugin";
 import type {
   ExecutionScope,
   VerbRequest,
@@ -85,6 +85,7 @@ export type HostRequest =
   | { readonly method: "controller.finish"; readonly scope: ExecutionScope; readonly resource: Resource<unknown, unknown>; readonly requeueAfterMs?: number; readonly failed?: string }
   | { readonly method: "controller.schedule"; readonly key: ReconcileKey; readonly nextAt: string }
 
+  | { readonly method: "resource.countByIndex"; readonly type: ResourceType; readonly options: ResourceIndexCountOptions }
   | { readonly method: "resource.commit"; readonly writes: readonly import("@compforge/aide-plugin").ResourceCommit[] }
   | { readonly method: "resource.replace"; readonly resource: Resource<unknown, unknown>; readonly spec: unknown; readonly status: unknown }
   | { readonly method: "connector.request"; readonly request: ConnectorRequest }

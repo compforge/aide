@@ -73,7 +73,7 @@ Route 确定归属。接收 Controller 刷新材料归属，agent Controller 按
 | channel / source / chief | say、cite_output、Work 创建和请求、文件与 CLI 操作 |
 | aide:followup | 跟进需要回应的事项。按 Ongoing 保存的时间核实指定问题，或复核事项是否仍需回应。有证据就记录结论，缺少决定性信息就通过 ask_me 私下询问 Me |
 | aide:curate | 复核普通 Note 与三类 Work，按证据调整认识与责任、Topic 回收许可 |
-| aide:organize | 创建或移动 Topic，归位 Input、Work 和 Note。跨 Topic 的 Note 先写目标再削减或退役来源。|
+| aide:organize | 创建或移动 Topic。Input 按事件归属，可移动的 Work 按完整职责归属。普通 Note 以整篇为单位。从能承接全文的 Topic 开始，若有一个孩子仍能承接全文，就继续向下；当每个孩子都只能承接部分内容或与全文无关时，整篇挂在当前 Topic。后续篇幅超出软预算时，梳理阶段可考虑拆分，再为每篇选归属。|
 | aide:summary | 复核指定 Topic、Person 或 Address 的默认认识，按需修订其摘要 |
 
 一个 Deferred Batch 包含来源与授权范围兼容的成员。每轮接纳一件，工具范围随当前 Input 确定。投递已确认后，后续执行失败保留原回执。

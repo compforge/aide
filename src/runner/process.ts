@@ -5,7 +5,7 @@ import { runnerExecution } from "./execution.ts";
 import type { RuntimeScope } from "../protocol/runtime.ts";
 import { Controllers } from "./controllers.ts";
 import { createConnectorClient } from "../connector/client.ts";
-import type { Controller, Hook, HookStage, HookSubjectMap, PluginContext, PluginDataDirectories, PluginInstance, PluginLogContext, PluginLogLevel, PluginPackage, ReconcileSnapshot, Resource, ResourceClient, ResourceListOptions, ResourcePageOptions, ResourcePage, ResourcePatch, ResourcePatchOptions, ResourceOwnerReference, ResourceRef, ResourceNamespace, ResourceType } from "@compforge/aide-plugin";
+import type { Controller, Hook, HookStage, HookSubjectMap, PluginContext, PluginDataDirectories, PluginInstance, PluginLogContext, PluginLogLevel, PluginPackage, ReconcileSnapshot, Resource, ResourceClient, ResourceIndexCountOptions, ResourceListOptions, ResourcePageOptions, ResourcePage, ResourcePatch, ResourcePatchOptions, ResourceOwnerReference, ResourceRef, ResourceNamespace, ResourceType } from "@compforge/aide-plugin";
 import type { PluginLogRecord } from "../protocol/ipc.ts";
 import {
   createHookContext
@@ -96,6 +96,9 @@ async function getResource<TSpec, TStatus>(
 
 const resources: ResourceClient = Object.freeze({
   get: getResource,
+  async countByIndex(type: ResourceType, options: ResourceIndexCountOptions) {
+    return await callHost<Record<string, number>>({ method: "resource.countByIndex", type, options });
+  },
   async page<S, T>(type: ResourceType, options: ResourcePageOptions) {
     return await callHost<ResourcePage<S, T>>({ method: "resource.page", type, options });
   },

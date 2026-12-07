@@ -73,7 +73,7 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
       notifiedWeaveRevision: z.number().int().nonnegative().optional(), lastError: z.string().nullable().optional(),
       chiefWorkload: ChiefWorkloadSchema.optional(),
       maintenanceRequests: z.unknown().optional(),
-      maintenanceChecks: z.partialRecord(z.enum(["aide:curate", "aide:organize"]), z.object({ checkedAt: z.string().datetime(), fingerprint: z.string(), attempts: z.number().int().nonnegative().max(14) }).strict()).optional(),
+      maintenanceChecks: z.partialRecord(z.enum(["aide:curate", "aide:organize", "material_distribution"]), z.object({ checkedAt: z.string().datetime(), fingerprint: z.string(), attempts: z.number().int().nonnegative().max(14) }).strict()).optional(),
       notePressure: NotePressureSchema.optional(),
       // Discard the retired queue when decoding older Topic resources.
       noteReviewQueue: z.unknown().optional(),

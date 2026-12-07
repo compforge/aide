@@ -153,7 +153,15 @@ export interface ResourcePage<S, T> {
 export class ResourceExpired extends Error { override name = "ResourceExpired" }
 export class ResourceContinueInvalid extends Error { override name = "ResourceContinueInvalid" }
 
+export interface ResourceIndexCountOptions {
+  readonly namespace: AnyResourceNamespace;
+  readonly name: string;
+  readonly values: readonly string[];
+}
+
 export interface ResourceReader {
+  /** Counts per selected index value. Values absent from the result have zero matching resources. */
+  countByIndex(type: ResourceType, options: ResourceIndexCountOptions): Promise<Record<string, number>>;
   page<S, T>(type: ResourceType, options: ResourcePageOptions): Promise<ResourcePage<S, T>>;
   get<TSpec, TStatus>(
     ref: ResourceRef,

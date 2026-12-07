@@ -1,4 +1,5 @@
 import { reviewAttention, type InternalCandidate } from "./candidate.ts";
+import { distributionCandidates } from "./distribution.ts";
 import { selectStow } from "./stow.ts";
 import { summaryCandidate } from "./summary.ts";
 import { selectOngoing } from "./ongoing.ts";
@@ -55,6 +56,7 @@ export async function listInternalCandidates(context: PluginContext, initial: To
     const candidate = await organizationCandidate(context, member, policy);
     if (candidate) candidates.push(candidate);
   }
+  if (!hasReady) candidates.push(...await distributionCandidates(context, topics, policy));
   const due = topicReview(topic.spec.review).enabled && Date.parse(schedule.dueAt) <= Date.now();
   const notePressure = await dueNotePressure(context.resources, topic, Date.now(), Math.max(1, Math.min(8, Math.floor((policy.contextChars - 3000) / 600))));
   const work = chiefWorkload(topic);

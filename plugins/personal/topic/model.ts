@@ -26,7 +26,7 @@ export interface TopicStatus extends ResourceContext {
   agent?: import("@compforge/aide-plugin").AgentStatus & { promptTokens?: number; stowSince?: string; stowInputId?: string };
   chiefWorkload?: import("./workload.ts").ChiefWorkload;
   /** Secretary retains request identity and no-progress backoff independently of Input retention. */
-  maintenanceChecks?: Partial<Record<"aide:curate" | "aide:organize", { checkedAt: string; fingerprint: string; attempts: number }>>;
+  maintenanceChecks?: Partial<Record<"aide:curate" | "aide:organize" | "material_distribution", { checkedAt: string; fingerprint: string; attempts: number }>>;
   yieldToInput?: boolean;
   summaryCheckAt?: string;
   reviewCheckedAt?: string | null;

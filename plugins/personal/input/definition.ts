@@ -102,6 +102,7 @@ export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
     topic: r => r.status.topic ? [r.status.topic.uid] : [],
     assignmentPending: r => !r.status.batchId && !r.metadata.deletionTimestamp && r.status.topic && r.status.assess && !r.status.assess.executionId && !deliveryFinished(r.status.assess) ? [r.status.topic.uid] : [],
     unassigned: r => !r.status.batchId && !r.metadata.deletionTimestamp && r.status.topic && r.status.assess && !r.status.assess.topic && !r.status.assess.executionId && !deliveryFinished(r.status.assess) ? [r.status.topic.uid] : [],
+    businessTopic: r => !r.metadata.deletionTimestamp && !isInternalInput(r.spec) && r.status.topic ? [r.status.topic.uid] : [],
     unfiled: r => !r.metadata.deletionTimestamp && !isInternalInput(r.spec) && !r.spec.topicKey && r.status.topic ? [r.status.topic.uid] : [],
     internalPending: r => !r.metadata.deletionTimestamp && isInternalInput(r.spec) && r.status.topic && !deliveryFinished(r.status.assess)
       ? [JSON.stringify([r.status.topic.uid, r.spec.origin])] : [],
