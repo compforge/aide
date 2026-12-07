@@ -1,6 +1,6 @@
 import { freezeResourceValue as deepFreeze } from "../../../resource/value.ts";
 import { isDeepStrictEqual } from "node:util";
-import type { Resource, ResourceCommit, ResourceClient as PublicResourceClient, ResourceListOptions, ResourcePageOptions, ResourcePatch, ResourcePatchOptions, ResourceOwnerReference, ResourceRef, ResourceNamespace, ResourceType } from "@compforge/aide-plugin";
+import type { Resource, ResourceCommit, ResourceClient as PublicResourceClient, ResourceIndexCountOptions, ResourceListOptions, ResourcePageOptions, ResourcePatch, ResourcePatchOptions, ResourceOwnerReference, ResourceRef, ResourceNamespace, ResourceType } from "@compforge/aide-plugin";
 
 import { PluginResourceStore } from "./store.ts";
 
@@ -186,6 +186,9 @@ export function createResourceClient(
   return Object.freeze({
     get,
     commit,
+    async countByIndex(type: ResourceType, options: ResourceIndexCountOptions) {
+      return store.countByIndex(type, options);
+    },
     async page<S, T>(type: ResourceType, options: ResourcePageOptions) {
       return deepFreeze(store.page<S, T>(type, options));
     },

@@ -54,7 +54,7 @@ export const OngoingDefinition: ResourceDefinition<OngoingSpec, OngoingStatus> =
     },
     delete(matter) { if (!matter.status.closure) throw new Error("Close Ongoing before deletion"); },
   },
-  indexes: { topic: r => [r.spec.topic.uid], openTopic: r => !r.status.closure && !r.metadata.deletionTimestamp ? [r.spec.topic.uid] : [] },
+  indexes: { liveTopic: r => r.metadata.deletionTimestamp ? [] : [r.spec.topic.uid], topic: r => [r.spec.topic.uid], openTopic: r => !r.status.closure && !r.metadata.deletionTimestamp ? [r.spec.topic.uid] : [] },
   retention: { releasedAt: r => r.status.closure?.at, canEvict: r => !!r.status.closure, references: () => [] },
   printer: { summarize: r => r.spec.title, describe: r => [r.spec.title, r.status.progress, r.status.closure?.outcome].filter(Boolean).join("\n") },
 };

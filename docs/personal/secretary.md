@@ -33,6 +33,12 @@ Chief 忙时，秘书仍可为它准备下一批材料。兼容的 Deferred Inpu
 | `aide:followup` | 开放的 Ongoing 收到补充材料，或到了 `nextCheckAt` | Normal，等待起点取到期时间与材料挂入时间中较早的一项 |
 | `aide:stow` | 当前 Chief 会话实测 prompt 严格超过 `stowPromptTokens` | Normal，以本轮首次超阈值为起点，与其他 Normal 按时间排序 |
 
+### 材料归属复核
+
+工作窗口内，领域 Chief 空闲且没有待投递业务时，秘书也可按父子间的材料分布以 Deferred 优先级参与选单；选中后投递普通 `aide:organize`。每个 Topic 按当前保留的直属业务 Input、以 Topic 为 subject 的活跃普通 Note，以及直属 Task、Routine、Ongoing 分别计数。三个直属数加上各子树对应数，得到 `subtreeInputCount`、`subtreeNoteCount`、`subtreeWorkCount`。统计按当前归属推导，包含已完成但仍保留的 Work。
+
+一个父 Topic 的整棵子树至少有 8 条业务 Input 时，分别计算每个孩子在这棵树中的 Input、Note 和 Work 份额。某类材料的份额相差至少 25 个百分点，且按 Input 份额折算相差至少 2 条时，可以提示 Chief 核对归属。父节点的直属材料计入分母。Chief 按内容判断：跨分支的结论可留在父节点，多次催审也可能只对应一项 Work。一次最多给出 8 个孩子，相同的分布提示只派一次。
+
 ### 工作量与时间窗口
 
 业务 Input、整理与跟进 Input 或一个 Batch 成功投递后，各计一次 Chief 工作量。默认累计 **10 次**，或最早一项尚未回顾的活动已等 **15 分钟**，秘书就可以安排一次 Curate。请求只覆盖选中时的完成水位，此后的活动留给下轮回顾。一次 Curate 自身计入完成量，单靠它不会启动下一次定时回顾。

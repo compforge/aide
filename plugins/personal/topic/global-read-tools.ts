@@ -1,3 +1,4 @@
+import { readTopicMaterialCounts } from "./material-counts.ts";
 import { snapshotResult, noteResult } from "../messages.ts";
 import { ONGOING_TYPE, ongoingView, type OngoingSpec, type OngoingStatus } from "../ongoing/model.ts";
 import { workKindField } from "../work/agent/tools.ts";
@@ -47,7 +48,7 @@ export function gateReadTools(store: Store, active: () => unknown): ToolDefiniti
       parameters: Type.Object({ uid: text, offset }),
       async execute(_id, { uid, offset = 0 }) {
         const value = topic(uid);
-        return snapshotResult({ kind: "topic", uid, version: value.metadata.resourceVersion }, { uid, url: topicURL(value.spec.id), ...pageText({ ...value.spec,
+        return snapshotResult({ kind: "topic", uid, version: value.metadata.resourceVersion }, { uid, url: topicURL(value.spec.id), ...pageText({ ...value.spec, ...await readTopicMaterialCounts(store.client, value),
           summary: summaryText(store.resources, value), summaryNote: summaryReference(store.resources, value),
           notes: noteDirectory(store.resources.storage, uid), lastInputAt: value.status.lastInputAt }, offset) });
       } }),

@@ -104,6 +104,7 @@ export type {
   ResourcePrinter,
   ResourceWriter,
   ResourceMergePatch, ResourceJSONPatch, ResourcePatchOperation, ResourcePatch, ResourcePatchOptions,
+  ResourceIndexCountOptions,
   ResourceListOptions,
   ResourcePageOptions,
   ResourcePage,

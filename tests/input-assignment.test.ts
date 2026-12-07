@@ -1,3 +1,7 @@
+import { distributionCandidates } from "../plugins/personal/secretary/distribution.ts";
+import { readTopicMaterialCounts } from "../plugins/personal/topic/material-counts.ts";
+import { readTopicSubtree } from "../plugins/personal/topic/tree.ts";
+import { NOTE_TYPE } from "../plugins/personal/note/model.ts";
 import { fixtureGateRef } from "./summary-fixture.ts";
 import { createWithSummary } from "./summary-fixture.ts";
 import assert from "node:assert/strict";
@@ -219,4 +223,36 @@ test("A direct Work event has no assessment phase and does not acquire a Chief a
   await assignInput(f.context, event);
   assert.equal(f.aide.topics.inputStore.get("event")!.status.assess, undefined);
   assert.deepEqual(await nextInputs(f.resources, f.read(f.root), 8), []);
+});
+
+test("Organize reviews subtree distribution once and leaves low-information Inputs and existing ownership intact", async t => {
+  const f = await fixture(t);
+  const root = f.read(f.root), child = f.read(f.child), leaf = await f.aide.topics.ensure("leaf");
+  const nested = await f.resources.replace(leaf, { ...leaf.spec, parentRef: resourceRef(child) }, leaf.status);
+  const policy = topicPolicy({});
+  const candidates = async () => distributionCandidates(f.context, await readTopicSubtree(f.resources, resourceRef(root)), policy);
+  for (let i = 0; i < 10; i++) await f.input(`ack-${i}`, nested, "source:repeat");
+  assert.deepEqual(await candidates(), []);
+  const addNote = (name: string, topic: TopicResource) => f.resources.create(NOTE_TYPE, { name,
+    spec: { nature: "semantic", subject: resourceRef(topic), text: "Shared decision" }, status: { updatedAt: new Date().toISOString() } });
+  await addNote("parent-note-a", root);
+  await addNote("parent-note-b", root);
+  await addNote("unrelated-note", f.other);
+  await f.aide.work(nested.spec.id).create({ kind: "task", title: "Review", instruction: "Read once", trigger: null }, "ack-0");
+  const [candidate] = await candidates();
+  const request = await candidate!.dispatch();
+  assert.equal(request?.spec.observation?.trigger, "material_distribution");
+  assert.equal(request?.status.topic?.uid, root.metadata.uid);
+  assert.equal(request?.spec.attention, InputAttention.Normal);
+  assert.deepEqual(await candidates(), []);
+  const counts = (topic: TopicResource) => readTopicMaterialCounts(f.resources, topic);
+  assert.deepEqual(await counts(root), { uid: root.metadata.uid, directInputCount: 0, directNoteCount: 2,
+    directWorkCount: 0, subtreeInputCount: 10, subtreeNoteCount: 2, subtreeWorkCount: 1 });
+  assert.equal((await counts(child))!.directInputCount, 0);
+  assert.equal((await counts(child))!.subtreeInputCount, 10);
+  assert.equal((await counts(nested))!.directInputCount, 10);
+  const current = f.read(nested);
+  await f.resources.replace(current, { ...current.spec, parentRef: resourceRef(f.other) }, current.status);
+  assert.equal((await counts(root))!.subtreeWorkCount, 0);
+  assert.equal((await counts(f.other))!.subtreeInputCount, 10);
 });

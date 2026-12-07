@@ -11,6 +11,7 @@ import type { ReviewPreparation } from "./review.ts";
 import { chiefWorkload } from "../topic/workload.ts";
 import { digest } from "../identity.ts";
 import { followupInputId, type OngoingResource } from "../ongoing/model.ts";
+import type { DistributionFacts } from "./distribution.ts";
 class ObsoleteMaintenanceRequest extends Error {}
 type MaintenanceOrigin = "aide:curate" | "aide:followup" | "aide:organize";
 
@@ -26,9 +27,10 @@ const maintenanceTask: Record<MaintenanceOrigin, string> = {
  * @link docs/personal/secretary.md#容量与维护请求
  */
 export async function createMaintenanceInput(context: Pick<PluginContext, "resources" | "logger">, topic: Readonly<TopicResource>, dueAt: string,
-  agenda: Awaited<ReturnType<typeof maintenanceAgenda>>, origin: MaintenanceOrigin = "aide:curate", trigger: "capacity" | "idle" | "workload" | "understanding" | "note_pressure" | "notes_changed" | "question_due" | "ongoing_check_due" | "work_input" = "idle", preparation?: { notes?: NoteResource[]; ongoing?: OngoingResource; materials?: readonly Input[]; plan?: ReviewPreparation; instructions: string; cooldownSeconds: number }, fingerprint = digest(agenda), attention = InputAttention.Normal, reusePending = true) {
+  agenda: Awaited<ReturnType<typeof maintenanceAgenda>> | DistributionFacts, origin: MaintenanceOrigin = "aide:curate", trigger: "capacity" | "material_distribution" | "idle" | "workload" | "understanding" | "note_pressure" | "notes_changed" | "question_due" | "ongoing_check_due" | "work_input" = "idle", preparation?: { notes?: NoteResource[]; ongoing?: OngoingResource; materials?: readonly Input[]; plan?: ReviewPreparation; instructions: string; cooldownSeconds: number }, fingerprint = digest(agenda), attention = InputAttention.Normal, reusePending = true) {
   if (origin === "aide:followup" && (!preparation?.ongoing || !preparation.materials?.length && !followupInputId(preparation.ongoing))) throw new ObsoleteMaintenanceRequest();
   const target = resourceRef(topic);
+  const check = trigger === "material_distribution" ? trigger : origin;
   const maintenance = preparation?.plan, instructions = preparation?.instructions ?? "";
   const input = await retryOnConflict(async () => {
     const current = await context.resources.get<TopicResource["spec"], TopicResource["status"]>(target);
@@ -37,6 +39,8 @@ export async function createMaintenanceInput(context: Pick<PluginContext, "resou
       if (!fresh || fresh.metadata.resourceVersion !== preparation.ongoing.metadata.resourceVersion) throw new ObsoleteMaintenanceRequest();
     }
     if (!current || current.metadata.deletionTimestamp) throw new Error("Maintenance Topic no longer exists");
+    if (trigger === "material_distribution" && current.status.maintenanceChecks?.material_distribution?.fingerprint === fingerprint)
+      throw new ObsoleteMaintenanceRequest();
     const pending = await context.resources.page<InputSpec, InputStatus>(INPUT_TYPE, {
       matchIndex: { name: "internalPending", value: JSON.stringify([topic.metadata.uid, origin]) }, limit: 1 });
     if (pending.items[0]) {
@@ -47,7 +51,7 @@ export async function createMaintenanceInput(context: Pick<PluginContext, "resou
     const materials = preparation?.materials ?? [];
     const consumesCheck = scheduledMatter && !scheduledMatter.status.followupInputId && dueAt === scheduledMatter.status.nextCheckAt;
     const requestKey = [topic.metadata.uid, dueAt];
-    if (preparation?.notes) requestKey.push(fingerprint);
+    if (preparation?.notes || trigger === "material_distribution") requestKey.push(fingerprint);
     const inputId = scheduledMatter ? (consumesCheck ? followupInputId(scheduledMatter)! : fingerprint) : `${origin.slice(5)}-${digest(requestKey)}`;
     const at = new Date().toISOString();
     const spec: InputSpec = {
@@ -95,10 +99,10 @@ export async function createMaintenanceInput(context: Pick<PluginContext, "resou
       ...pressureWrites,
       { operation: "patchStatus", resource: current, options: { resourceVersion: current.metadata.resourceVersion }, patch: {
         ...(ownerPressure ? { notePressure: ownerPressure } : {}),
-        ...(origin === "aide:organize" ? { organizeSince: at } : {}),
-        ...(origin === "aide:followup" || preparation?.notes ? {} : { maintenanceChecks: { [origin]: { checkedAt: at, fingerprint,
-          attempts: current.status.maintenanceChecks?.[origin]?.fingerprint === fingerprint
-            ? Math.min(14, (current.status.maintenanceChecks[origin]?.attempts ?? 0) + 1) : 1 } } }),
+        ...(trigger === "capacity" && origin === "aide:organize" ? { organizeSince: at } : {}),
+        ...(check === "aide:followup" || preparation?.notes ? {} : { maintenanceChecks: { [check]: { checkedAt: at, fingerprint,
+          attempts: current.status.maintenanceChecks?.[check]?.fingerprint === fingerprint
+            ? Math.min(14, (current.status.maintenanceChecks[check]?.attempts ?? 0) + 1) : 1 } } }),
         ...(origin === "aide:curate" && !preparation?.notes ? { reviewCheckedAt: at, idleReviewReset: null,
           chiefWorkload: { ...chiefWorkload(current), requestedThrough: chiefWorkload(current).completed, afterRequestSince: null } } : {}),
       } },
@@ -122,11 +126,12 @@ export async function createMaintenanceInput(context: Pick<PluginContext, "resou
 
 /** Pending requests stay single-flight. Newly attached material can wake Chief after the prior delivery settles. */
 export async function tryCreateMaintenanceInput(context: Pick<PluginContext, "resources" | "logger">, topic: Readonly<TopicResource>, dueAt: string,
-  agenda: Awaited<ReturnType<typeof maintenanceAgenda>>, origin: MaintenanceOrigin, trigger: Parameters<typeof createMaintenanceInput>[5],
+  agenda: Awaited<ReturnType<typeof maintenanceAgenda>> | DistributionFacts, origin: MaintenanceOrigin, trigger: Parameters<typeof createMaintenanceInput>[5],
   preparation: Parameters<typeof createMaintenanceInput>[6], policy: TopicPolicy, fingerprint: string, attention = InputAttention.Normal) {
   const current = await context.resources.get<TopicResource["spec"], TopicResource["status"]>(resourceRef(topic));
   if (!current || current.metadata.deletionTimestamp) return;
-  const previous = origin === "aide:followup" || preparation?.notes ? undefined : current.status.maintenanceChecks?.[origin];
+  const check = trigger === "material_distribution" ? trigger : origin;
+  const previous = check === "aide:followup" || preparation?.notes ? undefined : current.status.maintenanceChecks?.[check];
   if (previous) {
     const attempts = previous.fingerprint === fingerprint ? previous.attempts : 0;
     // Fourteen attempts reach the cap even with a one-second base cooldown.

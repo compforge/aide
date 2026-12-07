@@ -8,7 +8,7 @@ import { equalResourceValue, resourceJSON, cloneResourceValue } from "../../../r
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 
-import type { Resource, ResourcePatch, ResourceListOptions, ResourcePageOptions, ResourcePage, ResourceNamespace, ResourceOwnerReference, ResourceType } from "@compforge/aide-plugin";
+import type { Resource, ResourcePatch, ResourceIndexCountOptions, ResourceListOptions, ResourcePageOptions, ResourcePage, ResourceNamespace, ResourceOwnerReference, ResourceType } from "@compforge/aide-plugin";
 
 import { newId } from "../../event/ids.ts";
 import { withAsyncFileLock, withFileLock } from "../../store/file-lock.ts";
@@ -383,6 +383,21 @@ export class PluginResourceStore {
       cursor = page.metadata.continue;
     } while (cursor);
     return items.sort((left, right) => left.metadata.namespace.localeCompare(right.metadata.namespace) || left.metadata.name.localeCompare(right.metadata.name));
+  }
+
+  countByIndex(type: ResourceType, options: ResourceIndexCountOptions): Record<string, number> {
+    validateResourceType(type);
+    const namespace = this.resourceNamespace(options.namespace);
+    this.storage.assertPrepared(this.scope, type);
+    const definition = this.storage.definition(this.scope, type);
+    const ordered = Object.hasOwn(definition.orderedIndexes ?? {}, options.name);
+    if (!ordered && !Object.hasOwn(definition.indexes ?? {}, options.name)) throw new Error("Unknown resource index: " + options.name);
+    const table = ordered ? "resource_ordered_indexes" : "resource_page_indexes";
+    const rows = this.storage.db.prepare(`SELECT index_value, count(*) AS n FROM ${table}
+      WHERE scope=? AND api_version=? AND kind=? AND index_name=? AND namespace=?
+        AND index_value IN (SELECT value FROM json_each(?)) GROUP BY index_value`)
+      .all(this.scope, type.apiVersion, type.kind, options.name, namespace, JSON.stringify(options.values));
+    return Object.fromEntries(rows.map(row => [String(row.index_value), Number(row.n)]));
   }
 
   page<S, T>(type: ResourceType, options: ResourcePageOptions): ResourcePage<S, T> {
