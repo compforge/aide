@@ -15,7 +15,7 @@ export enum InputAttention {
   Deferred = "deferred",
 }
 
-export const BUSINESS_INPUT_ORIGINS = ["channel", "source", "chief", "aide:handoff"] as const;
+export const BUSINESS_INPUT_ORIGINS = ["channel", "source", "chief", "aide:handoff", "comment"] as const;
 const maintenanceOrigins = ["aide:curate", "aide:followup", "aide:organize", "aide:summary", "aide:stow"] as const;
 export const INPUT_ORIGINS = [...BUSINESS_INPUT_ORIGINS, ...maintenanceOrigins] as const;
 export type InputOrigin = typeof INPUT_ORIGINS[number];
@@ -54,7 +54,7 @@ export interface InputSpec extends MaterialDisclosure {
   origin: InputOrigin;
   /** Channel/Source definition or internal producer ID, selected by origin. */
   originId: string;
-  /** Producing Source or Topic resource; provenance, never an implicit routing destination. */
+  /** Producing resource, or the commented resource when origin is comment. */
   originRef?: ResourceRef;
   /**
    * @spec Relation to the Person: authored by them, addressed to them, or visible in their information environment.

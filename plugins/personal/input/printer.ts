@@ -37,7 +37,9 @@ export function describeInput({ metadata, spec, status }: Input, material = fals
   if (spec.visibility !== undefined) lines.push(`Visibility: ${spec.visibility}`);
   if (spec.sender) lines.push(`Sender Person: ${JSON.stringify(spec.sender)}`);
   if (spec.timezone !== undefined) lines.push(`Timezone: ${spec.timezone}`);
-  if (spec.originRef !== undefined) lines.push(`Source resource: ${JSON.stringify(spec.originRef)}`);
+  if (spec.originRef) lines.push(`${spec.origin === "comment" ? "Commented resource" : "Source resource"}: ${JSON.stringify(spec.originRef)}`);
+  if (!includeObservation && spec.origin === "comment" && typeof spec.observation?.outputText === "string")
+    lines.push(`Original Output excerpt: ${JSON.stringify(spec.observation.outputText.slice(0, 500))}`);
   lines.push(`\nText:\n${spec.text}`);
   if (!includeObservation && spec.handoff && typeof spec.observation?.gateContext === "string")
     lines.push(`Context supplied by Gate: ${spec.observation.gateContext}`);

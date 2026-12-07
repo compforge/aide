@@ -33,6 +33,16 @@
       <dl id="output-facts"></dl>
       <h3>生成内容</h3><details><summary>生成过程</summary><pre id="output-think"></pre></details><div id="output-text" class="output-text"></div><div id="output-conversation"></div>
       <h3>原定发送</h3><dl id="output-intent"></dl>
+      <section aria-labelledby="output-comments-heading">
+        <h3 id="output-comments-heading">评论</h3>
+        <div id="output-comments-list"></div>
+        <form id="output-comment-form">
+          <label for="output-comment-text">给 Aide 的反馈</label>
+          <textarea id="output-comment-text" rows="3" maxlength="32000" required></textarea>
+          <button type="submit">提交评论</button>
+          <span id="output-comment-notice" role="status"></span>
+        </form>
+      </section>
       <h3>发送审批</h3><dl id="output-check"></dl>
       <h3>实际投递</h3><dl id="output-delivery"></dl><div id="output-delivered-text" class="output-text" hidden></div>
       <details><summary>实际投递的过程</summary><pre id="output-delivered-think"></pre></details>

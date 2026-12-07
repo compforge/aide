@@ -4,7 +4,7 @@ import type { TopicResource, TopicStatus } from "./model.ts";
 const workWindowMs = 30 * 60_000;
 
 export const externalInput = (spec: Pick<InputSpec, "origin">) =>
-  spec.origin === "channel" || spec.origin === "source" || spec.origin === "aide:handoff";
+  spec.origin === "channel" || spec.origin === "comment" || spec.origin === "source" || spec.origin === "aide:handoff";
 
 /** Only external arrivals open or extend a domain's maintenance window. */
 export function inWorkWindow(topic: TopicResource | undefined, now = Date.now()): boolean {

@@ -42,3 +42,8 @@
 .output-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
 
 @media (max-width: 760px) { .output-time-from { grid-column: 1; } .output-time-to { grid-column: 2; } }
+
+#output-comment-form { display: grid; gap: 8px; justify-items: start; }
+#output-comment-form textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; padding: 8px; }
+#output-comments-list article { border-bottom: 1px solid #d8dfd5; margin-bottom: 12px; }
+#output-comments-list p { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -1,8 +1,7 @@
 import { externalActivity } from "../topic/activity.ts";
 import { OUTPUT_TYPE, type OutputSpec, type OutputStatus } from "../output/model.ts";
 import { ongoingView, ONGOING_TYPE, type OngoingSpec, type OngoingStatus } from "../ongoing/model.ts";
-import type { AddressRef } from "../address/model.ts";
-import type { PersonRef } from "../person/model.ts";
+import { commentDraft, commentInputId, type CommentContact, type CommentTarget } from "../input/comment.ts";
 import { ResourceAlreadyExists } from "@compforge/aide-plugin";
 import { NOTE_TYPE, type NoteSpec, type NoteStatus } from "../note/model.ts";
 import { noteRoot } from "../note/reconcile.ts";
@@ -169,8 +168,8 @@ export class WorkService {
     return this.read(work.id);
   }
 
-  async appendOngoingSupplement(id: string, text: string, contact: { source: AddressRef; sender?: PersonRef }, key?: string) {
-    const { inputId } = await this.appendInput(id, { text }, {}, key, contact);
+  async appendOngoingComment(target: CommentTarget, text: string, contact: CommentContact, key: string) {
+    const { inputId } = await this.appendInput(target.id, { text }, {}, key, { target, contact });
     return { inputId };
   }
 
@@ -178,22 +177,21 @@ export class WorkService {
    * @link docs/personal/input.md#投递与办理
    */
   async appendInput(id: string, material: z.input<typeof appendMaterial>, raw: z.input<typeof WorkInputRequestSchema> = {}, key: string = randomUUID(),
-    supplement?: { source: AddressRef; sender?: PersonRef }) {
+    comment?: { target: CommentTarget; contact: CommentContact }) {
     const request = WorkInputRequestSchema.parse(raw);
     const actor = this.store.topics.resource(this.topicId);
     if (!actor) throw new Error("Work Topic is unavailable");
     const { id: suppliedId, text } = appendMaterial.parse(material);
-    const inputId = suppliedId ?? digest(supplement ? [id, "web-ongoing-supplement", key] : [actor.metadata.uid, "chief-input", key]);
+    const inputId = suppliedId ?? (comment ? commentInputId(comment.target, key) : digest([actor.metadata.uid, "chief-input", key]));
     const at = new Date().toISOString();
     const ref = resourceRef(actor);
-    const draft = text === undefined ? undefined : supplement
-      ? { spec: { origin: "channel" as const, originId: "web", text, topicId: actor.spec.id, relation: "sent" as const, ...supplement },
-          status: { topic: ref, route: { completedAt: at, result: { topics: [ref], reason: "Me supplemented an Ongoing" } } } }
-      : chiefDecision(actor, text, at);
     for (let attempt = 0; ; attempt++) {
       const matter = this.store.resources.find<OngoingSpec, OngoingStatus>(ONGOING_TYPE, id);
-      if (supplement && (!matter || matter.metadata.deletionTimestamp || matter.spec.topic.uid !== actor.metadata.uid))
+      if (comment && (!matter || matter.metadata.uid !== comment.target.uid || matter.metadata.deletionTimestamp || matter.spec.topic.uid !== actor.metadata.uid))
         throw new OngoingInputUnavailable("missing");
+      const draft = text === undefined ? undefined : comment
+        ? commentDraft(actor, resourceRef(matter!), text, comment.contact, at)
+        : chiefDecision(actor, text, at);
       if (matter && (matter.metadata.deletionTimestamp || !this.scope().includes(matter.spec.topic.uid))) throw new Error("Ongoing is outside this Topic");
       const work = matter ? ongoingView(matter) : this.read(id);
       const ongoing = work.kind === "ongoing";
@@ -204,7 +202,7 @@ export class WorkService {
           throw new Error("Input is unavailable in this Topic");
         if (draft && (input.spec.origin !== draft.spec.origin || input.spec.originId !== draft.spec.originId ||
           input.spec.topicId !== draft.spec.topicId || input.spec.text !== draft.spec.text))
-          throw new Error("Input identity already exists with different content or owner");
+          throw new ResourceAlreadyExists("Input identity already exists with different content or owner");
         if (isInternalInput(input.spec)) throw new Error("Maintenance Input cannot be delegated");
         if (input.spec.origin === "source" && request.action !== "context") throw new Error("Source facts cannot be control requests");
       } else if (!draft || this.store.topics.inputStore.receipt(inputId)) throw new Error(`Input missing: ${inputId}`);
@@ -214,12 +212,12 @@ export class WorkService {
         return { ...work, inputId };
       }
       if (ongoing && (work.closure || !["answer", "context"].includes(request.action))) {
-        if (supplement) throw new OngoingInputUnavailable("closed");
+        if (comment) throw new OngoingInputUnavailable("closed");
         throw new Error("Only open Ongoing accepts material or answers");
       }
       const handle = { ...input?.status.handle, [target.metadata.uid]: { resource: resourceRef(target), assignedAt: at, request } };
       try {
-        const root = supplement && !input ? await readProcessingOwner(this.store.client, ref) : undefined;
+        const root = comment && !input ? await readProcessingOwner(this.store.client, ref) : undefined;
         const [, saved] = await commitStatus(this.store.client, [
           { operation: "patchStatus", resource: target, patch: ongoing ? {} : { idleSince: null, agentStoppedAt: null } },
           input ? { operation: "patchStatus", resource: input, patch: { handle } }

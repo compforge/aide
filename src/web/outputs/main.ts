@@ -1,8 +1,9 @@
+import { renderComments, submitComment } from "../shared/comments.ts";
 import { copyText } from "../shared/clipboard.ts";
 import { plainCitationText, webCitationText } from "../../stream/citations.ts";
 import { updateMarkdown } from "../shared/markdown.ts";
 import './style.css';
-import { byId as $, element as node } from '../shared/dom.ts';
+import { byId as $, element as node, newId } from '../shared/dom.ts';
 import { request, errorMessage } from '../shared/http.ts';
 import type { OutputListView, OutputDetailView, OutputFiltersView } from '../../api/types.ts';
 
@@ -127,6 +128,39 @@ function renderConversation(detail: OutputDetailView) {
   };
   container.append(button, feedback);
 }
+let commentTarget = '';
+function renderOutputComments(detail: OutputDetailView) {
+  renderComments($('output-comments-list'), detail.comments);
+  if (commentTarget === detail.uid) return;
+  commentTarget = detail.uid;
+  const form = $<HTMLFormElement>('output-comment-form'), text = $<HTMLTextAreaElement>('output-comment-text');
+  const button = form.querySelector('button')!, notice = $('output-comment-notice');
+  text.value = notice.textContent = '';
+  button.disabled = text.readOnly = false;
+  let draft: { text: string; key: string } | undefined;
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const content = text.value.trim();
+    if (!content) { notice.textContent = '请输入评论。'; text.focus(); return; }
+    if (button.disabled || selected?.id !== detail.id || (selected.uid && selected.uid !== detail.uid)) return;
+    if (!draft || draft.text !== content) draft = { text: content, key: newId() };
+    const submitting = form.onsubmit;
+    button.disabled = text.readOnly = true;
+    notice.textContent = '正在提交…';
+    try {
+      await submitComment({ kind: 'Output', id: detail.id, uid: detail.uid }, content, draft.key);
+      if (form.onsubmit !== submitting) return;
+      draft = undefined;
+      text.value = '';
+      notice.textContent = '评论已提交给 Aide。';
+      void refresh();
+    } catch (error) {
+      if (form.onsubmit === submitting) notice.textContent = errorMessage(error);
+    } finally {
+      if (form.onsubmit === submitting) button.disabled = text.readOnly = false;
+    }
+  };
+}
 function renderDetail(detail: OutputDetailView) {
   const encoded = JSON.stringify(detail);
   if (encoded === lastDetail) return;
@@ -139,6 +173,7 @@ function renderDetail(detail: OutputDetailView) {
   fact('output-facts', '自动投递状态', statusLabels[detail.phase]);
   updateMarkdown($('output-text'), webCitationText(detail.text, detail.references));
   renderConversation(detail);
+  renderOutputComments(detail);
   $('output-think').textContent = detail.process;
   $('output-delivered-think').textContent = detail.delivery?.process ?? '';
   fact('output-facts', '生成状态', detail.stream.phase);
