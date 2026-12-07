@@ -25,16 +25,16 @@ export class OutputStore {
   readonly streams: StreamStore;
   readonly resources: PluginResourceStore;
   key(id: string): string { return this.resources.key(OUTPUT_TYPE, id); }
-  check?: (id: string) => Promise<void>;
-  async prepare(id: string): Promise<Output> {
-    if (!this.check) throw new Error("Output disclosure checker is unavailable");
+  check?: (id: string, originalOnly?: boolean) => Promise<void>;
+  async prepare(id: string, originalOnly = false): Promise<Output> {
+    if (!this.check) throw new Error("Output approval checker is unavailable");
     const pending = this.get(id);
     if (pending?.status.phase === "pending" && !pending.status.attempts && pending.spec.replyTo
       && this.resources.page(INPUT_TYPE, { limit: 1, matchIndex: { name: "obsoleteReply", value: pending.spec.replyTo.key } }).items.length) {
       this.cancel(id, "Me already replied to the original message, or it was withdrawn");
       return this.get(id)!;
     }
-    await this.check(id);
+    await this.check(id, originalOnly);
     const output = this.get(id);
     if (output?.status.phase === "cancelled") return output;
     if (!output) throw new Error("Output is missing");
@@ -132,7 +132,7 @@ export class OutputStore {
     let started = false;
     this.update(id, s => {
       if (!["pending", "sending"].includes(s.phase)) return s;
-      if (!s.disclosure || !s.delivery) throw new Error("Output disclosure has not been checked");
+      if (!s.approval || !s.delivery) throw new Error("Output approval has not been checked");
       const operation = s.delivery.operation ?? { snapshot: this.streams.get(s.delivery.stream).status, attempts: 0, maxAttempts };
       if (operation.attempts >= maxAttempts) return s;
       started = true;

@@ -11,13 +11,13 @@ let generation = 0, timer: ReturnType<typeof setTimeout> | undefined, active: Ab
 let lastDetail = '', lastList = '';
 let filtersRequest: AbortController | undefined;
 const query = new URLSearchParams();
-const selects = { topicUid: 'output-topic', receiverUid: 'output-receiver', addressUid: 'output-address', phase: 'output-phase', disclosure: 'output-disclosure' } as const;
+const selects = { topicUid: 'output-topic', receiverUid: 'output-receiver', addressUid: 'output-address', phase: 'output-phase', approval: 'output-approval' } as const;
 function time(at?: string) {
   if (!at) return '时间未记录';
   return Number.isFinite(Date.parse(at)) ? new Date(at).toLocaleString() : at;
 }
 const statusLabels = { pending: '待投递', sending: '投递中', delivered: '已送达', failed: '投递失败', uncertain: '投递待核对', cancelled: '已取消' };
-const disclosureLabels = { pending: '待检查', allowed: '允许', denied: '拒绝原内容外发' };
+const approvalLabels = { pending: '待检查', allowed: '允许', denied: '拒绝原内容外发' };
 function localTime(value: string | null) {
   if (!value) return '';
   const date = new Date(value);
@@ -27,7 +27,7 @@ function localTime(value: string | null) {
 function loadLocation() {
   const params = new URL(location.href).searchParams;
   for (const key of [...query.keys()]) query.delete(key);
-  for (const key of ['page', 'pageSize', 'q', 'topicUid', 'receiverUid', 'addressUid', 'phase', 'disclosure', 'from', 'to']) if (params.has(key)) query.set(key, params.get(key)!);
+  for (const key of ['page', 'pageSize', 'q', 'topicUid', 'receiverUid', 'addressUid', 'phase', 'approval', 'from', 'to']) if (params.has(key)) query.set(key, params.get(key)!);
   selected = params.get('output') ? { id: params.get('output')!, uid: params.get('uid') ?? undefined } : undefined;
   $<HTMLInputElement>('output-search').value = query.get('q') ?? '';
   for (const key of ['from', 'to']) $<HTMLInputElement>('output-' + key).value = localTime(query.get(key));
@@ -62,7 +62,7 @@ function renderList(result: OutputListView) {
     if (selected?.id === output.id) link.setAttribute('aria-current', 'page');
     link.append(node('strong', output.preview), node('span', `${output.topic.label} · ${time(output.at)}`, 'muted'),
       node('span', `原定：${output.receivers.map(r => r.label).join('、') || '未指定个人'} → ${output.address.label}`, 'muted'),
-      node('span', `披露：${disclosureLabels[output.disclosure]} · 自动投递：${statusLabels[output.phase]}`, 'muted'));
+      node('span', `审批：${approvalLabels[output.approval]} · 自动投递：${statusLabels[output.phase]}`, 'muted'));
     if (output.actualAddress && output.actualAddress.ref.uid !== output.address.ref.uid)
       link.append(node('span', `实际地址：${output.actualAddress.label}`, 'muted'));
     if (output.wait) link.append(node('span', `${output.wait.label} · ${time(output.wait.until)}`, 'muted'));
@@ -145,9 +145,9 @@ function renderDetail(detail: OutputDetailView) {
   fact('output-delivery', '已确认片段', String(detail.delivery?.confirmedSeq ?? 0));
   fact('output-intent', '接收人', detail.receivers.length ? detail.receivers.map(refNode) : '未指定个人');
   fact('output-intent', '地址', refNode(detail.address));
-  fact('output-check', '检查结果', disclosureLabels[detail.disclosure]);
-  fact('output-check', '检查时间', detail.disclosureDetail && time(detail.disclosureDetail.checkedAt));
-  fact('output-check', '原因', detail.disclosureDetail?.reason);
+  fact('output-check', '检查结果', approvalLabels[detail.approval]);
+  fact('output-check', '检查时间', detail.approvalDetail && time(detail.approvalDetail.checkedAt));
+  fact('output-check', '原因', detail.approvalDetail?.reason);
   fact('output-delivery', '状态', statusLabels[detail.phase]);
   fact('output-delivery', '累计调用次数', String(detail.attempts));
   const operation = detail.delivery?.operation;
@@ -204,7 +204,7 @@ async function refresh() {
       }
     } else {
       $('output-heading').textContent = '选择一个 Output'; $('output-detail-content').hidden = true;
-      $('output-detail-notice').textContent = '选择左侧记录，查看生成内容、披露检查与实际投递。'; lastDetail = '';
+      $('output-detail-notice').textContent = '选择左侧记录，查看生成内容、发送审批与实际投递。'; lastDetail = '';
     }
   } catch (error) { if (token === generation) $('output-list-notice').textContent = errorMessage(error); }
   finally { if (token === generation) schedule(); }

@@ -2,8 +2,8 @@ import { aideErrorDetails } from "@compforge/aide-common";
 import { outputPolicy, type OutputPolicy } from "./config.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import type { StreamReader } from "@compforge/aide-plugin";
-import { Addresses } from "../address/service.ts";
-import { deliveryFailure, type DeliveryFailure } from "@compforge/aide-connector";
+import type { AddressRef, AddressSpec, AddressStatus } from "../address/model.ts";
+import { DeliveryError, deliveryFailure, type DeliveryFailure } from "@compforge/aide-connector";
 import { nextDeliveryAt } from "./frequency.ts";
 import type { ResourceStorage } from "../../../src/host/resource/storage.ts";
 import { sameAddress } from "../../../src/address.ts";
@@ -86,13 +86,13 @@ export class OutputDelivery {
     const wait = output.status.deliveryWait;
     if (wait?.reason === "provider" && Date.parse(wait.until) > Date.now()) return { requeueAfterMs: Math.max(1, Date.parse(wait.until) - Date.now()) };
     // Provider deadlines survive early watches and Host restarts; Person policy waits are recomputed below.
-    output = await this.store.prepare(id);
+    output = await this.prepare(id);
     if (!["pending", "sending"].includes(output.status.phase)) return {};
-    while (!output.status.delivery || !output.status.disclosure) {
+    while (!output.status.delivery || !output.status.approval) {
       const stream = this.store.streams.get(output.spec.stream).status;
       if (stream.phase !== "open") throw new Error("Output disclosure did not authorize a closed stream");
       await this.store.streams.wait(output.spec.stream, stream.lastSeq, this.stopping.signal);
-      output = await this.store.prepare(id);
+      output = await this.prepare(id);
       if (output.metadata.deletionTimestamp || !["pending", "sending"].includes(output.status.phase)) return {};
     }
     if (!["pending", "sending"].includes(output.status.phase)) {
@@ -113,7 +113,7 @@ export class OutputDelivery {
       const transport = await this.transport(target);
       if (!transport) throw new Error("No configured transport for Output delivery");
       // Awaited preparation can change permission, audience or frequency policy. Recheck before sending.
-      output = await this.store.prepare(id);
+      output = await this.prepare(id);
       if (!["pending", "sending"].includes(output.status.phase)) return {};
       if (!output.status.delivery) return { requeueAfterMs: 1000 };
       if (!sameAddress(output.status.delivery!.target, target)) throw new Error("Actual Output destination changed; reconcile again");
@@ -123,6 +123,58 @@ export class OutputDelivery {
       if (due > Date.now()) return this.defer(id, due, "frequency");
       return await this.send(id, output, transport);
     } finally { for (const uid of receivers) active.delete(uid); }
+  }
+
+  private blockedAddress(ref: AddressRef): string | undefined {
+    const address = this.store.storage.getByUid<AddressSpec, AddressStatus>(this.store.resources.scope, ref, ref.uid);
+    if (!address || address.metadata.name !== ref.name || address.metadata.deletionTimestamp) return "Destination Address is unavailable";
+    if (address.spec.muted) return "Aide is muted at this Address";
+    const route = this.store.deliveryCapability(ref);
+    return route.configured === false ? route.reason : undefined;
+  }
+
+  /**
+   * @spec An unavailable automatic route still receives an approval decision for manual handoff. A muted or unconfigured original address stays silent.
+   * @case tests/output-browse.test.ts
+   * @link docs/personal/disclosure.md
+   */
+  private async prepare(id: string): Promise<Output> {
+    const before = this.store.get(id);
+    if (!before) throw new Error("Output is missing");
+    if (before.metadata.deletionTimestamp || !["pending", "sending"].includes(before.status.phase)) return before;
+    if (before.status.approval?.decision === "denied" && before.status.delivery
+      && (before.status.delivery.notice === "muted" || before.status.approval.reason === "Aide is muted at this Address"))
+      return this.stopAutomaticDelivery(before, "Automatic delivery stopped for a previously muted Address");
+    const savedFallback = before.status.approval?.decision === "denied"
+      && before.status.delivery && before.status.delivery.address.uid !== before.spec.target.uid;
+    const blocked = savedFallback ? undefined : this.blockedAddress(before.spec.target);
+    let output = await this.store.prepare(id, !!blocked);
+    if (!["pending", "sending"].includes(output.status.phase)) return output;
+    // Approval can await audience lookup or fallback preparation while Address settings change.
+    const currentBlock = savedFallback ? undefined : this.blockedAddress(output.spec.target);
+    if (currentBlock && !blocked) output = await this.store.prepare(id, true);
+    if (!["pending", "sending"].includes(output.status.phase)) return output;
+    const reason = blocked ?? currentBlock;
+    if (reason && output.status.approval) return this.stopAutomaticDelivery(output, reason);
+    const actual = output.status.delivery?.address;
+    const fallbackBlock = actual && actual.uid !== output.spec.target.uid && this.blockedAddress(actual);
+    if (fallbackBlock) {
+      this.store.update(id, status => ({ ...status, waitingAddress: actual }));
+      throw new DeliveryError({ kind: "retryable", message: fallbackBlock });
+    }
+    if (actual && output.status.waitingAddress) {
+      this.store.update(id, status => ({ ...status, waitingAddress: undefined }));
+      return this.store.get(id)!;
+    }
+    return output;
+  }
+
+  private stopAutomaticDelivery(output: Output, reason: string): Output {
+    const id = output.metadata.name;
+    if (output.status.attempts) this.store.uncertain(id, reason);
+    else this.store.failed(id, reason);
+    this.log.info({ outputId: id, addressUid: output.status.delivery?.address.uid ?? output.spec.target.uid, reason }, "Automatic Output delivery stopped");
+    return this.store.get(id)!;
   }
 
   private defer(id: string, at: number, reason: "frequency" | "receiver-busy"): OutputReconcileResult {
@@ -142,12 +194,16 @@ export class OutputDelivery {
     try {
       for (;;) {
         this.stopping.signal.throwIfAborted();
-        output = await this.store.prepare(id);
+        output = await this.prepare(id);
         if (output.metadata.deletionTimestamp || !["pending", "sending"].includes(output.status.phase)) return {};
         if (!output.status.delivery) return { requeueAfterMs: 1000 };
         const delivery = output.status.delivery;
         const content = delivery.operation?.snapshot ?? this.store.streams.get(delivery.stream).status;
-        if (new Addresses(this.store.storage.home).read(delivery.address).spec.muted) throw new Error("Address was muted before transport dispatch");
+        const block = this.blockedAddress(delivery.address);
+        if (block) {
+          this.stopAutomaticDelivery(output, block);
+          return {};
+        }
         if (!delivery.operation && content.phase === "open" && (!transport.streaming || content.lastSeq === (delivery.confirmedSeq ?? 0))) {
           await this.store.streams.wait(delivery.stream, content.lastSeq, this.stopping.signal);
           continue;

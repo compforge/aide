@@ -28,7 +28,7 @@ export const OutputSpecSchema = z.object({
   executionId: z.string().optional(), producer: ref.optional(), work: ref.extend({ kind: z.enum(["Task", "Routine", "Ongoing"]), uid: z.string().min(1) }).optional(), purpose: z.literal("question").optional(), inputIds: z.array(z.string().min(1)).max(1001).optional(),
 }).strict();
 export const OutputStatusSchema = z.object({
-  disclosure: z.object({ decision: z.enum(["allowed", "denied"]), reason: z.string(), checkedAt: z.iso.datetime(), fingerprint: z.string(), policy: z.object({ sensitivity: SensitivitySchema, visibility: VisibilitySchema, people: z.array(z.string()) }).strict().optional() }).strict().optional(),
+  approval: z.object({ decision: z.enum(["allowed", "denied"]), reason: z.string(), checkedAt: z.iso.datetime(), fingerprint: z.string(), policy: z.object({ sensitivity: SensitivitySchema, visibility: VisibilitySchema, people: z.array(z.string()) }).strict().optional() }).strict().optional(),
   waitingAddress: AddressRefSchema.optional(),
   delivery: z.object({ notice: z.literal("muted").optional(), address: AddressRefSchema, replay: z.enum(["idempotent", "once"]).optional(), target: AddressSchema, stream: StreamRefSchema, confirmedSeq: z.number().int().nonnegative().optional(), operation: z.object({ snapshot: StreamStatusSchema, attempts: z.number().int().nonnegative(), maxAttempts: z.number().int().positive(), lastFailureKind: z.enum(["retryable", "permanent", "unknown"]).optional() }).strict().optional(), receivers: PersonRefsSchema() }).strict().optional(),
   phase: z.enum(["pending", "sending", "delivered", "failed", "uncertain", "cancelled"]), attempts: z.number().int().nonnegative(),
@@ -60,7 +60,7 @@ export const OutputDefinition: ResourceDefinition<OutputSpec, OutputStatus> = {
     if ((previous.status.attempts > 0 || previous.status.phase === "delivered") && !isDeepStrictEqual(deliveryIdentity(previous.status.delivery), deliveryIdentity(current.status.delivery))) throw new Error("Attempted Output delivery is immutable");
     if (previous.status.delivery?.operation && current.status.delivery?.operation
       && !isDeepStrictEqual(previous.status.delivery.operation.snapshot, current.status.delivery.operation.snapshot)) throw new Error("Unconfirmed delivery snapshot is immutable");
-    if (["sending", "delivered"].includes(current.status.phase) && (!current.status.delivery || !current.status.disclosure)) throw new Error("Output must be checked before delivery"); } },
+    if (["sending", "delivered"].includes(current.status.phase) && (!current.status.delivery || !current.status.approval)) throw new Error("Output must be checked before delivery"); } },
   retention: { canEvict: canEvictOutput, releasedAt: (r) => (r.status as OutputStatus).phase === "delivered" ? (r.status as OutputStatus).deliveredAt
     : ["failed", "cancelled"].includes((r.status as OutputStatus).phase) ? new Date(Date.parse(r.metadata.creationTimestamp) + 7 * 86400_000).toISOString() : undefined, references: () => [] },
 };

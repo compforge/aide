@@ -13,7 +13,7 @@ type Active = () => Resource<unknown, { execution?: { id: string } | null }>;
  * @link docs/personal/address.md
  */
 export function addressReadTools(addresses: Addresses, active: Active, delivery?: DeliveryCapability): ToolDefinition[] {
-  return [{ name: "list_addresses", label: "Find addresses", description: "Find known communication places and participants. Filter by Person UID. muted means Aide cannot speak there. Original place is preferred only when suitable for the content. Known participants are partial evidence, not a complete membership roster. Follow continue for more places.",
+  return [{ name: "list_addresses", label: "Find addresses", description: "Find known communication places and participants. Filter by Person UID. muted blocks automatic sending to the place. Original place is preferred only when suitable for the content. Known participants are partial evidence, not a complete membership roster. Follow continue for more places.",
     parameters: Type.Object({ person: Type.Optional(Type.String()), continue: Type.Optional(Type.String()) }),
     async execute(_id, args) { active(); const query = z.object({ continue: z.string().optional(), person: z.string().optional() }).parse(args); return result(addresses.page(query.continue, query.person)); } },
   { name: "read_address", label: "Read address", description: "Read a communication place, its mute setting, known participants, summary Note and related Note directory. Use read_note for the Note bodies. Use this context to choose where and how to respond. delivery.configured reports the Host route configuration, not external delivery success or authorization. It grants no new authority.", parameters: Type.Object({ address: ref }),

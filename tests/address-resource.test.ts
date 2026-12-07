@@ -21,7 +21,7 @@ import { contentVersion } from "../plugins/personal/context-write.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
 import { larkAddress, webAddress, larkEndpoint } from "../src/channel/address.ts";
 import { TopicStore, seedInput } from "./topic-fixture.ts";
-import { OutputDisclosure } from "../plugins/personal/output/disclosure.ts";
+import { OutputApproval } from "../plugins/personal/output/approval.ts";
 import { OutputDelivery } from "../plugins/personal/output/delivery.ts";
 import { mailDraft } from "../plugins/personal/output.ts";
 import { Aide } from "../src/app.ts";
@@ -41,12 +41,12 @@ async function setup(t: TestContext) {
   const [me, a, b] = people as [PersonResource, PersonResource, PersonResource];
   const topic = await topics.ensure("test");
   const store = topics.outputStore;
-  const checker = new OutputDisclosure(store, { marks: { identities: [LOCAL_ME] },
+  const checker = new OutputApproval(store, { marks: { identities: [LOCAL_ME] },
     audience: async ref => {
       const address = addresses.read(ref);
       return { people: [...address.status.people].map(ref => people.find(p => p.metadata.uid === ref.uid)!), private: address.spec.type === "web" || address.spec.type === "direct", muted: address.spec.muted };
     }, contactMe: async () => ({ address: addressRef(addresses.observe(webAddress("test"), [personRef(me)])), target: webAddress("test"), receivers: [personRef(me)] }) }, log);
-  store.check = id => checker.reconcile(id);
+  store.check = (id, originalOnly) => checker.reconcile(id, originalOnly);
   return { home, topics, addresses, me, a, b, topic, store, checker };
 }
 
@@ -87,16 +87,16 @@ test("Unmuted group checks all known people; late mute stops automatic delivery 
   f.addresses.setMuted(ref, false, true);
   const note = await f.addresses.client.create(NOTE_TYPE, { name: "evidence", spec: { nature: "semantic", subject: resourceRef(f.topic), text: "公开进展", people: personRefs([personRef(f.a)]), addresses: addressRefs([]), sensitivity: "L1", visibility: "people" }, status: { updatedAt: new Date().toISOString() } }) as NoteResource;
   const create = (id: string) => composeMail(f.store, "test", id, mailDraft(f.topic, { topicId: "test", text: "公开进展", target: group }, { notes: [{ uid: note.metadata.uid, version: noteVersion(note) }] }));
-  create("one"); await f.checker.reconcile("one"); assert.equal(f.store.get("one")!.status.disclosure!.decision, "allowed");
+  create("one"); await f.checker.reconcile("one"); assert.equal(f.store.get("one")!.status.approval!.decision, "allowed");
   f.addresses.observe(group, [personRef(f.b)]);
-  await f.checker.reconcile("one"); assert.equal(f.store.get("one")!.status.disclosure!.decision, "denied");
-  assert.match(f.store.get("one")!.status.disclosure!.reason, /outside visibility/);
+  await f.checker.reconcile("one"); assert.equal(f.store.get("one")!.status.approval!.decision, "denied");
+  assert.match(f.store.get("one")!.status.approval!.reason, /outside visibility/);
   create("muted"); f.addresses.setMuted(ref, true, false);
   const sent: unknown[] = [];
   const delivery = new OutputDelivery(f.store, () => ({ replay: "idempotent", async send(message) { sent.push(message.target); return undefined; } }), log);
   await delivery.reconcile("muted");
   assert.deepEqual(sent, []);
-  assert.match(f.store.get("muted")!.status.disclosure!.reason, /outside visibility/);
+  assert.match(f.store.get("muted")!.status.approval!.reason, /outside visibility/);
 });
 
 test("Muted Output retains the original body and address without any send across Input priorities", async t => {
@@ -125,7 +125,7 @@ test("Muted Output retains the original body and address without any send across
     assert.deepEqual(sent, [], item.id);
     const output = f.store.get(item.id)!;
     assert.equal(mailView(f.store, output).text, raw); assert.equal(output.spec.target.uid, ref.uid);
-    assert.equal(output.status.phase, "failed"); assert.equal(output.status.disclosure!.decision, "denied");
+    assert.equal(output.status.phase, "failed"); assert.equal(output.status.approval!.decision, "denied");
     assert.equal(output.status.attempts, 0); assert.equal(output.status.delivery, undefined);
     assert.equal(f.addresses.read(ref).spec.muted, true);
   }
@@ -227,17 +227,22 @@ test("Denied Output indexes the waiting and actual Me Address until delivery com
   const origin = f.addresses.ref(group);
   f.addresses.setMuted(origin, false, true);
   composeMail(f.store, "test", "blocked", mailDraft(f.topic, { topicId: "test", text: "private", target: origin }));
-  await assert.rejects(f.checker.reconcile("blocked"), /not a verified private/);
+  const delivery = new OutputDelivery(f.store, () => undefined, log);
+  await assert.rejects(delivery.reconcile("blocked"), /muted/);
   assert.deepEqual(f.store.get("blocked")!.status.waitingAddress, fallback);
   const { OUTPUT_TYPE } = await import("../plugins/personal/output/model.ts");
   const pending = () => f.store.resources.page(OUTPUT_TYPE, { limit: 10, matchIndex: { name: "pendingAddress", value: fallback.uid } }).items;
   assert.equal(pending().length, 1);
   f.addresses.setMuted(fallback, false, true);
-  await f.checker.reconcile("blocked");
+  const transport = new OutputDelivery(f.store, () => ({ replay: "idempotent", async send() {
+    assert.equal(f.store.get("blocked")!.status.waitingAddress, undefined);
+    assert.equal(pending().length, 1);
+    return undefined;
+  } }), log);
+  await transport.reconcile("blocked");
   assert.equal(f.store.get("blocked")!.status.waitingAddress, undefined);
   assert.deepEqual(f.store.get("blocked")!.status.delivery!.address, fallback);
-  assert.equal(pending().length, 1);
-  f.store.delivered("blocked"); assert.equal(pending().length, 0);
+  assert.equal(pending().length, 0);
 });
 
 test("Topic replies retain message coordinates separately from the selected Address", async t => {

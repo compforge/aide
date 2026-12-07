@@ -47,6 +47,7 @@ test("Manual Lark handoff follows the pinned destination and current disclosure 
     text: "结论", people: personRefs([recipient]), addresses: addressRefs([]), sensitivity: "L1", visibility: "people" },
     status: { updatedAt: new Date().toISOString() } }) as NoteResource;
   const content = { kind: "text" as const, text: "结论[ref_0]", notes: [{ uid: note.metadata.uid, version: noteVersion(note) }] };
+  const blockedDelivery = new OutputDelivery(store, () => assert.fail("A blocked automatic route must never open transport"), log);
   const create = async (id: string, url: string, target = group) => {
     const message = { id, chatId: "oc_group", url, threadId: "omt_thread" };
     const input = aide.topics.inputStore.submit("a", id, { origin: "source", originId: "lark", source: group, text: "问题",
@@ -54,9 +55,10 @@ test("Manual Lark handoff follows the pinned destination and current disclosure 
     composeMail(store, "test", id, { ...spec, target, content, replyToMessageId: id,
       replyTo: { input: resourceRef(input), key: id, messageId: id } });
     assert.equal(outputDetail(aide, id)!.conversationAction, undefined, "active delivery stays automatic");
-    const result = await store.prepare(id);
+    await blockedDelivery.reconcile(id);
+    const result = store.get(id)!;
     assert.equal(result.status.phase, "failed"); assert.equal(result.status.attempts, 0);
-    assert.equal(result.status.disclosure?.decision, "allowed"); assert.equal(result.status.delivery, undefined);
+    assert.equal(result.status.approval?.decision, "allowed"); assert.equal(result.status.delivery, undefined);
     return outputDetail(aide, id)!.conversationAction;
   };
   const link = "https://applink.feishu.cn/client/chat/open?openChatId=oc_group&position=12";
@@ -100,7 +102,7 @@ test("Outputs filter before stable pagination and browsing never refreshes reten
   assert.equal(browseOutputs(store, { phase: 'failed', pageSize: 1 }).items[0]!.metadata.name, 'out-02');
   assert.equal(browseOutputs(store, { phase: 'uncertain' }).total, 1);
   assert.equal(browseOutputs(store, { phase: 'cancelled' }).total, 1);
-  assert.equal(browseOutputs(store, { disclosure: 'pending', q: 'NEEDLE', topicUid: topic.metadata.uid }).total, 43);
+  assert.equal(browseOutputs(store, { approval: 'pending', q: 'NEEDLE', topicUid: topic.metadata.uid }).total, 43);
   assert.equal(browseOutputs(store, { q: '%_' }).total, 43);
   assert.equal(browseOutputs(store, { q: "' OR 1=1 --" }).total, 0);
   assert.equal(browseOutputs(store, { from: outputs[10]!.metadata.creationTimestamp, to: outputs[12]!.metadata.creationTimestamp }).total, 3);
@@ -117,18 +119,18 @@ test("Disclosure denial and successful fallback delivery remain separate and bot
   const output = composeMail(store, 'test', 'redirected', { ...spec, receivers: personRefs([person('other')]), content: { kind: "text", text: '原始私密内容' } });
   const actualAddress = addressFor(home, webAddress('me'));
   store.update('redirected', s => ({ ...s, phase: 'delivered', attempts: 1, deliveredAt: new Date().toISOString(),
-    disclosure: { decision: 'denied', reason: '接收人不可见', checkedAt: new Date().toISOString(), fingerprint: 'test' },
+    approval: { decision: 'denied', reason: '接收人不可见', checkedAt: new Date().toISOString(), fingerprint: 'test' },
     delivery: { address: actualAddress, target: webAddress('me'), stream: replacementMail(store, output, 'test', '已阻止外发'), receivers: personRefs([person('me')]) },
     receipt: { id: 'message', scope: 'web' } }));
   for (const receiverUid of ['person-other', 'person-me']) assert.equal(browseOutputs(store, { receiverUid }).total, 1);
   for (const addressUid of [output.spec.target.uid, actualAddress.uid]) assert.equal(browseOutputs(store, { addressUid }).total, 1);
-  assert.equal(browseOutputs(store, { phase: 'delivered', disclosure: 'denied', q: '已阻止' }).total, 1);
+  assert.equal(browseOutputs(store, { phase: 'delivered', approval: 'denied', q: '已阻止' }).total, 1);
   assert.equal(outputFacets(store).receivers.length, 2);
   assert.equal(outputFacets(store).addresses.length, 2);
   const detail = outputDetail(aide, 'redirected')!;
   assert.equal(detail.conversationAction, undefined);
   assert.equal(detail.text, '原始私密内容'); assert.equal(detail.delivery!.text, '已阻止外发');
-  assert.equal(detail.disclosure, 'denied'); assert.equal(detail.phase, 'delivered');
+  assert.equal(detail.approval, 'denied'); assert.equal(detail.phase, 'delivered');
   assert.equal(detail.actualAddress!.href, '/addresses?' + new URLSearchParams({ name: actualAddress.name, uid: actualAddress.uid }));
   assert.equal(detail.delivery!.receivers[0]!.ref.uid, 'person-me');
   assert.equal(JSON.parse(JSON.stringify(detail)).delivery.receivers.length, 1);
@@ -170,7 +172,7 @@ test("Outputs HTTP validates requests, links only the recorded native Session an
   const get = (path: string) => fetch(base + path);
   const page = await (await get('/outputs/list?pageSize=1')).json() as OutputListView;
   assert.equal(page.total, 2); assert.equal(page.items.length, 1); assert.equal(page.pages, 2);
-  for (const query of ['page=0', 'pageSize=101', 'phase=read', 'disclosure=bad', 'from=bad', 'from=2030-01-01T00:00:00Z&to=2020-01-01T00:00:00Z', 'unknown=x'])
+  for (const query of ['page=0', 'pageSize=101', 'phase=read', 'approval=bad', 'from=bad', 'from=2030-01-01T00:00:00Z&to=2020-01-01T00:00:00Z', 'unknown=x'])
     assert.equal((await get('/outputs/list?' + query)).status, 400, query);
   assert.equal((await get('/outputs/detail?id=session-output&uid=wrong')).status, 404);
   const detail = await (await get('/outputs/detail?id=session-output')).json() as import('../src/api/types.ts').OutputDetailView;

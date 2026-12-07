@@ -31,7 +31,7 @@ function summary(aide: WebService, output: Output, content = mailView(aide.topic
   return { id: metadata.name, uid: metadata.uid, at: metadata.creationTimestamp, preview: Array.from(content.text.replace(/\s+/gu, " ").trim()).slice(0, 120).join("") || outputPrinter.summarize(output),
     topic: reference(aide, spec.topic), receivers: [...(spec.receivers ?? [])].map(ref => reference(aide, ref)),
     address: reference(aide, spec.target), actualAddress: status.delivery && reference(aide, status.delivery.address),
-    phase: status.phase, disclosure: status.disclosure?.decision ?? "pending" as const,
+    phase: status.phase, approval: status.approval?.decision ?? "pending" as const,
     wait: wait && { ...wait, label: outputWaitLabels[wait.reason] }, attempts: status.attempts, preparationAttempts: status.preparationAttempts, lastError: status.lastError,
     deliveredAt: status.deliveredAt };
 }
@@ -80,7 +80,7 @@ function conversationAction(aide: WebService, output: Output, complete: boolean)
   const endpoint = larkEndpoint(deliveryEndpoint(address));
   if (!endpoint) return;
   const verify = status.phase === "uncertain" || !!status.delivery?.confirmedSeq || !!status.receipt;
-  if (!verify && (!complete || status.disclosure?.decision !== "allowed" || !aide.canShareOutput(output))) return;
+  if (!verify && (!complete || status.approval?.decision !== "allowed" || !aide.canShareOutput(output))) return;
 
   const message = originalMessageLink(aide, spec, endpoint);
   if (message) return { url: message, place: "原消息", verify };
@@ -101,7 +101,7 @@ export function outputDetail(aide: WebService, id: string, uid?: string) {
   if (!output || output.metadata.deletionTimestamp || (uid !== undefined && uid !== output.metadata.uid)) return;
   const { spec, status } = output;
   const raw = mailView(store, output), actual = status.delivery?.stream.uid === spec.stream.uid ? raw : mailView(store, output, true);
-  return { ...summary(aide, output, actual), conversationAction: conversationAction(aide, output, raw.phase === "completed" && !!raw.text.trim()), text: raw.text, think: raw.think, process: mailProcess(raw), stream: { ref: spec.stream, ...raw }, target: spec.target, disclosureDetail: status.disclosure,
+  return { ...summary(aide, output, actual), conversationAction: conversationAction(aide, output, raw.phase === "completed" && !!raw.text.trim()), text: raw.text, think: raw.think, process: mailProcess(raw), stream: { ref: spec.stream, ...raw }, target: spec.target, approvalDetail: status.approval,
     delivery: status.delivery && { ...status.delivery, text: actual.text, think: actual.think, process: mailProcess(actual), streamStatus: actual, receivers: [...status.delivery.receivers].map(ref => reference(aide, ref)) },
     receipt: status.receipt, work: spec.work && reference(aide, spec.work), purpose: spec.purpose, producer: spec.producer ? reference(aide, spec.producer) : spec.executionId || spec.createdBy ? reference(aide, spec.topic) : undefined, executionId: spec.executionId,
     createdBy: spec.createdBy, references: raw.references, notes: raw.references.filter(r => r.kind === "Note"), inputs: (spec.inputIds ?? []).map(id => {

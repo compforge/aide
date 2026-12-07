@@ -18,8 +18,8 @@ import { deliveryIdentity, receiverIdentity, type Output } from "./model.ts";
 import { refusalMail } from "../stream/notices.ts";
 import type { OutputStore } from "./store.ts";
 
-export interface OutputAudience { people: PersonResource[]; private: boolean; muted?: boolean; deliveryUnavailable?: string; unavailable?: string }
-export interface DisclosurePorts {
+export interface OutputAudience { people: PersonResource[]; private: boolean; unavailable?: string }
+export interface ApprovalPorts {
   marks: Me;
   audience(target: AddressRef): Promise<OutputAudience>;
   contactMe(topicId: string): Promise<{ address: AddressRef; target: Address; receivers: ResourceRef[] }>;
@@ -32,40 +32,38 @@ const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(valu
  * @why Agent owns content and complete citations; delivery never invokes a model or applies a content-length gate.
  * @spec Content/intent remain immutable. Only a persisted, checked actual delivery can cross a Channel boundary.
  * @spec Me's exemption depends on verified private destination identity, never intended receivers alone.
- * @spec A muted or unconfigured destination retains the original Output without dispatching a notice.
  * @why Reconcile owns actual target/stream; Chief's raw intent stays immutable, and retries never rerun Chief.
  * @case tests/address-resource.test.ts
  * @link docs/personal/disclosure.md
  */
-export class OutputDisclosure {
-  private readonly running = new Map<string, Promise<void>>();
-  constructor(private readonly store: OutputStore, private readonly ports: DisclosurePorts, private readonly log: Logger) {}
-  reconcile(id: string): Promise<void> {
+export class OutputApproval {
+  private readonly running = new Map<string, { originalOnly: boolean; task: Promise<void> }>();
+  constructor(private readonly store: OutputStore, private readonly ports: ApprovalPorts, private readonly log: Logger) {}
+  reconcile(id: string, originalOnly = false): Promise<void> {
     const existing = this.running.get(id);
-    if (existing) return existing;
-    const run = this.run(id).catch(error => {
-      this.store.update(id, status => ({ ...status, lastError: deliveryFailure(error)?.message ?? "Output disclosure preparation failed; original destination has not been authorized" }));
-      this.log.warn({ outputId: id, reason: deliveryFailure(error)?.message ?? "Unclassified disclosure preparation error" }, "Output disclosure preparation failed; retry required");
+    if (existing) return existing.originalOnly === originalOnly ? existing.task : existing.task.then(() => this.reconcile(id, originalOnly));
+    const run = this.run(id, originalOnly).catch(error => {
+      this.store.update(id, status => ({ ...status, lastError: deliveryFailure(error)?.message ?? "Output approval preparation failed; original destination has not been authorized" }));
+      this.log.warn({ outputId: id, reason: deliveryFailure(error)?.message ?? "Unclassified disclosure preparation error" }, "Output approval preparation failed; retry required");
       throw error;
     }).finally(() => this.running.delete(id));
-    this.running.set(id, run);
+    this.running.set(id, { originalOnly, task: run });
     return run;
   }
   private async audience(target: AddressRef): Promise<OutputAudience> {
     const audience = await this.ports.audience(target);
     // Canonicalize before collecting dependencies as well as before choosing actual receivers.
-    return { ...audience, people: [...new KeyedSet(person => person.metadata.uid, audience.people)].sort((a, b) => a.metadata.uid < b.metadata.uid ? -1 : a.metadata.uid > b.metadata.uid ? 1 : 0) };
+    return { private: audience.private, ...(audience.unavailable && { unavailable: audience.unavailable }), people: [...new KeyedSet(person => person.metadata.uid, audience.people)].sort((a, b) => a.metadata.uid < b.metadata.uid ? -1 : a.metadata.uid > b.metadata.uid ? 1 : 0) };
   }
   private addressPolicy(ref: AddressRef) {
     const address = this.store.storage.getByUid<AddressSpec, AddressStatus>(this.store.resources.scope, ref, ref.uid);
-    return address && hash([address.metadata.uid, address.metadata.deletionTimestamp, deliveryEndpoint(address), address.spec.type, address.spec.muted, [...address.status.people].map(p => p.uid).sort()]);
+    return address && hash([address.metadata.uid, address.metadata.deletionTimestamp, deliveryEndpoint(address), address.spec.type, [...address.status.people].map(p => p.uid).sort()]);
   }
   permitsContent(output: Output, audience: OutputAudience): boolean {
     return !this.snapshot(output, audience).refusal;
   }
   private snapshot(output: Output, audience: OutputAudience) {
-    // Preserve the fingerprint layout of existing non-muted authorizations across restart.
-    const dependencies: unknown[] = [this.addressPolicy(output.spec.target), false];
+    const dependencies: unknown[] = [this.addressPolicy(output.spec.target)];
     let refusal = audience.unavailable ?? (audience.people.length ? "" : "No known destination participants");
     const get = <S, T>(ref: ResourceRef & { uid?: string }): Resource<S, T> | undefined => {
       const r = ref.uid && this.store.storage.getByUid<S, T>(this.store.resources.scope, ref, ref.uid);
@@ -126,18 +124,13 @@ export class OutputDisclosure {
     return { policy, fingerprint: hash([receiverIdentity(output.spec), policy, dependencies, { ...audience, people: audience.people.map(p => [p.metadata.uid, p.metadata.deletionTimestamp, personDisclosure(p.spec)]) }, this.ports.marks]), privateMe,
       refusal: privateMe && !audience.unavailable ? "" : refusal };
   }
-  private async run(id: string) {
+  private async run(id: string, originalOnly: boolean) {
     const output = this.store.get(id);
     if (!output || output.metadata.deletionTimestamp || ["delivered", "failed", "uncertain", "cancelled"].includes(output.status.phase)) return;
-    // A refused Output keeps its saved notice or Me fallback. Permission changes never resurrect its original intent.
-    if (output.status.disclosure?.decision === "denied" && output.status.delivery) {
-      if (output.status.delivery.notice === "muted" || output.status.disclosure.reason === "Aide is muted at this Address") {
-        const reason = "Automatic delivery stopped for a previously muted Address";
-        if (output.status.attempts) this.store.uncertain(id, reason); else this.store.failed(id, reason);
-        return;
-      }
+    // A refusal keeps its verified Me fallback across retries.
+    if (!originalOnly && output.status.approval?.decision === "denied" && output.status.delivery) {
       const audience = await this.audience(output.status.delivery.address);
-      if (audience.unavailable || audience.deliveryUnavailable || audience.muted || !audience.private || audience.people.length !== 1 || !isMe(audience.people[0]!.spec, this.ports.marks))
+      if (audience.unavailable || !audience.private || audience.people.length !== 1 || !isMe(audience.people[0]!.spec, this.ports.marks))
         throw new Error("Saved fallback destination is no longer a verified private Me channel");
       return;
     }
@@ -146,40 +139,40 @@ export class OutputDisclosure {
     // Recheck an existing authorization before waiting for references to freeze: a formerly private
     // destination must never keep receiving new chunks after its audience changes.
     if ((output.status.phase === "sending" || (output.status.attempts > 0 && this.store.streams.get(output.spec.stream).status.phase === "open"))
-      && snapshot.fingerprint !== output.status.disclosure?.fingerprint) {
+      && snapshot.fingerprint !== output.status.approval?.fingerprint) {
       this.store.uncertain(id, "Disclosure changed during delivery; verify external receipts"); return;
     }
     // A private Me destination authorizes ongoing content. External destinations require frozen references.
-    if ((!snapshot.privateMe || audience.muted || audience.deliveryUnavailable) && this.store.streams.get(output.spec.stream).status.phase === "open") {
-      if (output.status.delivery) this.store.update(id, status => ({ ...status, delivery: undefined, disclosure: undefined }));
+    if (!snapshot.privateMe && this.store.streams.get(output.spec.stream).status.phase === "open") {
+      if (output.status.delivery) this.store.update(id, status => ({ ...status, delivery: undefined, approval: undefined }));
       return;
     }
-    const reason = output.status.disclosure?.decision === "denied" ? output.status.disclosure.reason : snapshot.refusal;
+    const reason = output.status.approval?.decision === "denied" ? output.status.approval.reason : snapshot.refusal;
+    const approval = { decision: reason ? "denied" as const : "allowed" as const,
+      reason: reason || "Destination is permitted", checkedAt: new Date().toISOString(),
+      fingerprint: snapshot.fingerprint, ...(snapshot.policy ? { policy: snapshot.policy } : {}) };
 
-    const blocked = audience.muted ? "Aide is muted at this Address" : audience.deliveryUnavailable;
-    if (blocked) {
-      this.store.update(id, status => !["pending", "sending"].includes(status.phase) ? status : ({ ...status, phase: status.attempts ? "uncertain" : "failed",
-        delivery: status.attempts ? status.delivery : undefined, waitingAddress: undefined, deliveryWait: undefined, lastError: blocked,
-        disclosure: { decision: reason ? "denied" : "allowed", reason: reason || "Destination is permitted",
-          checkedAt: new Date().toISOString(), fingerprint: snapshot.fingerprint, ...(snapshot.policy ? { policy: snapshot.policy } : {}) } }));
-      this.log.info({ outputId: id, addressUid: output.spec.target.uid, reason: blocked }, "Automatic Output delivery stopped");
+    if (originalOnly) {
+      // Persist approval of the intended content so Web can offer a permitted manual handoff.
+      this.store.update(id, status => ({ ...status, delivery: status.attempts ? status.delivery : undefined,
+        waitingAddress: undefined, approval }));
       return;
     }
-    if (!reason && output.status.disclosure?.decision === "allowed" && output.status.disclosure.fingerprint === snapshot.fingerprint && output.status.delivery) return;
+    if (!reason && output.status.approval?.decision === "allowed" && output.status.approval.fingerprint === snapshot.fingerprint && output.status.delivery) return;
     if (reason && output.status.attempts > 0) {
       this.store.uncertain(id, "Disclosure changed after a send attempt; inspect provider receipts before any further delivery");
       this.log.warn({ outputId: id }, "Output permission changed after attempted delivery"); return;
     }
-    const decision = reason ? "denied" : "allowed";
+    const { decision } = approval;
     let fallbackPeople: PersonResource[] = [];
     let fallbackPolicy: string | undefined;
     let delivery: NonNullable<Output["status"]["delivery"]> = { ...(output.status.delivery?.replay ? { replay: output.status.delivery.replay } : {}), address: output.spec.target, target: this.store.destination(output), stream: output.spec.stream, receivers: personRefs(audience.people.map(personRef)) };
     if (reason) {
-      this.store.update(id, status => ({ ...status, delivery: undefined, disclosure: { decision: "denied", reason, checkedAt: new Date().toISOString(), fingerprint: snapshot.fingerprint, ...(snapshot.policy ? { policy: snapshot.policy } : {}) } }));
+      this.store.update(id, status => ({ ...status, delivery: undefined, approval }));
       const me = await this.ports.contactMe(output.spec.topicId);
       this.store.update(id, status => ({ ...status, waitingAddress: me.address }));
       const fallback = await this.audience(me.address);
-      if (fallback.unavailable || fallback.deliveryUnavailable || fallback.muted || !fallback.private || fallback.people.length !== 1 || !isMe(fallback.people[0]!.spec, this.ports.marks)) throw new DeliveryError({ kind: "retryable", message: "Default Address is not a verified private Me destination" });
+      if (fallback.unavailable || !fallback.private || fallback.people.length !== 1 || !isMe(fallback.people[0]!.spec, this.ports.marks)) throw new DeliveryError({ kind: "retryable", message: "Default Address is not a verified private Me destination" });
       fallbackPeople = fallback.people;
       fallbackPolicy = this.addressPolicy(me.address);
       delivery = { ...me, receivers: personRefs(fallback.people.map(personRef)), stream: refusalMail(this.store, output, reason) };
@@ -200,10 +193,10 @@ export class OutputDisclosure {
       }
       if (latest.status.delivery && isDeepStrictEqual(deliveryIdentity(latest.status.delivery), deliveryIdentity(delivery)))
         delivery = { ...delivery, confirmedSeq: latest.status.delivery.confirmedSeq, operation: latest.status.delivery.operation };
-      this.store.update(id, status => ({ ...status, disclosure: { decision, reason: reason || "Destination is permitted", checkedAt: new Date().toISOString(), fingerprint: snapshot.fingerprint, ...(snapshot.policy ? { policy: snapshot.policy } : {}) }, delivery,
+      this.store.update(id, status => ({ ...status, approval, delivery,
         waitingAddress: undefined, lastError: undefined }));
     });
-    this.log.info({ outputId: id, decision, reason: reason || "Destination is permitted", notice: delivery.notice, actualTarget: delivery.target }, "Output disclosure resolved");
+    this.log.info({ outputId: id, decision, reason: reason || "Destination is permitted", actualTarget: delivery.target }, "Output approval resolved");
   }
 }
 

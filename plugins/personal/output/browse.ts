@@ -5,7 +5,7 @@ import { pageBounds, pageSize, type PageQuery } from "../browse.ts";
 
 export interface OutputBrowseQuery extends PageQuery {
   q?: string; topicUid?: string; receiverUid?: string; addressUid?: string;
-  phase?: OutputStatus["phase"]; disclosure?: "pending" | "allowed" | "denied";
+  phase?: OutputStatus["phase"]; approval?: "pending" | "allowed" | "denied";
   from?: string; to?: string;
 }
 const field = (path: string) => `json_extract(data, '$.object.${path}')`;
@@ -20,7 +20,7 @@ const scope = `scope = 'personal' AND kind = 'aide.dev/Output' AND ${field("apiV
 export function browseOutputs(store: OutputStore, query: OutputBrowseQuery = {}) {
   const size = pageSize(query), clauses = [scope], args: (string | number)[] = [];
   for (const [expression, value] of [[field("spec.topic.uid"), query.topicUid], [field("status.phase"), query.phase],
-    [`coalesce(${field("status.disclosure.decision")}, 'pending')`, query.disclosure]] as const)
+    [`coalesce(${field("status.approval.decision")}, 'pending')`, query.approval]] as const)
     if (value !== undefined) { clauses.push(`${expression} = ?`); args.push(value); }
   if (query.addressUid) {
     clauses.push(`(${field("spec.target.uid")} = ? OR ${field("status.delivery.address.uid")} = ?)`);

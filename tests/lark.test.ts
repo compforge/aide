@@ -167,7 +167,7 @@ test("Lark malformed-event diagnostics identify invalid fields without logging m
 
 test("Lark accepts exact bot mentions, strips SDK placeholders, isolates chats and deduplicates concurrent group events", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "aide-lark-group-"));
-  for (const app of ["cli_test", "cli_app", "cli_group", "cli_group_empty"]) for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress(app, chat));
+  for (const chat of ["oc_group", "oc_other_group", "oc_direct"]) allowAddress(home, larkAddress("cli_group", chat));
   const prompts: string[] = [];
   const aide = new Aide(home, fakeOptions({
     async chief(prompt) { prompts.push(prompt); return "已收到群内请求"; },

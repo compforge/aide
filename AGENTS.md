@@ -170,7 +170,7 @@ scripts/install-service.sh # Linux 用户级 systemd 服务
 - [Observation](docs/observation.md)：Input JobView、原生 SessionView、请求补录与证据缺口。
 - [配置](docs/configuration.md)、[部署与诊断](docs/deployment.md)、[真实验收](docs/e2e.md)。
 
-- Output.spec 保存发送意图，status.disclosure 保存检查，status.delivery 保存实际目标、Stream 与接收者；密级拒绝在同一 Output 上转告 Me。同一 Output Reconciler 负责检查、投递和重试，Channel 只提供具体目的地的发送能力，进度卡不展示未经披露检查的私有推理。见 [披露边界](docs/personal/disclosure.md)。
+- Output.spec 保存发送意图，status.approval 保存检查，status.delivery 保存实际目标、Stream 与接收者；密级拒绝在同一 Output 上转告 Me。OutputApproval 检查原正文，OutputDelivery 检查发送路线并负责投递与重试，Channel 只提供具体目的地的发送能力，进度卡不展示未经披露检查的私有推理。见 [披露边界](docs/personal/disclosure.md)。
 
 ## 定向验证
 

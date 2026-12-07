@@ -103,7 +103,7 @@ test("An addressless Topic stays addressless after Source and Channel append; di
   await aide.settled();
   assert.equal(c.resource("topic")!.spec.address, undefined);
   assert.deepEqual(aide.outputStore.destination(aide.outputStore.list()[0]!), address);
-  assert.equal(aide.outputStore.list()[0]!.status.disclosure?.decision, "denied", "Unknown actual audience is privately reported to Me");
+  assert.equal(aide.outputStore.list()[0]!.status.approval?.decision, "denied", "Unknown actual audience is privately reported to Me");
   await aide.close();
   const reopened = new Aide(root, options, pino({ level: "silent" }));
   try {

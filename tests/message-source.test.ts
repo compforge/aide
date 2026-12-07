@@ -4,8 +4,7 @@ import jsonPatch from "fast-json-patch";
 import { OutputStore } from "../plugins/personal/output/store.ts";
 import personalDefinitions from "../plugins/personal/definitions.ts";
 import { openPersonCatalog } from "../plugins/personal/person/catalog.ts";
-import { fixtureAddress } from "./address-fixture.ts";
-import { fixtureIncoming } from "./address-fixture.ts";
+import { allowAddress, fixtureAddress, fixtureIncoming } from "./address-fixture.ts";
 import { SOURCES } from "../plugins/personal/source/definition.ts";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
@@ -506,6 +505,7 @@ test("Real Runner shares Lark chat topics across Source and Channel without infe
   const sourceGroupId = aide.topics.byKey("lark:cli_app:oc_group")!.spec.id;
   const sourceGroupUid = aide.personal.topics.resource(sourceGroupId)!.metadata.uid;
   const groupId = sourceGroupId;
+  allowAddress(root, fixtureAddress("lark:cli_app:oc_group"));
   await channel.dispatch(); await aide.settled(); await channel.deliver();
   assert.deepEqual(sent, [{ chatId: "oc_group", text: "channel-reply" }]);
   const reply = aide.outputs().find(output => output.topicId === groupId && output.text === "channel-reply")!;
