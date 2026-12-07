@@ -2,6 +2,8 @@ import { workEvidence } from "../../plugins/personal/work/evidence.ts";
 import { noteVersion } from "../../plugins/personal/note/model.ts";
 import { gateParticipants, GateParticipantChanged } from "../../plugins/personal/topic/participants.ts";
 import { INPUT_ORIGINS } from "../../plugins/personal/input/model.ts";
+import { ResourceAlreadyExists } from "@compforge/aide-plugin";
+import { commentsFor } from "../../plugins/personal/input/comment.ts";
 import { OngoingInputUnavailable } from "../../plugins/personal/work/service.ts";
 import { browseGateNotes, browseGateWork } from "../../plugins/personal/topic/global-browse.ts";
 import { AddressRefSchema } from "../../plugins/personal/address/model.ts";
@@ -74,6 +76,7 @@ const OutputListSchema = PageSchema.extend({
   from: z.string().datetime().transform(v => new Date(v).toISOString()).optional(), to: z.string().datetime().transform(v => new Date(v).toISOString()).optional(),
 }).strict().refine(q => !q.from || !q.to || q.from <= q.to, "Start must precede end");
 const OutputDetailSchema = z.object({ id: z.string().min(1).max(200), uid: z.string().min(1).max(250).optional() }).strict();
+const CommentTargetSchema = z.object({ kind: z.enum(["Output", "Ongoing"]), id: z.string().min(1).max(250), uid: z.string().min(1).max(300) }).strict();
 const InputListSchema = PageSchema.extend({
   q: z.string().trim().max(200).optional(), origin: z.enum(INPUT_ORIGINS).optional(),
   originId: z.string().max(200).optional(), connector: z.string().max(200).optional(), sourceUid: z.string().max(200).optional(),
@@ -185,30 +188,24 @@ export function httpChannel(aide: WebService, log: Logger, settings?: ChannelSet
           ({ uid, id, title, question: question ?? null, progress: progress ?? null, checkAt: checkAt ?? null, topicId, topicName }));
         listJson(response, { ...page, items }, "gate-ongoings", started); return;
       }
-      if (request.method === "POST" && url.pathname === "/gate/ongoings/supplement") {
-        const { id, text } = z.object({ id: z.string().min(1).max(250), text: z.string().trim().min(1).max(32000) }).strict().parse(await body(request));
-        const key = z.string().min(1).max(128).optional().parse(request.headers["idempotency-key"]);
+      if (request.method === "GET" && url.pathname === "/comments") {
+        const target = CommentTargetSchema.parse(Object.fromEntries(url.searchParams));
         await aide.start();
-        try { json(response, 200, await aide.appendOngoingSupplement(id, text, key)); }
-        catch (error) {
-          if (!(error instanceof OngoingInputUnavailable)) throw error;
-          if (error.reason === "closed") json(response, 409, { error: "该事项已关闭。" });
-          else json(response, 404, { error: "该事项已不存在。" });
-        }
+        json(response, 200, commentsFor(aide.topics.inputStore, target));
         return;
       }
-      if (request.method === "GET" && url.pathname === "/gate/evidence") {
-        const { kind, uid, version } = z.object({ kind: z.enum(["Note", "Task", "Routine", "Ongoing"]), uid: z.string().min(1), version: z.string().min(1) }).parse(Object.fromEntries(url.searchParams));
+      if (request.method === "POST" && url.pathname === "/comments") {
+        const { target, text } = z.object({ target: CommentTargetSchema, text: z.string().trim().min(1).max(32_000) }).strict().parse(await body(request));
+        const key = z.string().min(1).max(128).parse(request.headers["idempotency-key"]);
         await aide.start();
-        const store = aide.topics.resources;
-        if (kind === "Note") {
-          const note = store.storage.getByUid<NoteSpec, NoteStatus>(store.scope, NOTE_TYPE, uid);
-          if (!note || note.metadata.deletionTimestamp) { json(response, 404, { error: "引用来源已不可用" }); return; }
-          json(response, 200, { title: noteView(note).name, text: note.spec.text, changed: noteVersion(note) !== version });
-        } else {
-          const work = workEvidence(store, kind, uid);
-          if (!work) { json(response, 404, { error: "引用来源已不可用" }); return; }
-          json(response, 200, { title: work.title, text: work.text, changed: work.version !== version });
+        try {
+          const result = await aide.comment(target, text, key);
+          json(response, result ? 200 : 404, result ?? { error: "评论对象已不存在。" });
+        } catch (error) {
+          if (error instanceof ResourceAlreadyExists) json(response, 409, { error: "这次提交已被用于另一条评论。" });
+          else if (error instanceof OngoingInputUnavailable)
+            json(response, error.reason === "closed" ? 409 : 404, { error: error.reason === "closed" ? "该事项已关闭。" : "评论对象已不存在。" });
+          else throw error;
         }
         return;
       }

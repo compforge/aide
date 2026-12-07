@@ -43,9 +43,10 @@
 </main>
 <dialog id="ongoing-supplement" aria-labelledby="ongoing-supplement-heading" aria-describedby="ongoing-supplement-title">
   <form id="ongoing-supplement-form">
-    <h2 id="ongoing-supplement-heading">补充跟进信息</h2>
+    <h2 id="ongoing-supplement-heading">评论</h2>
     <p id="ongoing-supplement-title"></p>
-    <label id="work-input-label" for="ongoing-supplement-text">进展或结论</label>
+    <div id="ongoing-comments-list" aria-label="已有评论"></div>
+    <label id="work-input-label" for="ongoing-supplement-text">给 Aide 的反馈</label>
     <textarea id="ongoing-supplement-text" rows="5" maxlength="32000" required autofocus></textarea>
     <p id="ongoing-supplement-notice" role="status"></p>
     <div class="ongoing-supplement-actions">

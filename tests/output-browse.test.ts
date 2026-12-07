@@ -23,9 +23,9 @@ import { addressFor } from "./address-fixture.ts";
 import type { OutputListView } from "../src/api/types.ts";
 
 const log = pino({ level: "silent" });
-async function setup(t: TestContext, larkAppId?: string) {
+async function setup(t: TestContext, larkAppId?: string, prompts: string[] = []) {
   const home = mkdtempSync(join(tmpdir(), "aide-output-browse-"));
-  const aide = new Aide(home, fakeOptions({ async chief() { return "ok"; }, async execute() { throw new Error("No Work expected"); } }, home, [], home, larkAppId), log);
+  const aide = new Aide(home, fakeOptions({ async chief() { return "ok"; }, async execute() { throw new Error("No Work expected"); } }, home, prompts, home, larkAppId), log);
   t.after(async () => { await aide.close(); rmSync(home, { recursive: true, force: true }); });
   const topic = await aide.topics.ensure("a", webAddress("a"), "主题 A");
   const store = aide.topics.outputStore;
@@ -86,6 +86,53 @@ test("Manual Lark handoff follows the pinned destination and current disclosure 
   assert.equal(outputDetail(aide, "reply")!.conversationAction, undefined, "a new participant cannot inherit clearance");
   store.uncertain("foreign", "Provider response lost");
   assert.deepEqual(outputDetail(aide, "foreign")!.conversationAction, { ...foreign, verify: true });
+});
+
+test("Output comments reach Chief with Me's feedback and the original body, once per Web submission", async t => {
+  const prompts: string[] = [];
+  const { aide, store, topic, create } = await setup(t, undefined, prompts);
+  const output = create("reviewed", "周五上午九点开会"), other = create("other");
+  store.failed("reviewed", "Provider unavailable");
+  const before = store.get("reviewed")!;
+  await aide.start();
+  const server = httpChannel(aide, log); server.listen(0, "127.0.0.1"); await once(server, "listening");
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const post = (text: string, key = "one", uid = output.metadata.uid) => fetch(base + "/comments", {
+    method: "POST", headers: { "content-type": "application/json", "idempotency-key": key },
+    body: JSON.stringify({ target: { kind: "Output", id: output.metadata.name, uid }, text }) });
+  assert.equal((await post("  ")).status, 400);
+  assert.equal((await post("未知目标", "stale", other.metadata.uid)).status, 404);
+  const feedback = "我周五上午不约会，下次建议下午";
+  const [first, retry] = await Promise.all([post(feedback), post(feedback)]);
+  assert.equal(first.status, 200); assert.equal(retry.status, 200);
+  const { inputId } = await first.json() as { inputId: string };
+  assert.deepEqual(await retry.json(), { inputId });
+  assert.equal((await post("另一条意见")).status, 409);
+  await aide.settled();
+  const input = aide.topics.inputStore.get(inputId)!;
+  assert.equal(input.spec.origin, "comment");
+  assert.equal(input.spec.originRef?.kind, "Output");
+  assert.equal(input.spec.originRef?.uid, output.metadata.uid);
+  assert.equal(input.spec.text, feedback);
+  assert.deepEqual(aide.addresses.endpoint(input.spec.source!), webAddress("gate"));
+  assert.ok(input.spec.sender); assert.equal(input.spec.relation, "sent");
+  assert.equal(input.status.topic?.uid, topic.metadata.uid);
+  assert.ok(input.status.assess?.completedAt, "Chief received the Input");
+  assert.ok(prompts.some(prompt => prompt.includes(feedback) && prompt.includes("周五上午九点开会")));
+  assert.deepEqual(outputDetail(aide, "reviewed")!.comments, [{ inputId, uid: input.metadata.uid, text: feedback, at: input.metadata.creationTimestamp }]);
+  assert.deepEqual(outputDetail(aide, "other")!.comments, []);
+  assert.deepEqual(store.get("reviewed"), before);
+  assert.equal((await post("这次的长度合适", "two")).status, 200);
+  assert.equal(outputDetail(aide, "reviewed")!.comments.length, 2);
+  // The old Output survives its Topic. A new Topic with the same name must not inherit its feedback.
+  const historical = composeMail(store, "test", "historical", { ...output.spec, topic: { ...output.spec.topic, uid: "retired-topic" },
+    content: { kind: "text", text: "之前的回复" } });
+  const fallback = await aide.comment({ kind: "Output", id: "historical", uid: historical.metadata.uid }, "这是旧主题的意见", "again");
+  assert.ok(fallback);
+  const oldFeedback = aide.topics.inputStore.get(fallback.inputId)!;
+  assert.equal(oldFeedback.status.topic?.uid, aide.topics.resource("gate")!.metadata.uid);
+  assert.equal(oldFeedback.spec.originRef?.uid, historical.metadata.uid);
 });
 
 test("Outputs filter before stable pagination and browsing never refreshes retention", async t => {

@@ -219,7 +219,7 @@ export class TopicStore {
     if (options.respondToInputId) {
       const replyInput = attached(options.respondToInputId), reply = replyInput.spec;
       const identity = replyIdentity(replyInput);
-      if (!reply.handoff && reply.origin !== "channel" && !(reply.origin === "source" && identity?.mentionMe))
+      if (!reply.handoff && reply.origin !== "channel" && reply.origin !== "comment" && !(reply.origin === "source" && identity?.mentionMe))
         throw new Error("Source reply requires an original group mention of Me within existing authority");
       const delegated = gateDelegation(replyInput);
       if (delegated) conversation = delegated.gate;

@@ -19,6 +19,7 @@ import { ResourceVersionConflict, type ResourceDefinition } from "@compforge/aid
 import { deliveryFinished, INPUT_TYPE, INPUT_ORIGINS, InputAttention, isInternalInput, inputAttention, type InputSpec, type InputStatus } from "./model.ts";
 import { AddressRefSchema } from "../address/model.ts";
 import { parseResourceNamespace } from "../../../src/host/plugin/namespace.ts";
+import { commentIndex } from "./comment.ts";
 import { inputPrinter } from "./printer.ts";
 
 export const InputSpecSchema = z.object({ ...InputClassificationFields, inputKey: z.string().min(1).max(2000).optional(), source: AddressRefSchema.optional(), replyToMessageId: z.string().optional(), topicKey: z.string().min(1).max(500).optional(), topicId: z.string().min(1).optional(), origin: z.enum(INPUT_ORIGINS),
@@ -46,7 +47,7 @@ function recordedInitialTopic(status: InputStatus) {
  * @case tests/topic-review.test.ts
  */
 export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
-  type: INPUT_TYPE, indexVersion: 7,
+  type: INPUT_TYPE, indexVersion: 8,
   schema: { spec: InputSpecSchema, status: z.object({
     gateNotice: z.enum(["waiting", "missingReply", "failed"]).optional(),
     batchId: z.string().min(1).optional(), batchAt: z.iso.datetime().optional(),
@@ -61,6 +62,11 @@ export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
   }) },
   validator: { create(current, context) {
     if (!equalResourceValue(current.status.initialTopic, recordedInitialTopic(current.status))) throw new Error("Initial Topic must match the first attachment");
+    if (current.spec.origin === "comment") {
+      const target = current.spec.originRef;
+      if (current.spec.originId !== "web" || !target?.uid || (target.kind !== "Output" && target.kind !== "Ongoing"))
+        throw new Error("A Web comment requires an exact Output or Ongoing reference");
+    }
     if (current.status.batchId) throw new Error("Assign Batch membership after Input creation");
     if (["aide:stow", "aide:summary"].includes(current.spec.origin) && current.spec.originId !== "personal.topic") throw new Error("This Input requires Secretary scheduling");
     if (isInternalInput(current.spec) && current.spec.originId === "personal.topic") validateReviewRequest(current, context);
@@ -88,6 +94,11 @@ export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
   }, delete(current, context) { if (!memberCanEvict(current, context)) throw new Error(current.status.batchId ? "Finish or cancel Batch and release its Chief execution before deleting a member" : "Release the Chief execution before deleting its Input"); } },
   printer: inputPrinter,
   indexes: {
+    commentTarget: r => {
+      const target = r.spec.originRef;
+      return r.spec.origin === "comment" && !r.metadata.deletionTimestamp && target?.uid && (target.kind === "Output" || target.kind === "Ongoing")
+        ? [commentIndex({ kind: target.kind, uid: target.uid })] : [];
+    },
     gateSource: r => {
       const handoff = gateDelegation(r);
       return handoff && !r.metadata.deletionTimestamp ? [handoff.sourceInput.uid] : [];

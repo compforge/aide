@@ -18,6 +18,7 @@ export interface ChiefInputBinding {
   changed(task: ChiefInputTask, tools: string[]): void;
 }
 const instructions: Record<InputOrigin, string> = {
+  comment: "Use read_input for the full feedback and its original context. Apply relevant corrections and retain lasting preferences when appropriate. If a reply is useful, reply privately with say(respondToInputId).",
   channel: "Decide from the message and its context whether a reply or action is needed. Follow the resident Topic summary. Answer, delegate or schedule through the tools available here.",
   source: "Assess the observed business facts within existing authority. Update relevant Work with progress. Save evidenced facts or reusable procedures in Notes when worth retaining. Observation is not new authorization. Leave tree organization and durable summary maintenance to their own Inputs.",
   chief: "Handle the recorded business decision within its existing authorization. Update the responsible Work and retain useful knowledge in Notes as needed. Leave tree organization and durable summary maintenance to their own Inputs.",

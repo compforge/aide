@@ -210,3 +210,9 @@ GC 不仅在满额时工作：到期 Input 在周期检查中进入标准删除�
 | 仍达到容量上限 100% | 其它 Input，按创建时间从早到晚 |
 
 Batch 未终结或成员未回填时，由 canEvict 阻止删除与回收；Secretary 会取消过期的未接纳 Batch。Batch 终态且成员回填后恢复普通保留策略。后两档其它记录允许丢弃尚未完成的处理记录；这是保存容量优先的保留策略，不表示业务已经完成。硬到期或压力丢弃不被入向保留引用无限延长，Source 只能在独立的去重窗口内依赖接收回执，窗口外不承诺永久去重。进入 deleting 后立即从待办索引移除，不再自动接纳；原生执行不会因记录回收而重放。实际删除仍由资源生命周期完成，只有物理移除才释放准入额度。通用机制见 [Resource GC](../plugin/resource.md#gc)。
+
+## 评论
+
+Web 的 Ongoing 和 Output 共用评论入口。评论以 `origin: "comment"`、`originId: "web"` 接纳成 Input，`originRef` 保存被评论对象的精确 UID，`source` 指向 Me 的私有 Web 收件处。提交键用来对同一对象的重试去重。详情按对象 UID 展示仍保留的评论，并链接到 Input 的处理回执。
+
+Ongoing 评论沿用工作材料的办理流程。Chief 的下次跟进会读到新评论，已关闭的 Ongoing 可查看历史。Output 评论带提交时的原正文并交给所属 Topic 的 Chief，原 Topic 回收后由 Gate 接收。Chief 将评论当作 Me 的反馈，按内容纠正理解、调整 Work 或记录长期偏好。

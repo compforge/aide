@@ -238,23 +238,25 @@ test("Gate pages open Ongoings across domains by check time and clamps a disappe
     uid: open.uid, id: open.id, title: "Unscheduled", question: null, progress: null, checkAt: null,
     topicId: "first", topicName: read(2).items[0]!.topicName,
   }]);
-  const supplement = (id: string, text: string, key = "supplement") =>
-    fetch(base + "/gate/ongoings/supplement", {
-      method: "POST", headers: { "content-type": "application/json", "idempotency-key": key }, body: JSON.stringify({ id, text }),
+  const comment = (id: string, text: string, key = "one", uid = open.uid) =>
+    fetch(base + "/comments", {
+      method: "POST", headers: { "content-type": "application/json", "idempotency-key": key }, body: JSON.stringify({ target: { kind: "Ongoing", id, uid }, text }),
     });
-  assert.equal((await supplement(open.id, "  ")).status, 400);
-  assert.equal((await supplement("missing", "An update")).status, 404);
+  assert.equal((await comment(open.id, "  ")).status, 400);
+  assert.equal((await comment("missing", "An update")).status, 404);
   await resources.patchStatus(aide.topics.resource("first")!, { execution: null, lastInputAt: new Date(0).toISOString() });
   const text = "审批已通过，可以关闭。";
-  const submitted = await Promise.all([supplement(open.id, text), supplement(open.id, text)]);
+  const submitted = await Promise.all([comment(open.id, text), comment(open.id, text)]);
   assert.deepEqual(submitted.map(reply => reply.status), [200, 200]);
   const [first, duplicate] = await Promise.all(submitted.map(reply => reply.json())) as [{ inputId: string }, { inputId: string }];
   assert.deepEqual(first, duplicate);
   const input = aide.topics.inputStore.get(first.inputId)!;
   assert.ok(Date.parse(aide.topics.resource("first")!.status.lastInputAt!) > 0);
   assert.equal(input.spec.text, text);
-  assert.equal(input.spec.origin, "channel");
+  assert.equal(input.spec.origin, "comment");
   assert.equal(input.spec.originId, "web");
+  assert.equal(input.spec.originRef?.uid, open.uid);
+  assert.equal(input.spec.originRef?.kind, "Ongoing");
   assert.equal(input.status.topic?.uid, a.metadata.uid);
   assert.equal(input.status.assess, undefined);
   assert.equal(input.status.handle?.[open.uid]?.resource.uid, open.uid);
@@ -266,8 +268,12 @@ test("Gate pages open Ongoings across domains by check time and clamps a disappe
   const current = await aide.work("first").readItem(open.id);
   assert.ok(current.kind === "ongoing");
   await upsertOngoing(resources, await actor("first"), { ongoingId: open.id, version: current.version, outcome: "Done", checkAt: null, question: null }, "close");
-  assert.equal((await supplement(open.id, text)).status, 200, "a lost receipt can be retried after Chief closes the matter");
-  assert.equal((await supplement(open.id, "Another update", "new-key")).status, 409);
+  assert.equal((await comment(open.id, text)).status, 200, "a lost receipt can be retried after Chief closes the matter");
+  assert.equal((await comment(open.id, "Another update", "new-key")).status, 409);
+  assert.equal((await comment(open.id, text, "stale", late.uid)).status, 404);
+  assert.equal((await comment(open.id, "Another update")).status, 409);
+  const history = await fetch(base + "/comments?" + new URLSearchParams({ kind: "Ongoing", id: open.id, uid: open.uid }));
+  assert.deepEqual(await history.json(), [{ inputId: first.inputId, uid: input.metadata.uid, text, at: input.metadata.creationTimestamp }]);
   const refreshed = read(2);
   assert.equal(refreshed.page, 1);
   assert.equal(refreshed.total, 2);
