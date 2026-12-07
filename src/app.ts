@@ -15,7 +15,7 @@ import { initialTopicName } from "../plugins/personal/topic/model.ts";
 import { ROUTE_HARNESS } from "../plugins/personal/route/model.ts";
 import { personalExecution } from "../plugins/personal/execution/context.ts";
 import { ResourceStorage } from "./host/resource/storage.ts";
-import { OutputDisclosure } from "../plugins/personal/output/disclosure.ts";
+import { OutputApproval } from "../plugins/personal/output/approval.ts";
 import { isChannelAddress } from "./channel/address.ts";
 import { SayInputSchema } from "../plugins/personal/output/action.ts";
 import { personalAdmission } from "../plugins/personal/admission.ts";
@@ -95,7 +95,7 @@ export class Aide {
   private readonly inputs: InputStore;
   readonly outputStore: OutputStore;
   readonly addresses: Addresses;
-  private readonly disclosure: OutputDisclosure;
+  private readonly outputApproval: OutputApproval;
   private readonly delivery: OutputDelivery;
   private readonly outputTransports = new Set<OutputTransportResolver>();
   private readonly unsubscribeOutputs: () => void;
@@ -228,9 +228,9 @@ export class Aide {
     this.personal = personal = new Personal({ timezone: options.timezone, persons: this.persons, channelMe, readSession: options.readSession,
       topic: parsePersonalConfig(config?.plugins.personal).topic, weave: parsePersonalConfig(config?.plugins.personal).weave }, log,
       { runtime: this.runtime, connectors: this.connectors, inputs: this.inputs, outputs: this.outputStore, resolveContact: () => this.resolveContact() });
-    this.disclosure = new OutputDisclosure(this.outputStore, { marks: this.meMarks,
-      audience: target => this.outputAudience(target), contactMe: async () => { const address = this.defaultAddress(); return { address, target: this.addresses.endpoint(address), receivers: [] }; } }, log);
-    this.outputStore.check = id => this.disclosure.reconcile(id);
+    this.outputApproval = new OutputApproval(this.outputStore, { marks: this.meMarks,
+      audience: async target => this.addresses.audience(target), contactMe: async () => { const address = this.defaultAddress(); return { address, target: this.addresses.endpoint(address), receivers: [] }; } }, log);
+    this.outputStore.check = (id, originalOnly) => this.outputApproval.reconcile(id, originalOnly);
     this.delivery = new OutputDelivery(this.outputStore, async target => {
       if (isChannelAddress(target) && target.channelId === "web") return { replay: "idempotent", streaming: true, async send() { return undefined; } };
       for (const resolve of this.outputTransports) { const transport = await resolve(target); if (transport) return transport; }
@@ -334,8 +334,8 @@ export class Aide {
   }
 
   async validateDefaultAddress(ref: AddressRef): Promise<void> {
-    const audience = await this.outputAudience(ref);
-    if (audience.unavailable || audience.deliveryUnavailable || !audience.private || !audience.people.length || audience.people.some(p => !isMe(p.spec, this.meMarks)))
+    const audience = this.addresses.audience(ref);
+    if (audience.unavailable || this.outputStore.deliveryCapability(ref).configured === false || !audience.private || !audience.people.length || audience.people.some(p => !isMe(p.spec, this.meMarks)))
       throw new Error("Default Address must be a private, available destination for Me");
     const contacts = await Promise.all(audience.people.map(person => this.persons.read(person.metadata.name, person.metadata.uid)));
     if (!contacts.some(person => person.contacts.some(contact => contact.ref.uid === ref.uid)))
@@ -351,14 +351,7 @@ export class Aide {
   canSpeak(target: import("@compforge/aide-plugin").Address): boolean { return this.addresses.canSpeak(target); }
 
   canShareOutput(output: import("../plugins/personal/output/model.ts").Output): boolean {
-    return this.disclosure.permitsContent(output, this.addresses.audience(output.spec.target));
-  }
-
-  private async outputAudience(ref: AddressRef): Promise<import("../plugins/personal/output/disclosure.ts").OutputAudience> {
-    const audience = this.addresses.audience(ref);
-    if (audience.muted === undefined) return audience; // The original Address no longer resolves.
-    const route = this.outputStore.deliveryCapability(ref);
-    return route.configured === false ? { ...audience, deliveryUnavailable: route.reason } : audience;
+    return this.outputApproval.permitsContent(output, this.addresses.audience(output.spec.target));
   }
 
   private async initializePeople() {

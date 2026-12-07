@@ -70,7 +70,7 @@ const OutputListSchema = PageSchema.extend({
   q: z.string().trim().max(200).optional(), topicUid: z.string().min(1).max(250).optional(),
   receiverUid: z.string().min(1).max(250).optional(), addressUid: z.string().min(1).max(250).optional(),
   phase: z.enum(["pending", "sending", "delivered", "failed", "uncertain", "cancelled"]).optional(),
-  disclosure: z.enum(["pending", "allowed", "denied"]).optional(),
+  approval: z.enum(["pending", "allowed", "denied"]).optional(),
   from: z.string().datetime().transform(v => new Date(v).toISOString()).optional(), to: z.string().datetime().transform(v => new Date(v).toISOString()).optional(),
 }).strict().refine(q => !q.from || !q.to || q.from <= q.to, "Start must precede end");
 const OutputDetailSchema = z.object({ id: z.string().min(1).max(200), uid: z.string().min(1).max(250).optional() }).strict();

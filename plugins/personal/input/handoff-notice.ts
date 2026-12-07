@@ -39,7 +39,7 @@ export async function followGateHandoff(context: PluginContext, observed: Input,
   const reply = (await resources.page<OutputSpec, OutputStatus>(OUTPUT_TYPE, { limit: 1, direction: "desc",
     matchIndex: { name: "gateReply", value: JSON.stringify([input.metadata.uid, input.spec.source?.uid]) } })).items[0];
   const redirected = reply?.status.phase === "delivered" && (reply.status.delivery?.address?.uid !== input.spec.source.uid ||
-    reply.status.delivery?.notice === "muted" || reply.status.disclosure?.decision === "denied");
+    reply.status.delivery?.notice === "muted" || reply.status.approval?.decision === "denied");
   if (reply?.status.phase === "delivered" && !redirected) return;
   const interval = topicPolicy(context.instance.config.topic).trigger.intervalSeconds * 1000;
   const recheck = { requeueAfterMs: interval };

@@ -67,11 +67,11 @@ Me 在人物页面编辑 clearance；主题参与者通过 `POST /topics/people`
 
 ## 生成与检查
 
-`say` 原子创建邮件和投递任务。Output 保存不可变的 stream（UID 引用）、target、receivers，以及可选的 Input 追溯信息；notes 转为 Stream.status.references（UID、读取版本与正文指纹）。实时生成通过 cite_output 补充引用，关闭后冻结。Work 可作为正文的办理依据；外发时每个 Work 引用通过 disclosureNoteUid 明确指定同一 Stream 内承载所述事实的 Note，发送前复核 Work 内容版本及所有 Note 的披露范围。Agent 负责内容正确性、分类准确性和引用完整性；引用覆盖整份可发送 Stream，包括回答、思考和工具结果使用的近期与长期 Note。对外内容使用新 Input 的事实时，先将相关事实整理到可引用、可分类的 Note。仅向 Me 沟通不强制先写 Note。工具只确认已接纳，不确认送达。
+`say` 原子创建邮件和投递任务。Output 保存不可变的 stream（UID 引用）、target、receivers，以及可选的 Input 追溯信息；notes 转为 Stream.status.references（UID、读取版本与正文指纹）。实时生成通过 cite_output 补充引用，关闭后冻结。Work 可作为正文的办理依据；外发时每个 Work 引用通过 disclosureNoteUid 明确指定同一 Stream 内承载所述事实的 Note，发送前复核 Work 内容版本及所有 Note 的披露范围。Agent 负责内容正确性、分类准确性和引用完整性；引用覆盖整份可发送 Stream，包括回答、思考和工具结果使用的近期与长期 Note。对外内容使用新 Input 的事实时，先将相关事实整理到可引用、可分类的 Note。仅向 Me 沟通不强制先写 Note。需要回复、且已明确对象与场合时，Agent 生成正文并保留原目的地。披露判断、禁言和 Channel 送达能力在投递环节处理。工具返回的是接纳回执。
 
 upsert_note 回执返回 noteId、uid、version 和实际生效的 sensitivity/visibility（包括继承值、默认值和重试时的当前值）；引用使用 uid/version，后续编辑使用 noteId。say 与 cite_output 写入引用时拒绝不存在、已删除或版本失效的 Note，返回可修正的工具错误；整批失败不保留部分引用，say 不提交 Output、Stream 或接纳回执。已接纳的同键重试仍返回原回执。投递前继续检查后续变化。
 
-写入引用时核对 Note 读取版本，并单独固定引用 Note 的正文指纹。发送前读取当前分类：分类变化触发重新计算，正文修改或 Note 回收导致引用失效。`status.disclosure.policy` 保存本次计算结果，fingerprint 标识材料、组织关系、人物与实际受众等依赖。
+写入引用时核对 Note 读取版本，并单独固定引用 Note 的正文指纹。发送前读取当前分类：分类变化触发重新计算，正文修改或 Note 回收导致引用失效。`status.approval.policy` 保存本次计算结果，fingerprint 标识材料、组织关系、人物与实际受众等依赖。
 
 Reconciler 按 Note 引用有效性、当前分类、Address 已知参与者与禁言设置决定实际投递。它将 Stream 内容视为不透明邮件，不解析正文、思考或工具结果，不调用审核模型，也不以内容长度决定权限。引用、参与者身份及权限决定正文能否披露。禁言与 Channel 配置决定 Aide 能否自动投递。引用完整性由 Agent 负责，元数据检查不证明内容受到引用支持。Channel 按平台限制处理展示与消息分段。
 
@@ -79,9 +79,9 @@ Web 是 Me 的私有界面。Lark 私聊按 app/open_id 或已观察的私聊人
 
 ## 一个 Output 的投递生命周期
 
-`spec` 永久保留原意图。`status.disclosure` 保存 decision、reason、checkedAt、fingerprint 和计算策略；`status.delivery` 保存实际 target、receivers、stream、confirmedSeq 及 transport 的 replay 约定；phase、attempts、receipt 表示实际投递状态。
+`spec` 永久保留原意图。`status.approval` 保存 decision、reason、checkedAt、fingerprint 和计算策略；`status.delivery` 保存实际 target、receivers、stream、confirmedSeq 及 transport 的 replay 约定；phase、attempts、receipt 表示实际投递状态。
 
-Output Reconciler 是检查、投递和重试的唯一协调者。底座按资源串行、不同资源并发，并负责错误退避和重启恢复。Channel/Connector 仅提供具体目的地的 transport，不遍历 Output，也不维护业务重试定时器。Lark 管理入站与固定错误提示，进度卡仅消费 Reconciler 选定的实际 Stream。
+OutputApproval 核定原正文可否发送，OutputDelivery 负责检查发送路线、执行投递与重试。底座按资源串行、不同资源并发，并负责错误退避和重启恢复。Channel/Connector 仅提供具体目的地的 transport，不遍历 Output，也不维护业务重试定时器。Lark 管理入站与固定错误提示，进度卡仅消费 Reconciler 选定的实际 Stream。
 
 原目标禁言或缺少飞书 Channel 时，Reconciler 保留原 Output，停止自动发送。首次尝试前记录 failed 和原因；已有尝试时需核对外部回执。Web 详情仅在完整正文可向当前目标披露时提供复制并打开会话的入口。已终止的投递不会因解除禁言或重启而恢复。
 

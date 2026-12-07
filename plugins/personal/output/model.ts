@@ -37,7 +37,7 @@ export interface OutputOperation {
   lastFailureKind?: "retryable" | "permanent" | "unknown";
 }
 export interface OutputStatus {
-  disclosure?: { decision: "allowed" | "denied"; reason: string; checkedAt: string; fingerprint: string; policy?: import("./policy.ts").DisclosurePolicy };
+  approval?: { decision: "allowed" | "denied"; reason: string; checkedAt: string; fingerprint: string; policy?: import("./policy.ts").DisclosurePolicy };
   delivery?: { notice?: "muted"; replay?: "idempotent" | "once"; address: import("../address/model.ts").AddressRef; target: Address; stream: import("@compforge/aide-plugin").StreamRef; confirmedSeq?: number; operation?: OutputOperation; receivers: import("../person/model.ts").PersonRefs };
   waitingAddress?: import("../address/model.ts").AddressRef;
   phase: "pending" | "sending" | "delivered" | "failed" | "uncertain" | "cancelled";

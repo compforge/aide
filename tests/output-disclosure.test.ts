@@ -23,7 +23,7 @@ import { PersonDefinition } from "../plugins/personal/person/definition.ts";
 import { PERSON_TYPE, LOCAL_ME, personRef, type PersonResource, type PersonRef } from "../plugins/personal/person/model.ts";
 import { NOTE_TYPE, noteVersion, type NoteResource } from "../plugins/personal/note/model.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
-import { OutputDisclosure, type DisclosurePorts, type OutputAudience } from "../plugins/personal/output/disclosure.ts";
+import { OutputApproval, type ApprovalPorts, type OutputAudience } from "../plugins/personal/output/approval.ts";
 import { OutputDefinition } from "../plugins/personal/output/definition.ts";
 import { OutputDelivery } from "../plugins/personal/output/delivery.ts";
 import { mailDraft } from "../plugins/personal/output.ts";
@@ -43,11 +43,11 @@ async function setup(t: TestContext) {
   const me = await client.create(PERSON_TYPE, { name: "me", spec: { name: "Me", identities: [LOCAL_ME] }, status }) as PersonResource;
   let other = await client.create(PERSON_TYPE, { name: "c", spec: { name: "C", identities: [], clearance: "L1" }, status }) as PersonResource;
   let audience: OutputAudience = { people: [other], private: true };
-  const ports: DisclosurePorts = { marks: { identities: [LOCAL_ME] },
+  const ports: ApprovalPorts = { marks: { identities: [LOCAL_ME] },
     audience: async ref => { const target = new Addresses(home).endpoint(ref); return isChannelAddress(target) && target.channelId === "web" ? { people: [me], private: true } : audience; },
     contactMe: async () => ({ address: addressFor(home, webAddress("topic")), target: webAddress("topic"), receivers: [personRef(me)] }) };
-  const checker = new OutputDisclosure(store, ports, pino({ level: "silent" }));
-  store.check = id => checker.reconcile(id);
+  const checker = new OutputApproval(store, ports, pino({ level: "silent" }));
+  store.check = (id, originalOnly) => checker.reconcile(id, originalOnly);
   async function note(sensitivity: Sensitivity = "L1", visibility: Visibility = "any", people: PersonRef[] = [], text = "A verified fact") {
     return await client.create(NOTE_TYPE, { name: `n-${store.resources.list(NOTE_TYPE).length}`, spec: { nature: "semantic", subject: resourceRef(topic), text, sensitivity, visibility, people: personRefs(people) }, status: { updatedAt: new Date().toISOString() } }) as NoteResource;
   }
@@ -74,7 +74,7 @@ test("permitted output retains intended content and checked delivery survives re
   const f = await setup(t); const original = f.output("x", await f.note());
   await Promise.all([f.checker.reconcile("x"), f.checker.reconcile("x")]);
   assert.deepEqual(f.store.get("x")!.spec, original.spec);
-  assert.equal(f.store.get("x")!.status.disclosure!.decision, "allowed");
+  assert.equal(f.store.get("x")!.status.approval!.decision, "allowed");
   f.store.begin("x"); f.store.retry("x", "transport refused");
   await f.store.prepare("x");
   assert.equal(mailView(f.store, f.store.get("x")!, true).text, mailView(f.store, original).text);
@@ -88,7 +88,7 @@ test("denied output redirects to Me on the same resource, preserving original in
   await f.checker.reconcile("x");
   const result = f.store.get("x")!;
   assert.deepEqual(result.spec, original.spec);
-  assert.equal(result.status.disclosure!.decision, "denied");
+  assert.equal(result.status.approval!.decision, "denied");
   assert.deepEqual(result.status.delivery!.target, webAddress("topic"));
   assert.match(mailView(f.store, result, true).text, /clearance L1/);
   assert.match(mailView(f.store, result, true).text, /A verified fact/);
@@ -103,24 +103,24 @@ test("sufficient clearance does not grant people visibility; claimed receivers d
   const draft = composeMail(f.store, "topic", "x", { ...mailDraft(f.topic, { topicId: "topic", text: n.spec.text, target: larkPersonAddress("app", "ou_c"), receivers: [personRef(f.me)] }, { notes: [{ uid: n.metadata.uid, version: noteVersion(n) }] }) });
   f.audience({ people: [f.me, f.other], private: false });
   await f.checker.reconcile("x");
-  assert.equal(f.store.get(draft.metadata.name)!.status.disclosure!.decision, "denied");
-  assert.match(f.store.get("x")!.status.disclosure!.reason, /outside visibility/);
+  assert.equal(f.store.get(draft.metadata.name)!.status.approval!.decision, "denied");
+  assert.match(f.store.get("x")!.status.approval!.reason, /outside visibility/);
 });
 
 test("Input provenance does not add a second classification system", async t => {
   const f = await setup(t); const note = await f.note();
   composeMail(f.store, "topic", "x", { ...mailDraft(f.topic, { topicId: "topic", text: note.spec.text, target: larkPersonAddress("app", "ou_c") }, { notes: [{ uid: note.metadata.uid, version: noteVersion(note) }] }), inputIds: ["reclaimed-input"] });
   await f.checker.reconcile("x");
-  assert.equal(f.store.get("x")!.status.disclosure!.decision, "allowed");
+  assert.equal(f.store.get("x")!.status.approval!.decision, "allowed");
 });
 
 test("missing or stale Note references fail closed", async t => {
   const f = await setup(t); const n = await f.note();
   f.output("stale", n); await f.client.replace(n, { ...n.spec, text: "Changed" }, n.status);
   await f.checker.reconcile("stale");
-  assert.match(f.store.get("stale")!.status.disclosure!.reason, /changed/);
+  assert.match(f.store.get("stale")!.status.approval!.reason, /changed/);
   f.output("missing"); await f.checker.reconcile("missing");
-  assert.match(f.store.get("missing")!.status.disclosure!.reason, /No verifiable/);
+  assert.match(f.store.get("missing")!.status.approval!.reason, /No verifiable/);
 });
 
 test("permission change during audience resolution never publishes a stale authorization", async t => {
@@ -130,7 +130,7 @@ test("permission change during audience resolution never publishes a stale autho
   await assert.rejects(f.checker.reconcile("x"), /changed during resolution/);
   assert.equal(f.store.get("x")!.status.delivery, undefined);
   await f.checker.reconcile("x");
-  assert.equal(f.store.get("x")!.status.disclosure!.decision, "denied");
+  assert.equal(f.store.get("x")!.status.approval!.decision, "denied");
 });
 
 test("unknown group audience and unsafe fallback never authorize the original target", async t => {
@@ -156,10 +156,10 @@ test("topic visibility follows the current Note subject and explicit Topic parti
   const f = await setup(t); const n = await f.note("L1", "topic");
   const topic = await f.client.replace(f.topic, { ...f.topic.spec, people: personRefs([personRef(f.other) as PersonRef]) }, f.topic.status);
   f.output("x", n); await f.checker.reconcile("x");
-  assert.equal(f.store.get("x")!.status.disclosure!.decision, "allowed");
+  assert.equal(f.store.get("x")!.status.approval!.decision, "allowed");
   await f.client.replace(topic, { ...topic.spec, people: personRefs([]) }, topic.status);
   await f.checker.reconcile("x");
-  assert.equal(f.store.get("x")!.status.disclosure!.decision, "denied");
+  assert.equal(f.store.get("x")!.status.approval!.decision, "denied");
 });
 
 
@@ -174,7 +174,7 @@ test("failed fallback retries only the saved Me delivery without another Output"
   f.store.begin("x"); f.store.retry("x", "transport temporarily unavailable");
   await f.checker.reconcile("x"); f.store.begin("x"); f.store.delivered("x");
   assert.deepEqual(deliveryIdentity(f.store.get("x")!.status.delivery), deliveryIdentity(actual));
-  assert.equal(f.store.get("x")!.status.disclosure!.decision, "denied");
+  assert.equal(f.store.get("x")!.status.approval!.decision, "denied");
   assert.equal(f.store.list().length, 1);
 });
 
@@ -185,7 +185,7 @@ test("revocation clears a previously approved target even when fallback is unava
   f.ports.contactMe = async () => { throw new Error("Default unavailable"); };
   await assert.rejects(f.checker.reconcile("x"), /Default unavailable/);
   assert.equal(f.store.get("x")!.status.delivery, undefined);
-  assert.equal(f.store.get("x")!.status.disclosure!.decision, "denied");
+  assert.equal(f.store.get("x")!.status.approval!.decision, "denied");
   // Raising clearance later cannot silently revive the denied sending intent.
   await f.clearance("L3"); f.ports.contactMe = contact;
   await f.checker.reconcile("x");
@@ -202,7 +202,7 @@ test("real Runner automatically reconciles a newly submitted Output before Web p
   await aide.start(); await aide.topics.ensure("automatic");
   const accepted = await aide.topics.say("automatic", undefined, "Private status for Me");
   for (let i = 0; i < 100 && aide.outputStore.get(accepted.outputId)!.status.phase !== "delivered"; i++) await new Promise(resolve => setTimeout(resolve, 30));
-  assert.equal(aide.outputStore.get(accepted.outputId)!.status.disclosure?.decision, "allowed");
+  assert.equal(aide.outputStore.get(accepted.outputId)!.status.approval?.decision, "allowed");
   assert.equal(aide.outputStore.get(accepted.outputId)!.status.phase, "delivered");
 });
 
@@ -212,12 +212,12 @@ test("Output policy combines current classifications and people across the cited
   const b = await f.note("L1", "people", [personRef(f.other) as PersonRef]);
   composeMail(f.store, "topic", "x", { ...mailDraft(f.topic, { topicId: "topic", text: a.spec.text, target: larkPersonAddress("app", "ou_c") }, { notes: [a, b].map(n => ({ uid: n.metadata.uid, version: noteVersion(n) })) }) });
   await f.checker.reconcile("x");
-  assert.equal(f.store.get("x")!.status.disclosure!.decision, "allowed");
-  assert.deepEqual(f.store.get("x")!.status.disclosure!.policy?.people, [f.me.metadata.uid, f.other.metadata.uid].sort());
+  assert.equal(f.store.get("x")!.status.approval!.decision, "allowed");
+  assert.deepEqual(f.store.get("x")!.status.approval!.policy?.people, [f.me.metadata.uid, f.other.metadata.uid].sort());
   await f.client.replace(a, { ...a.spec, sensitivity: "L3" }, a.status);
   await f.checker.reconcile("x");
-  assert.match(f.store.get("x")!.status.disclosure!.reason, /sensitivity L3/);
-  assert.doesNotMatch(f.store.get("x")!.status.disclosure!.reason, /changed since generation/);
+  assert.match(f.store.get("x")!.status.approval!.reason, /sensitivity L3/);
+  assert.doesNotMatch(f.store.get("x")!.status.approval!.reason, /changed since generation/);
 });
 
 /** @case A typed classification can be stored even when its current subject cannot yield a disclosure audience. */
@@ -225,7 +225,7 @@ test("Person-subject topic visibility falls back to Me during disclosure", async
   const f = await setup(t);
   const note = await f.client.create(NOTE_TYPE, { name: "person-note", spec: { nature: "semantic", subject: personRef(f.other), text: "Profile fact", people: personRefs([]), sensitivity: "L1", visibility: "topic" }, status: { updatedAt: new Date().toISOString() } }) as NoteResource;
   f.output("person-scope", note); await f.checker.reconcile("person-scope");
-  assert.equal(f.store.get("person-scope")!.status.disclosure!.decision, "denied");
+  assert.equal(f.store.get("person-scope")!.status.approval!.decision, "denied");
   assert.deepEqual(f.store.get("person-scope")!.status.delivery!.target, webAddress("topic"));
 });
 
@@ -240,6 +240,7 @@ test("real Runner isolates one Output's transport failure and automatically retr
   let attempts = 0;
   aide.registerOutputTransport(() => ({ replay: "idempotent", async send() { if (++attempts === 1) throw new Error("temporary send failure"); return undefined; } }));
   await aide.start(); await aide.topics.ensure("retry");
+  allowAddress(home, larkAddress("cli_test", "oc_me"));
   const slow = await aide.topics.say("retry", undefined, "Retry this", undefined, { target: addressFor(home, larkAddress("cli_test", "oc_me")) });
   const ready = await aide.topics.say("retry", undefined, "Ready for Me");
   for (let i = 0; i < 200 && [slow, ready].some(x => aide.outputStore.get(x.outputId)!.status.phase !== "delivered"); i++) await new Promise(resolve => setTimeout(resolve, 30));
@@ -256,11 +257,11 @@ test("root visibility follows current parent relationships before delivery", asy
   const attached = await f.client.replace(f.topic, { ...f.topic.spec, parentRef: resourceRef(root) }, f.topic.status);
   f.output("root-scope", await f.note("L1", "root"));
   await f.checker.reconcile("root-scope");
-  assert.equal(f.store.get("root-scope")!.status.disclosure!.decision, "allowed");
+  assert.equal(f.store.get("root-scope")!.status.approval!.decision, "allowed");
   const { parentRef: _parent, ...detached } = attached.spec;
   await f.client.replace(attached, { ...detached, parentRef: fixtureGateRef(f.store.resources) }, attached.status);
   await f.checker.reconcile("root-scope");
-  assert.equal(f.store.get("root-scope")!.status.disclosure!.decision, "denied");
+  assert.equal(f.store.get("root-scope")!.status.approval!.decision, "denied");
 });
 
 test("policy aggregates mixed scopes in one place and does not turn an empty audience into public", async () => {
@@ -289,7 +290,7 @@ test("audience permutations survive failed and interrupted idempotent delivery",
       return { id: "receipt", scope: "test" };
     } }), pino({ level: "silent" }));
     await assert.rejects(delivery.reconcile("x"), /transport failed/);
-    const fingerprint = f.store.get("x")!.status.disclosure!.fingerprint;
+    const fingerprint = f.store.get("x")!.status.approval!.fingerprint;
     if (interrupted) f.store.update("x", s => ({ ...s, phase: "sending" }));
     f.audience({ people: [f.other, f.me, f.other], private: false });
     await delivery.reconcile("x");
@@ -297,7 +298,7 @@ test("audience permutations survive failed and interrupted idempotent delivery",
     assert.equal(result.status.phase, "delivered");
     assert.equal(result.status.attempts, 2);
     assert.equal(sends, 2);
-    assert.equal(result.status.disclosure!.fingerprint, fingerprint);
+    assert.equal(result.status.approval!.fingerprint, fingerprint);
     assert.deepEqual(result.status.delivery!.receivers.toJSON().map(p => p.uid), [f.me.metadata.uid, f.other.metadata.uid].sort());
   }
 });
@@ -312,7 +313,7 @@ test("audience reorder during asynchronous resolution does not invalidate the ch
     return audience(ref);
   };
   await f.checker.reconcile("x");
-  assert.equal(f.store.get("x")!.status.disclosure!.decision, "allowed");
+  assert.equal(f.store.get("x")!.status.approval!.decision, "allowed");
 });
 
 test("actual audience membership change stops a pending retry even when all recipients are allowed", async t => {
@@ -340,7 +341,7 @@ test("rechecking changed evidence preserves the same recipient set after an atte
   f.audience({ people: [f.other, f.me, f.me], private: false });
   await f.checker.reconcile("x");
   assert.equal(f.store.get("x")!.status.phase, "pending");
-  assert.equal(f.store.get("x")!.status.disclosure!.policy!.visibility, "people");
+  assert.equal(f.store.get("x")!.status.approval!.policy!.visibility, "people");
 });
 
 test("Output admission and immutable delivery compare Person UID sets on both sides", async t => {
@@ -379,11 +380,11 @@ test("Person frequency changes do not invalidate disclosure or interrupt an Outp
     return undefined;
   } }), pino({ level: "silent" }));
   await assert.rejects(delivery.reconcile("frequency-change"));
-  const fingerprint = f.store.get("frequency-change")!.status.disclosure!.fingerprint;
+  const fingerprint = f.store.get("frequency-change")!.status.approval!.fingerprint;
   await f.client.patch(f.other, { type: "merge", value: { spec: { delivery: { window: { duration: "1h", maxMessages: 10 }, minInterval: "1m" } } } });
   await delivery.reconcile("frequency-change");
   assert.equal(f.store.get("frequency-change")!.status.phase, "delivered");
-  assert.equal(f.store.get("frequency-change")!.status.disclosure!.fingerprint, fingerprint);
+  assert.equal(f.store.get("frequency-change")!.status.approval!.fingerprint, fingerprint);
   assert.equal(sends, 2);
 });
 
@@ -405,7 +406,7 @@ test("External streams wait for frozen references; large bodies route without co
   const reader = f.store.streams.reader;
   f.store.streams.reader = () => { throw new Error("Policy must not read Stream content"); };
   try { await f.checker.reconcile("external"); } finally { f.store.streams.reader = reader; }
-  assert.equal(f.store.get("external")!.status.disclosure!.decision, "allowed");
+  assert.equal(f.store.get("external")!.status.approval!.decision, "allowed");
   assert.deepEqual(f.store.get("external")!.status.delivery!.stream, external.spec.stream);
   let delivered = false;
   const delivery = new OutputDelivery(f.store, () => ({ replay: "idempotent", send: async ({ target, stream }) => {
@@ -445,13 +446,13 @@ test("Live citations belong to Stream, freeze on close, and do not interrupt pri
   const f = await setup(t), note = await f.note();
   const output = composeMail(f.store, "topic", "citations", { ...mailDraft(f.topic, { topicId: "topic", text: "", target: webAddress("topic") }), content: { kind: "agent" } });
   await f.checker.reconcile("citations"); f.store.begin("citations");
-  const fingerprint = f.store.get("citations")!.status.disclosure!.fingerprint;
+  const fingerprint = f.store.get("citations")!.status.approval!.fingerprint;
   const writer = new MailWriter(f.store.streams, output.spec.stream);
   writer.cite([{ uid: note.metadata.uid, version: noteVersion(note) }]);
   writer.cite([{ uid: note.metadata.uid, version: noteVersion(note) }]);
   await f.checker.reconcile("citations");
   assert.equal(f.store.get("citations")!.status.phase, "sending");
-  assert.equal(f.store.get("citations")!.status.disclosure!.fingerprint, fingerprint);
+  assert.equal(f.store.get("citations")!.status.approval!.fingerprint, fingerprint);
   assert.equal("notes" in output.spec, false);
   const references = f.store.streams.get(output.spec.stream).status.references;
   assert.equal(references.length, 1); assert.equal(references[0]!.uid, note.metadata.uid);
@@ -482,7 +483,7 @@ test("say rejects missing, deleted and stale citations without committing Output
   assert.deepEqual(composeMail(f.store, "topic", "repairable", draft), accepted, "idempotent replay does not re-admit an accepted mail");
   await f.checker.reconcile("repairable");
   // Private Me is exempt; external post-admission revocation remains covered above.
-  assert.equal(f.store.get("repairable")!.status.disclosure!.decision, "allowed");
+  assert.equal(f.store.get("repairable")!.status.approval!.decision, "allowed");
 });
 
 test("cite_output rejects an invalid batch atomically and permits a corrected retry", async t => {
@@ -511,7 +512,7 @@ test("a mention in Me's DM leaves fallback private and delivers the refusal", as
   f.output("mention-refusal", await f.note("L3"));
   await f.checker.reconcile("mention-refusal");
   const pending = f.store.get("mention-refusal")!;
-  assert.equal(pending.status.disclosure!.decision, "denied");
+  assert.equal(pending.status.approval!.decision, "denied");
   assert.deepEqual(pending.status.delivery!.receivers.toJSON(), [personRef(f.me)]);
   assert.deepEqual(pending.status.delivery!.target, webAddress("topic"));
   let sent = 0;
@@ -536,10 +537,10 @@ test("L1 any work Note reaches an unrelated L1 recipient while a separate privat
   const work = await f.note(input.spec.sensitivity, input.spec.visibility);
   const privateDetail = await f.note("L3", "people", [personRef(f.me)]);
   f.output("public-progress", work); await f.checker.reconcile("public-progress");
-  assert.equal(f.store.get("public-progress")!.status.disclosure!.decision, "allowed");
+  assert.equal(f.store.get("public-progress")!.status.approval!.decision, "allowed");
   assert.deepEqual(f.store.get("public-progress")!.status.delivery!.receivers.toJSON(), [personRef(f.other)]);
   f.output("private-detail", privateDetail); await f.checker.reconcile("private-detail");
-  assert.equal(f.store.get("private-detail")!.status.disclosure!.decision, "denied");
+  assert.equal(f.store.get("private-detail")!.status.approval!.decision, "denied");
   assert.deepEqual(f.store.get("private-detail")!.status.delivery!.receivers.toJSON(), [personRef(f.me)]);
 });
 
@@ -559,7 +560,7 @@ test("retirement preserves queued Output disclosure and retained Streams pin the
   await collectResources(f.store.storage);
   assert.ok(await f.client.get({ ...NOTE_TYPE, namespace: "v1", name: note.metadata.name }), "queued Output pins retired Note under capacity pressure");
   await f.checker.reconcile(output.metadata.name);
-  assert.equal(f.store.get(output.metadata.name)!.status.disclosure?.decision, "allowed");
+  assert.equal(f.store.get(output.metadata.name)!.status.approval?.decision, "allowed");
 });
 
 test("mixed Note and Work evidence pins the read report and stable zero-based slots", async t => {
@@ -580,7 +581,7 @@ test("mixed Note and Work evidence pins the read report and stable zero-based sl
   assert.match(webCitationText("He chose Cantonese[ref_1].", refs), /².*evidence=Task/);
   assert.equal(plainCitationText("He chose Cantonese[ref_1].", refs), "He chose Cantonese[2].\n\n[2] Task");
   await f.checker.reconcile("mixed");
-  assert.equal(f.store.get("mixed")!.status.disclosure?.decision, "allowed");
+  assert.equal(f.store.get("mixed")!.status.approval?.decision, "allowed");
   const live = composeMail(f.store, "topic", "live-indices", mailDraft(f.topic, { topicId: "topic", target, text: "" }, { contentKind: "agent" }));
   const writer = new MailWriter(f.store.streams, live.spec.stream);
   assert.deepEqual(writer.cite([work, note]).map(i => i.index), [0, 1]);
@@ -591,14 +592,14 @@ test("mixed Note and Work evidence pins the read report and stable zero-based sl
 
   send("unsupported", "Dinner[ref_0]", [delegatedCitation(task), note]);
   await f.checker.reconcile("unsupported");
-  assert.equal(f.store.get("unsupported")!.status.disclosure?.decision, "denied");
+  assert.equal(f.store.get("unsupported")!.status.approval?.decision, "denied");
   send("before-change", "Dinner[ref_1]", [note, work]);
   const latest = await client.patchStatus(task, { lastReport: { at: new Date().toISOString(), text: "Booking cancelled" } });
   assert.equal(latest.metadata.generation, task.metadata.generation);
   assert.notEqual(delegatedCitation(latest).version, work.version);
   assert.throws(() => send("stale-work", "Booked[ref_0]", [work]), /stale/);
   await f.checker.reconcile("before-change");
-  assert.equal(f.store.get("before-change")!.status.disclosure?.decision, "denied");
+  assert.equal(f.store.get("before-change")!.status.approval?.decision, "denied");
 });
 
 test("ordinary answers and literal Markdown examples require no citations", () => {

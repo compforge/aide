@@ -100,7 +100,7 @@ export function topicView(aide: ChannelService, topicId: string, before?: string
   const summaries = new Map(state.invocationSummaries.filter((turn) => relatedTurns.has(turn.invocationId)).map((turn) => [turn.invocationId, turn]));
   const executions = new Map<string, { header: TopicBlock; blocks: TopicBlock[] }>();
   const roots: TopicBlock[] = messages.filter(message => message.text.trim() || message.generation === "open")
-    .map((message) => ({ id: `message:${message.id}`, type: "message", role: message.role, at: message.at, content: message.text, references: message.references, generation: message.generation, label: outputLabel(message.status), detail: message.status.disclosure?.reason, receivers: message.receivers, target: message.target,
+    .map((message) => ({ id: `message:${message.id}`, type: "message", role: message.role, at: message.at, content: message.text, references: message.references, generation: message.generation, label: outputLabel(message.status), detail: message.status.approval?.reason, receivers: message.receivers, target: message.target,
       ...(messageRuns.has(message.id) ? { group_id: messageRuns.get(message.id), status: runPhases.get(messageRuns.get(message.id)!) ?? "unknown" } : {}),
     }));
   for (const input of page.inputs) {
@@ -179,7 +179,7 @@ export function topicView(aide: ChannelService, topicId: string, before?: string
   };
 }
 
-function outputLabel(status: Pick<import("../../plugins/personal/output/model.ts").OutputStatus, "phase" | "lastError" | "disclosure" | "deliveryWait">): string | undefined {
+function outputLabel(status: Pick<import("../../plugins/personal/output/model.ts").OutputStatus, "phase" | "lastError" | "approval" | "deliveryWait">): string | undefined {
   if (status.phase === "cancelled") return "已取消答复，尚未发送";
   if (status.phase === "uncertain") return "投递结果待确认";
   if (status.phase === "failed") return "投递失败";
@@ -187,7 +187,7 @@ function outputLabel(status: Pick<import("../../plugins/personal/output/model.ts
     const { reason, until } = status.deliveryWait, label = outputWaitLabels[reason];
     return reason === "receiver-busy" ? label : `${label}，预计 ${new Date(until).toLocaleString()} 重试`;
   }
-  if (status.disclosure?.decision === "denied") return status.phase === "delivered" ? "已转告 Me，原目标未发送" : "原目标未发送，正在告知 Me";
-  if (!status.disclosure) return "待检查，尚未发送";
+  if (status.approval?.decision === "denied") return status.phase === "delivered" ? "已转告 Me，原目标未发送" : "原目标未发送，正在告知 Me";
+  if (!status.approval) return "待检查，尚未发送";
   if (status.phase !== "delivered") return "尚未送达";
 }
