@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, chmodSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
+import { fsChildNameIndex } from "@compforge/aide-plugin";
 import type { Resource, ResourceType, ResourceDefinition, ResourceValidationContext, ResourcePageOptions, ResourcePage, ResourceNamespace } from "@compforge/aide-plugin";
 import { validateResourceType } from "../plugin/resource/type.ts";
 
@@ -153,9 +154,14 @@ export class ResourceStorage {
       }
     } catch (error) { for (const key of added) this.definitions.delete(key); throw error; }
   }
+  hasIndex(scope: string, type: ResourceType, name: string): boolean {
+    const definition = this.definition(scope, type);
+    return Object.hasOwn(definition.indexes ?? {}, name) || (!!definition.fs && name === "aide.fs.childName");
+  }
+
   private indexVersion(definition: ResourceDefinition): string {
     return JSON.stringify([1, definition.indexVersion ?? 1, Object.keys(definition.indexes ?? {}).sort(), Object.keys(definition.orderedIndexes ?? {}).sort(),
-      ...(definition.fs ? [["fs/v2", definition.fs.catalog, !!definition.fs.mountRoot]] : [])]);
+      ...(definition.fs ? [["fs/v3", definition.fs.catalog, !!definition.fs.mountRoot]] : [])]);
   }
   private markPrepared(scope: string, definition: ResourceDefinition): void {
     this.db.prepare("INSERT INTO resource_index_versions VALUES (?,?,?,?) ON CONFLICT(scope,api_version,kind) DO UPDATE SET version=excluded.version")
@@ -278,7 +284,7 @@ export class ResourceStorage {
       get: <S, T>(type: ResourceType, uid: string) => this.getByUid<S, T>(scope, type, uid),
       list: <S, T>(type: ResourceType, options?: Parameters<ResourceValidationContext["list"]>[1]) => {
         this.assertPrepared(scope, type);
-        if (options?.matchIndex && !this.definition(scope, type).indexes?.[options.matchIndex.name])
+        if (options?.matchIndex && !this.hasIndex(scope, type, options.matchIndex.name))
           throw new Error(`Unknown resource index: ${options.matchIndex.name}`);
         const rows = options?.matchIndex
           ? this.db.prepare("SELECT r.data FROM resource_indexes i JOIN resources r ON r.key=i.source WHERE r.scope=? AND r.kind=? AND i.name=? AND i.value=? ORDER BY r.created,r.rowid")
@@ -295,7 +301,7 @@ export class ResourceStorage {
     const definition = this.definition(scope, type);
     const index = options.matchIndex?.name;
     const ordered = !!(index && definition.orderedIndexes?.[index]);
-    if (index && !ordered && !definition.indexes?.[index]) throw new Error(`Unknown resource index: ${index}`);
+    if (index && !ordered && !this.hasIndex(scope, type, index)) throw new Error(`Unknown resource index: ${index}`);
     return this.pages.list(scope, type, options, ordered);
   }
   page<S, T>(scope: string, type: ResourceType, options: ResourcePageOptions): ResourcePage<S, T> {
@@ -332,14 +338,22 @@ export class ResourceStorage {
       const parent = node.parentRef ? "@" + node.parentRef.uid : "/" + (definition!.fs!.catalog ?? "");
       const add = this.db.prepare("INSERT INTO resource_indexes VALUES (?,?,?)");
       add.run(key, "aide.fs.parent", parent);
-      add.run(key, "aide.fs.name", node.name);
+      const label = node.name || resource.metadata.name;
+      add.run(key, "aide.fs.name", label);
+      const indexChildName = (directory: string) => {
+        const index = fsChildNameIndex(directory, label);
+        add.run(key, index.name, index.value);
+      };
+      indexChildName(parent);
       for (const name of Object.keys(node.files ?? {})) {
         if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || Object.hasOwn(definition!.fs!.directories ?? {}, name))
           throw new Error(`Invalid virtual file name: ${name}`);
         add.run(key, "aide.fs.file", name);
       }
       for (const uid of new Set(node.links?.map(ref => ref.uid))) {
-        if ("@" + uid !== parent) add.run(key, "aide.fs.link", "@" + uid);
+        if ("@" + uid === parent) continue;
+        add.run(key, "aide.fs.link", "@" + uid);
+        indexChildName("@" + uid);
       }
     }
     this.db.prepare("DELETE FROM resource_ordered_indexes WHERE source=?").run(key);
@@ -401,7 +415,7 @@ export class ResourceStorage {
   }
   *indexedKeys(scope: string, type: ResourceType, prefix: string, name: string, value: string): Iterable<string> {
     this.assertPrepared(scope, type);
-    if (!this.definition(scope, type).indexes?.[name]) throw new Error(`Unknown resource index: ${name}`);
+    if (!this.hasIndex(scope, type, name)) throw new Error(`Unknown resource index: ${name}`);
     for (const row of this.db.prepare("SELECT r.key FROM resource_indexes i JOIN resources r ON r.key=i.source WHERE r.scope=? AND substr(r.key,1,?)=? AND i.name=? AND i.value=? ORDER BY r.created,r.rowid").iterate(scope, prefix.length, prefix, name, value)) yield row.key as string;
   }
   /** @spec Even idempotent patches validate against the current transaction's dependencies without producing a write.

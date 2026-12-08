@@ -1,5 +1,5 @@
 import { walk, type DirectoryEntry, type DirectoryPage, type FindOptions, type FSQuery, type WalkOptions } from "./fs-query.ts";
-import { fsUidSegment, type FSReadContext, type Resource, type ResourceClient, type ResourceNamespace, type ResourceOwnerReference } from "@compforge/aide-plugin";
+import { fsChildNameIndex, fsNameSegment, type FSReadContext, type Resource, type ResourceClient, type ResourceNamespace, type ResourceOwnerReference } from "@compforge/aide-plugin";
 import type { ResourceStorage } from "./storage.ts";
 
 const missing = () => new Error("Node is unavailable in this directory");
@@ -20,10 +20,10 @@ interface FSAccess {
   writer?: { client: ResourceClient; authorize(entry: FSEntry, command: unknown): void };
 }
 type Location = string | FSEntry;
-type Match = { name: string } | { uid: string };
+type Match = { name: string; resource?: Pick<ResourceOwnerReference, "apiVersion" | "kind" | "name"> };
 interface Virtual { path: string; type: "directory" | "file" }
-interface Resolved { at: Location; link: boolean; catalog?: string; virtual?: Virtual }
-function describe({ at, link, catalog, virtual }: Resolved): DirectoryEntry {
+interface Resolved { at: Location; link: boolean; segment?: string; catalog?: string; virtual?: Virtual }
+function describe({ at, link, catalog, virtual, segment }: Resolved): DirectoryEntry {
   if (typeof at === "string") {
     const name = at === "/" ? "/" : at.slice(1);
     return { name, segment: name, entryType: "directory", kind: "Directory" };
@@ -33,7 +33,7 @@ function describe({ at, link, catalog, virtual }: Resolved): DirectoryEntry {
     return { name, segment: name, ownerRef: at.ref, virtualPath: virtual.path, entryType: virtual.type,
       kind: virtual.type === "file" ? "File" : "Directory" };
   }
-  return { name: catalog ?? at.name, segment: catalog ?? fsUidSegment(at.ref.uid), ref: at.ref, uid: at.ref.uid,
+  return { name: catalog ?? at.name, segment: catalog ?? segment ?? fsNameSegment(at.name), ref: at.ref, uid: at.ref.uid,
     entryType: link ? "symlink" : at.entryType, kind: link ? "Symlink" : catalog ? "Directory" : at.ref.kind,
     ...(link ? { target: at.ref, targetEntryType: at.entryType } : {}) };
 }
@@ -94,32 +94,49 @@ export class ResourceFilesystem {
   private visible(entry: FSEntry) { return this.access.visible?.(entry, this) ?? true; }
 
   private children(parent: string, after: string, match?: Match, limit = pageSize, kinds?: readonly string[], exclude = false) {
-    let where = "e.name IN ('aide.fs.parent','aide.fs.link') AND e.value=? AND r.key>?";
-    const args = [parent, after];
+    const index = match && fsChildNameIndex(parent, match.name);
+    let where = (index ? "e.name=?" : "e.name IN ('aide.fs.parent','aide.fs.link')") + " AND e.value=? AND r.key>?";
+    const args = index ? [index.name, index.value, after] : [parent, after];
     if (kinds?.length) {
       where += " AND r.data->>'$.object.kind' " + (exclude ? "NOT IN" : "IN") + " (" + kinds.map(() => "?").join(",") + ")";
       args.push(...kinds);
     } else if (kinds && !exclude) return [];
-    if (match && "uid" in match) { where += " AND r.uid=?"; args.push(match.uid); }
-    if (match && "name" in match) { where += " AND n.value=?"; args.push(match.name); }
+    if (match?.resource) {
+      where += " AND r.data->>'$.object.metadata.name'=? AND r.data->>'$.object.kind'=? AND r.data->>'$.object.apiVersion'=?";
+      args.push(match.resource.name, match.resource.kind, match.resource.apiVersion);
+    }
     return this.rows(where, args, limit + 1);
   }
 
-  private lookup(parent: string, segment: string, kinds?: readonly string[]) {
-    const match = segment.startsWith("@") ? { uid: decodeURIComponent(segment.slice(1)) } : { name: decodeURIComponent(segment) };
-    let found: FSEntry | undefined, after = "";
+  private *matches(parent: string, match: Match, kinds?: readonly string[], exclude = false) {
+    let after = "";
     for (;;) {
-      const page = this.children(parent, after, match, pageSize, kinds);
-      for (const { entry } of page.slice(0, pageSize)) {
-        if (!this.visible(entry)) continue;
-        if (found) throw new Error("Ambiguous entry name; use its @uid segment");
-        found = entry;
-      }
-      if (page.length <= pageSize) break;
+      const page = this.children(parent, after, match, pageSize, kinds, exclude);
+      for (const { entry } of page.slice(0, pageSize)) if (this.visible(entry)) yield entry;
+      if (page.length <= pageSize) return;
       after = page[pageSize - 1]!.key;
     }
-    if (!found) throw missing();
-    return found;
+  }
+
+  private lookup(parent: string, segment: string, kinds?: readonly string[], exclude = false) {
+    const parts = segment.split(";").map(decodeURIComponent);
+    if (parts.length !== 1 && parts.length !== 4) throw missing();
+    const match = { name: parts[0]!, resource: parts.length === 4 ? { name: parts[1]!, kind: parts[2]!, apiVersion: parts[3]! } : undefined };
+    const rows = this.matches(parent, match, kinds, exclude);
+    const entry = rows.next();
+    if (rows.next().value) throw new Error("Ambiguous entry name; use the segment returned by ls");
+    return entry.done ? undefined : entry.value;
+  }
+
+  private segment(parent: string, entry: FSEntry, reserved: Set<string>, kinds?: readonly string[], exclude = false) {
+    const siblings = this.matches(parent, { name: entry.name }, kinds, exclude);
+    if (!reserved.has(entry.name)) {
+      for (const sibling of siblings) {
+        if (sibling.ref.uid !== entry.ref.uid) return fsNameSegment(entry.name, entry.ref);
+      }
+      return fsNameSegment(entry.name);
+    }
+    return fsNameSegment(entry.name, entry.ref);
   }
 
   private layout(owner: FSEntry) { return this.storage.definition(this.scope, owner.ref).fs!; }
@@ -143,7 +160,7 @@ export class ResourceFilesystem {
   }
 
   private resolve(path: string): Resolved {
-    let link = false, mount: string | undefined;
+    let link = false, mount: string | undefined, childSegment: string | undefined;
     let at: Location = "/";
     let virtual: Virtual | undefined;
     if (!path.startsWith("/") && this.access.cwd) {
@@ -165,20 +182,26 @@ export class ResourceFilesystem {
         }
       } else {
         if (virtual?.type === "file" || (typeof at !== "string" && at.entryType === "file")) throw missing();
-        if (typeof at !== "string" && !segment.startsWith("@")) {
+        if (typeof at !== "string" && !segment.includes(";")) {
           const name = decodeURIComponent(segment);
           const next = (virtual ? virtual.path + "/" : "") + name;
           const child = this.virtuals(at, virtual?.path).find(v => v.path === next);
           if (child) { virtual = child; link = false; mount = undefined; continue; }
         }
         const parent: string = typeof at === "string" ? at : "@" + at.ref.uid;
-        at = this.lookup(parent, segment, virtual && typeof at !== "string" ? this.layout(at).directories?.[virtual.path] : undefined);
+        const folders = typeof at === "string" ? undefined : this.layout(at).directories;
+        const grouped = folders && Object.values(folders).flat();
+        const found: FSEntry | undefined = virtual ? this.lookup(parent, segment, folders?.[virtual.path])
+          : this.lookup(parent, segment, grouped, true) ?? (grouped && this.lookup(parent, segment, grouped));
+        if (!found) throw missing();
+        at = found;
+        childSegment = segment;
         virtual = undefined;
         link = at.parent !== parent;
         mount = undefined;
       }
     }
-    return { at, link, catalog: mount, virtual };
+    return { at, link, catalog: mount, virtual, segment: childSegment };
   }
 
   private page({ at, virtual }: Resolved, after: string, limit: number): DirectoryPage {
@@ -197,7 +220,9 @@ export class ResourceFilesystem {
     // Virtual entries precede stored keysets. Existing resource cursors retain their original format.
     const virtualKey = "\u0000";
     const inVirtual = !after || after.startsWith(virtualKey);
-    const entries = typeof at === "string" || !inVirtual ? [] : this.virtuals(at, virtual?.path)
+    const virtuals = typeof at === "string" ? [] : this.virtuals(at, virtual?.path);
+    const reserved = new Set(virtuals.map(v => v.path.split("/").at(-1)!));
+    const entries = !inVirtual ? [] : virtuals
       .map(v => ({ key: virtualKey + v.path, item: describe({ at, link: false, virtual: v }) }))
       .filter(row => row.key > after).sort((a, b) => a.key < b.key ? -1 : 1);
     if (entries.length > limit) return { rows: entries.slice(0, limit), more: true };
@@ -207,8 +232,24 @@ export class ResourceFilesystem {
     const remaining = limit - entries.length;
     const rows = this.children(parent, inVirtual ? "" : after, undefined, remaining, kinds, !virtual);
     return { rows: [...entries, ...rows.slice(0, remaining).map(({ key, entry }) => ({
-      key, item: this.visible(entry) ? describe({ at: entry, link: entry.parent !== parent }) : undefined,
+      key, item: this.visible(entry) ? describe({ at: entry, link: entry.parent !== parent, segment: this.segment(parent, entry, reserved, kinds, !virtual) }) : undefined,
     }))], more: rows.length > remaining };
+  }
+
+  /** Project a known resource into the same named directory entry that ls would return. */
+  childSegment(path: string, ref: ResourceOwnerReference) {
+    return this.storage.transaction(() => {
+      const { at, virtual } = this.resolve(path);
+      if (at === "/" || virtual?.type === "file" || (typeof at !== "string" && at.entryType === "file")) return;
+      const parent = typeof at === "string" ? at : "@" + at.ref.uid;
+      const folders = typeof at === "string" ? undefined : this.layout(at).directories;
+      const kinds = virtual ? folders?.[virtual.path] : folders && Object.values(folders).flat();
+      const entry = this.entry(ref.uid);
+      if (!entry || !this.visible(entry) || (kinds && kinds.includes(entry.ref.kind) !== !!virtual)) return;
+      if (parent !== entry.parent && (typeof at === "string" || !this.linkParents(entry).includes(at.ref.uid))) return;
+      const virtuals = typeof at === "string" ? [] : this.virtuals(at, virtual?.path);
+      return this.segment(parent, entry, new Set(virtuals.map(v => v.path.split("/").at(-1)!)), kinds, !virtual);
+    });
   }
 
   ls(path = ".", after = "") {
@@ -294,7 +335,7 @@ export class ResourceFilesystem {
       const value = projection ? projection.content : node.read(this.context);
       const text = typeof value === "string" ? value : JSON.stringify(value);
       if (text === undefined) throw new Error("FS read must return text or a JSON value");
-      return { ...(projection ? { contentVersion: projection.version } : {}), ref: entry.ref, parentRef: node.parentRef, name: node.name, resourceVersion: resource.metadata.resourceVersion,
+      return { ...(projection ? { contentVersion: projection.version } : {}), ref: entry.ref, parentRef: node.parentRef, name: entry.name, resourceVersion: resource.metadata.resourceVersion,
         text: text.slice(offset, offset + 8000), nextOffset: offset + 8000 < text.length ? offset + 8000 : null };
     });
   }

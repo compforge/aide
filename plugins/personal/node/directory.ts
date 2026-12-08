@@ -1,6 +1,6 @@
 import { recentActivity } from "../route/activity.ts";
 import { digest } from "../identity.ts";
-import { fsUidSegment, type ResourceRef } from "@compforge/aide-plugin";
+import type { ResourceRef } from "@compforge/aide-plugin";
 import { ResourceFilesystem } from "../../../src/host/resource/fs.ts";
 import { resourceRef } from "../input/state.ts";
 import { notes } from "../note/query.ts";
@@ -8,7 +8,7 @@ import { ownerSummary, summaryText } from "../note/summary.ts";
 import { topicPersons } from "../topic/persons.ts";
 import { understandingVersion } from "../topic/tree.ts";
 import { isDomainTopic } from "../topic/boundary.ts";
-import { TOPIC_TYPE, type TopicResource } from "../topic/model.ts";
+import { TOPIC_TYPE, topicName, type TopicResource } from "../topic/model.ts";
 import type { Store } from "../work/store.ts";
 
 export type DirectoryRole = "route" | "weave" | "gate" | "domain";
@@ -16,17 +16,25 @@ export type DirectoryRole = "route" | "weave" | "gate" | "domain";
 /** Resolve only the admitted Input's ancestor chain. A moved or deleted branch supplies no stale path. */
 export function inputDirectory(store: Store, owner: TopicResource, target?: ResourceRef) {
   if (!target?.uid) return;
-  const segments: string[] = [], seen = new Set<string>();
+  const topics: TopicResource[] = [], seen = new Set<string>();
   let ref: ResourceRef | undefined = target;
   while (ref?.uid && ref.uid !== owner.metadata.uid) {
     if (seen.has(ref.uid)) return;
     seen.add(ref.uid);
     const topic = store.topics.byRef(ref);
     if (!topic) return;
-    segments.push(fsUidSegment(ref.uid));
+    topics.push(topic);
     ref = topic.spec.parentRef;
   }
-  if (ref?.uid === owner.metadata.uid) return segments.reverse().join("/") || ".";
+  if (ref?.uid !== owner.metadata.uid) return;
+  const directory = new NodeDirectory(store, "domain", owner);
+  let path = ".";
+  for (const topic of topics.reverse()) {
+    const segment = directory.childSegment(path, resourceRef(topic));
+    if (!segment) return;
+    path = path === "." ? segment : path + "/" + segment;
+  }
+  return path;
 }
 
 /** Personal selects the working directory and role boundary. The Host owns traversal. */
@@ -41,7 +49,7 @@ export class NodeDirectory extends ResourceFilesystem {
         if (role === "route") return {
           searchText: () => summaryText(store.resources, topic),
           read() {
-            const content = { name: topic.spec.name ?? topic.spec.id, routable: isDomainTopic(topic), default: !!topic.spec.default,
+            const content = { name: topicName(topic), routable: isDomainTopic(topic), default: !!topic.spec.default,
               ...ownerSummary(store.resources, topic), persons: topicPersons(store, topic), recent: recentActivity(store, topic) };
             return { content, version: digest(content) };
           },
@@ -52,7 +60,7 @@ export class NodeDirectory extends ResourceFilesystem {
           read() {
             const recent = notes(store.resources, topic.metadata.uid);
             return { version: understandingVersion(topic, recent), content: {
-              name: topic.spec.name, ...ownerSummary(store.resources, topic), recent, persons: topicPersons(store, topic, recent), organization: topic.status.organization,
+              name: topicName(topic), ...ownerSummary(store.resources, topic), recent, persons: topicPersons(store, topic, recent), organization: topic.status.organization,
             } };
           },
         };

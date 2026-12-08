@@ -4,7 +4,7 @@ import { WriterResourceSchema, noteName, noteView, type NoteResource } from "../
 import { upsertNote, type NoteUpdate } from "../note/service.ts";
 import { ownerSummary, summaryText, writeSummary, type SummaryUpdate } from "../note/summary.ts";
 import { contentVersion } from "../context-write.ts";
-import type { TopicResource } from "../topic/model.ts";
+import { topicName, type TopicResource } from "../topic/model.ts";
 import type { InputOrigin } from "../input/model.ts";
 import { ongoingView, type OngoingResource } from "../ongoing/model.ts";
 import { upsertOngoing } from "../ongoing/service.ts";
@@ -61,7 +61,7 @@ function summaryFiles(owner: TopicResource | WorkResource | PersonResource | Add
 }
 
 export class TopicNode extends Node<TopicResource, SummaryWrite, ReturnType<typeof summary>> {
-  constructor(r: TopicResource) { super(r, r.spec.parentRef ?? null, r.spec.name ?? r.spec.id); }
+  constructor(r: TopicResource) { super(r, r.spec.parentRef ?? null, topicName(r)); }
   get files() { return summaryFiles(this.resource); }
   read(store: FSReadContext) { return summary(store, this.resource); }
   searchText(store: FSReadContext) { return summaryText(store.resources, this.resource); }

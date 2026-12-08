@@ -45,15 +45,15 @@ test("Current Input ownership moves independently of immutable route and complet
   const f = await fixture(t), child = await f.child(), fact = await f.input("fact");
   const done = await patchStatus(f.resources, fact, { assess: { ...fact.status.assess, executionId: "chief", completedAt: new Date().toISOString(), result: { summary: "Reviewed" } } });
   const directory = new NodeDirectory(f.aide.personal.store, "domain", f.root());
-  const canonical = "/inputs/@" + fact.metadata.uid;
+  const canonical = "/inputs/fact";
   assert.equal(directory.stat("inputs/fact").entryType, "symlink");
   const moved = await moveMaterial(f.resources, f.root(), { kind: "Input", id: "fact", topicUid: child.metadata.uid, reason: "Implementation evidence" });
   assert.equal(moved.status.topic!.uid, child.metadata.uid);
   assert.throws(() => directory.read("inputs/fact"), /unavailable/);
-  assert.deepEqual(directory.read("@" + child.metadata.uid + "/inputs/fact"), directory.read(canonical));
+  assert.deepEqual(directory.read("Aide ownership/inputs/fact"), directory.read(canonical));
   const foreign = new NodeDirectory(f.aide.personal.store, "domain", await f.aide.topics.ensure("unrelated"));
   assert.throws(() => foreign.read(canonical), /unavailable/);
-  assert.throws(() => foreign.read("/topics/@" + f.root().metadata.uid + "/@" + child.metadata.uid + "/inputs/fact"), /unavailable/);
+  assert.throws(() => foreign.read("/topics/root/Aide ownership/inputs/fact"), /unavailable/);
   assert.deepEqual(moved.status, { ...done.status, topic: resourceRef(child), organization: (moved.status as typeof done.status).organization });
   assert.equal(f.aide.topics.inputStore.query("topic", f.root().metadata.uid).length, 0);
   assert.equal(f.aide.topics.inputStore.query("topic", child.metadata.uid).length, 1);
@@ -76,8 +76,8 @@ test("Work moves without changing objective, schedule or history, and running co
   const routine = await f.aide.work("root").create({ kind: "routine", title: "Observe", instruction: "Observe progress", trigger: { cron: "0 * * * *", timezone: "UTC", event: null } });
   for (const [kind, type, work] of [["Task", TASK_TYPE, task], ["Routine", ROUTINE_TYPE, routine]] as const) {
     const dir = new NodeDirectory(f.aide.personal.store, "domain", f.root());
-    const path = "works/" + (kind === "Task" ? "tasks/" : "routines/") + "@" + work.uid;
-    assert.deepEqual(dir.read(path), dir.read("@" + work.uid));
+    const path = "works/" + (kind === "Task" ? "tasks/" : "routines/") + work.title;
+    assert.deepEqual(dir.read(path), dir.read(work.title));
     const before = (await f.resources.get<TaskResource["spec"] | RoutineResource["spec"], TaskResource["status"]>({ ...type, namespace: "v1", name: work.id }))!;
     const moved = await moveMaterial(f.resources, f.root(), { kind, id: work.id, topicUid: child.metadata.uid, reason: "Implementation belongs here" });
     assert.deepEqual(moved.spec, before.spec);

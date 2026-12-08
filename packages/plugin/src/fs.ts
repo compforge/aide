@@ -1,9 +1,20 @@
 import type { Resource, ResourceClient, ResourceOwnerReference, ResourceValidationContext } from "./resource.ts";
 import type { StreamReader, StreamRef } from "./stream.ts";
 
-/** Stable path segment for addressing a resource by UID within its directory. */
-export function fsUidSegment(uid: string): string {
-  return "@" + encodeURIComponent(uid);
+function escapeName(name: string): string {
+  if (name === "." || name === "..") return name.replaceAll(".", "%2E");
+  return Array.from(name, char => "/%;".includes(char) || char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127
+    ? encodeURIComponent(char) : char).join("");
+}
+
+/** A unique display name is its own path segment. Qualify collisions with the CRD's namespaced type and name. */
+export function fsNameSegment(name: string, resource?: Pick<ResourceOwnerReference, "apiVersion" | "kind" | "name">): string {
+  return (resource ? [name, resource.name, resource.kind, resource.apiVersion] : [name]).map(escapeName).join(";");
+}
+
+/** Exact-name lookup in a resource directory or an absolute catalog such as /inputs. */
+export function fsChildNameIndex(parent: Pick<ResourceOwnerReference, "uid"> | string, name: string) {
+  return { name: "aide.fs.childName", value: JSON.stringify([typeof parent === "string" ? parent : "@" + parent.uid, name]) };
 }
 
 export interface FSReadContext {

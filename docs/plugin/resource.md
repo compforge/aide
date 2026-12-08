@@ -220,11 +220,11 @@ live 有序索引的 order 发生变化时，对象可能移过游标并被重�
 
 Aide FS 为 Aide 的 CRD 存储提供一个访问投影。接入的资源可以按路径定位、列举和读取，并按各自的契约写入。资源所有者通过可选的 `ResourceDefinition.fs` 接入。声明 `open(resource)` 返回节点的显示名、主父引用、附加链接和读取行为。根级资源可声明 `catalog`；一个单例资源也可通过 `mountRoot` 直接承接目录。未接入的资源继续使用原有 Resource API。
 
-Host 将目录名、父引用和链接作为派生索引维护，随资源写入原子更新。启用声明后，已有资源随存储准备过程补齐索引；原始 CRD、版本、生命周期和引用保持原样。变更目录映射时递增该类型的 indexVersion。路径使用显示名或列目录返回的 `@uid` 段；同名对象用 UID 消歧。插件也可用 SDK 的 `fsUidSegment(uid)` 构造相同的路径段。目录分页由 Aide FS 提供，后续页对同一目录传入上一页的 `next` 作为 `after`；角色筛选可能产生带游标的空页。
+Host 将目录名、父引用和链接作为派生索引维护，随资源写入原子更新。启用声明后，已有资源随存储准备过程补齐索引；原始 CRD、版本、生命周期和引用保持原样。变更目录映射时递增该类型的 indexVersion。路径使用 FSNode.name，空名回退到 metadata.name。中文、空格和 `@` 原样显示，`/`、`%` 和 `;` 等路径字符按段转义。同一目录中可见条目重名或与虚拟入口同名时，使用 `ls` 返回的 `显示名;资源名;Kind;apiVersion` 段。SDK 的 `fsNameSegment` 负责相同的编码。重命名后按新路径访问。目录分页由 Aide FS 提供，后续页对同一目录传入上一页的 `next` 作为 `after`；角色筛选可能产生带游标的空页。
 
 Host 在同一读取事务内解析路径和软链接，交由目标类型提供内容。具体调用方绑定 plugin scope、命名空间、当前目录和可见性策略。写入还需要调用方绑定的 writer 和节点自身的 write 能力；版本、执行授权与业务校验由对应资源的事务处理。
 
-`stat(path)` 返回入口名、稳定路径段和 `entryType`（directory、file、symlink）。资源入口带有 `ref.kind`、UID、主父引用和存储版本。资源默认投影为既可容纳子节点也可读取的目录，叶子类型可通过 `ResourceDefinition.fs.entryType` 声明为文件。链接入口带有目标引用；`stat(path, true)` 获取目标元信息。已有的 `ls` 调用仍可使用旧的 `kind` 和 `uid` 字段。
+`stat(path)` 返回入口名、名称路径段和 `entryType`（directory、file、symlink）。资源入口带有 `ref.kind`、UID、主父引用和存储版本。资源默认投影为既可容纳子节点也可读取的目录，叶子类型可通过 `ResourceDefinition.fs.entryType` 声明为文件。链接入口带有目标引用；`stat(path, true)` 获取目标元信息。Agent 的目录和搜索工具返回名称和路径段。需要 UID 时可调用 `stat_node`。
 
 `tree` 按深度优先顺序返回路径与深度；`find` 接受名称 glob、目标 CRD kind、入口类型和深度；`rg` 在可读节点的 `searchText(context)` 投影中匹配大小写不敏感的字面文本，每个命中条目带首个摘录。未提供文本投影的类型参与目录遍历和元信息查询。三者都包含起点（深度 0）；默认将软链接作为叶子，显式跟随后会跳过当前祖先链中已经访问的对象。
 

@@ -1,11 +1,11 @@
 import { readSummary } from "../note/summary.ts";
 import { patchStatus } from "../status.ts";
 import { candidateVersion, candidatePage } from "./candidates.ts";
-import type { PluginContext, ReconcileContext } from "@compforge/aide-plugin";
+import { fsChildNameIndex, type PluginContext, type ReconcileContext } from "@compforge/aide-plugin";
 import { WEAVE_TYPE, WEAVE_NAME, type WeaveResource } from "./model.ts";
 import { weavePolicy, separationCoolingDown } from "./config.ts";
 import { runInput, finalizeExecution } from "../execution/loop.ts";
-import { TOPIC_TYPE, type TopicSpec, type TopicStatus } from "../topic/model.ts";
+import { TOPIC_TYPE, topicName, type TopicSpec, type TopicStatus } from "../topic/model.ts";
 const request = () => [{ name: WEAVE_NAME, namespace: "v1" as const }];
 /** @spec Each Weave batch starts a fresh native session; durable knowledge and scan progress stay in CRDs.
  * @why Old grouping rules and candidate snapshots must not become instructions through session compaction.
@@ -53,7 +53,23 @@ export function registerWeave(context: PluginContext) {
       const shouldRun = roots.items.length >= 2 && pending.length > 0;
       const batch = pending.slice(0, policy.batchSize);
       const summaries = new Map(await Promise.all(batch.map(async t => [t.metadata.uid, await readSummary(context.resources, t)] as const)));
-      const page = candidatePage(batch, policy.batchSize, t => summaries.get(t.metadata.uid));
+      const duplicates = new Set<string>();
+      const names = new Map(batch.map(t => [topicName(t), t.spec.parentRef!]));
+      for (const [name, parent] of names) {
+        if (!roots.metadata.continue) {
+          if (roots.items.filter(t => topicName(t) === name).length > 1) duplicates.add(name);
+          continue;
+        }
+        let cursor = "", visible = 0;
+        do {
+          const siblings = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
+            matchIndex: fsChildNameIndex(parent, name), limit: 2, continue: cursor });
+          visible += siblings.items.filter(t => !t.spec.default).length;
+          cursor = siblings.metadata.continue;
+        } while (visible < 2 && cursor);
+        if (visible > 1) duplicates.add(name);
+      }
+      const page = candidatePage(batch, policy.batchSize, t => summaries.get(t.metadata.uid), duplicates);
       const at = new Date().toISOString();
       const versions = new Map(pending.map(t => [t.metadata.uid, candidateVersion(t)]));
       const owner = await patchStatus(context.resources, initial, { nextAt: new Date(Date.now() + policy.intervalMs).toISOString(),

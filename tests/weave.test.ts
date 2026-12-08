@@ -366,7 +366,7 @@ test("Weave distinguishes a single candidate from its catalog and extends an exi
     assert.equal(batch.rootCount, 3);
     assert.equal(batch.pendingCount, 1);
     assert.deepEqual(batch.candidates.map((c: any) => c.uid), [candidate.metadata.uid]);
-    assert.equal(batch.candidates[0].path, "/topics/@" + candidate.metadata.uid);
+    assert.equal(batch.candidates[0].path, "/topics/Related evidence");
     const found = new NodeDirectory(f.aide.personal.store, "weave", candidate).find("/topics", { name: "Shared subject", depth: 1 });
     assert.equal(found.next, null);
     assert.deepEqual(found.items.map(c => c.uid), [parent.metadata.uid]);
@@ -450,7 +450,8 @@ test("Weave does not list the full Topic catalog before or after a review", asyn
     return { state: "success", value: { result: { stopReason: "end_turn" } } };
   } } };
   await reconcile(execution, await f.weave());
-  assert.deepEqual(pages, [{ index: "weaveRoot", count: 21 }, { index: "weavePending", count: 40 }]);
+  assert.deepEqual(pages.slice(0, 2), [{ index: "weaveRoot", count: 21 }, { index: "weavePending", count: 40 }]);
+  assert.ok(pages.length <= 14 && pages.slice(2).every(p => p.index === "aide.fs.childName" && p.count <= 2));
   assert.equal(Object.keys(f.reviewed()).length, 12);
 });
 
@@ -473,7 +474,7 @@ test("Weave keyword search advances across empty index pages and matches summary
     assert.ok(page.scanned <= 2);
     paths.push(...page.items.map(item => item.path));
   }
-  assert.deepEqual(paths, ["/topics/@" + last.metadata.uid]);
+  assert.deepEqual(paths, ["/topics/" + last.spec.name]);
 });
 
 test("Weave FS evidence fences changed Notes at read continuation and grouping", async t => {

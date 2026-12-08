@@ -187,7 +187,7 @@ test("a long Summary splits into three readable parts and organizes into an exis
   const weave = await f.resources.create<Record<string, never>, WeaveStatus>(WEAVE_TYPE, { name: "global", spec: {}, status: {} });
   await assert.rejects(groupTopics(f.resources, weave, {
     topics: [{ uid: f.root.metadata.uid, version: snapshot.contentVersion }],
-    parent: { uid: peer.metadata.uid, version: weaveDir.read("/topics/@" + peer.metadata.uid).contentVersion },
+    parent: { uid: peer.metadata.uid, version: weaveDir.read("/topics/" + (peer.spec.name ?? peer.spec.id)).contentVersion },
   }, 4000), /understanding changed/);
   const placement = await (await demand())[0]!.dispatch();
   assert.equal(placement?.spec.origin, "aide:organize");

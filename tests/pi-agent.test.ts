@@ -463,13 +463,13 @@ test("Replay SDK groups roots and routes subsequent source input to the new root
       const value = JSON.parse(messageText(last.content));
       if (value.items?.length >= 2) {
         assert.ok(value.items.every((item: object) => !("version" in item)));
-        pendingRoots = value.items.map((item: { uid: string }) => item.uid);
+        pendingRoots = value.items.map((item: { segment: string }) => item.segment);
         reviewedRoots = [];
-        return { tool: "read_node", args: { path: "/topics/@" + pendingRoots.shift()! } };
+        return { tool: "read_node", args: { path: "/topics/" + pendingRoots.shift()! } };
       }
       if (value.ref && value.contentVersion) {
         reviewedRoots.push({ uid: value.ref.uid, version: value.contentVersion });
-        if (pendingRoots.length) return { tool: "read_node", args: { path: "/topics/@" + pendingRoots.shift()! } };
+        if (pendingRoots.length) return { tool: "read_node", args: { path: "/topics/" + pendingRoots.shift()! } };
         return { tool: "group_topics", args: {
           topics: reviewedRoots, name: "Related fixture evidence", summary: "Both source observations retained",
         } };
@@ -1021,7 +1021,7 @@ test("Route follows FS paths outside its preview and commits the domain supporte
   const { NodeDirectory } = await import("../plugins/personal/node/directory.ts");
   const { seedNotes } = await import("./fixtures/notes.ts");
   let aide: Aide, routeStep = 0, targetUid = "";
-  let domains: Array<{ path: string; ref: { uid: string } }> = [];
+  let domains: Array<{ path: string }> = [];
   let selected = "";
   const fixture = await setup(t, request => {
     const names = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name);
@@ -1039,16 +1039,17 @@ test("Route follows FS paths outside its preview and commits the domain supporte
     if (step === 3 || step === 5) {
       const evidence = JSON.parse(view.text);
       assert.equal(evidence.routable, false);
-      if (evidence.recent.some((r: { text: string }) => r.text.includes("signature verification"))) selected = domains[step === 3 ? 0 : 1]!.ref.uid;
+      if (evidence.recent.some((r: { text: string }) => r.text.includes("signature verification"))) selected = domains[step === 3 ? 0 : 1]!.path;
     }
     if (step === 1 || step === 3) return { tool: "tree_nodes", args: { path: domains[step === 1 ? 0 : 1]!.path, depth: 1 } };
     if (step === 2 || step === 4) {
-      const child = view.items.find((e: { depth: number; ref?: { kind: string } }) => e.depth === 1 && e.ref?.kind === "Topic");
+      const child = view.items.find((e: { depth: number; kind: string }) => e.depth === 1 && e.kind === "Topic");
       return { tool: "read_node", args: { path: child.path } };
     }
-    if (step === 5) {
-      assert.equal(selected, targetUid);
-      return { tool: "route_input", args: { inputId: "package", topicUids: [selected], reason: "Child activity covers signature verification" } };
+    if (step === 5) return { tool: "stat_node", args: { path: selected } };
+    if (step === 6) {
+      assert.equal(view.uid, targetUid);
+      return { tool: "route_input", args: { inputId: "package", topicUids: [view.uid], reason: "Child activity covers signature verification" } };
     }
     return { text: "Routed" };
   });
@@ -1079,7 +1080,7 @@ test("Route follows FS paths outside its preview and commits the domain supporte
   await aide.topics.submit("package", { origin: "source", originId: "fixture", text: "Who checks the package signature?" });
   await aide.settled();
   assert.equal(aide.topics.inputStore.get("package")!.status.topic?.uid, targetUid);
-  assert.equal(routeStep, 7);
+  assert.equal(routeStep, 8);
 });
 
 for (const related of [true, false]) {
@@ -1096,25 +1097,25 @@ for (const related of [true, false]) {
         const names = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name).sort();
         assert.deepEqual(names, ["find_nodes", "group_topics", "ls_nodes", "read_node", "rg_nodes", "stat_node", "tree_nodes"]);
         const activation = JSON.parse(messageText(last.content).split("\n").at(-1)!);
-        assert.deepEqual(activation.candidates.map((c: { path: string }) => c.path), ["/topics/@" + candidateUid]);
+        assert.deepEqual(activation.candidates.map((c: { path: string }) => c.path), ["/topics/Model startup latency"]);
         return { tool: "tree_nodes", args: { path: "/topics", depth: 2 } };
       }
       const view = JSON.parse(messageText(last.content));
       switch (index) {
         case 1: {
           const peer = view.items.find((item: { name: string }) => item.name === "Startup investigation");
-          peerUid = peer.ref.uid;
+          assert.equal(peer.ref, undefined);
           peerPath = peer.path;
           const child = view.items.find((item: { path: string; depth: number }) => item.depth === 2 && item.path.startsWith(peerPath + "/"));
           assert.equal(child.entryType, "directory");
-          assert.equal(child.ref.kind, "Topic");
+          assert.equal(child.kind, "Topic");
           return { tool: "read_node", args: { path: child.path } };
         }
         case 2: {
           const summary = JSON.parse(view.text).summary;
           if (summary === "Company formation and incorporation filings") return { text: "These domains have distinct responsibilities" };
           assert.equal(summary, "Model loading and first request latency");
-          return { tool: "read_node", args: { path: "/topics/@" + candidateUid } };
+          return { tool: "read_node", args: { path: "/topics/Model startup latency" } };
         }
         case 3:
           assert.equal(view.ref.uid, candidateUid);
@@ -1140,6 +1141,7 @@ for (const related of [true, false]) {
     const candidate = await aide.topics.ensure("candidate", undefined, "Model startup latency");
     candidateUid = candidate.metadata.uid;
     const peer = await aide.topics.ensure("peer", undefined, "Startup investigation");
+    peerUid = peer.metadata.uid;
     const child = await aide.topics.ensure("detail", undefined, "Startup evidence");
     const nested = await client.replace(child, { ...child.spec, parentRef: resourceRef(peer) }, child.status);
     await patchSummary(client, nested, { summary: related ? "Model loading and first request latency" : "Company formation and incorporation filings" });

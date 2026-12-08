@@ -1,4 +1,3 @@
-import { fsUidSegment } from "@compforge/aide-plugin";
 import { NodeDirectory } from "./node/directory.ts";
 import { noteDirectory, projectNoteDirectory } from "./note/directory.ts";
 import { isDomainTopic } from "./topic/boundary.ts";
@@ -78,10 +77,10 @@ export function routeParts(store: Store) {
   return store.resources.storage.transaction(() => {
     const gate = store.topics.resource(GATE_TOPIC_ID);
     const directory = gate && new NodeDirectory(store, "route", gate);
-    const candidates = directory?.ls("/topics").items.flatMap(entry => entry.ref?.kind === "Topic" ? [entry.ref] : []) ?? [];
-    const first = contextPage(candidates, 0, 20, ref => {
+    const candidates = directory?.ls("/topics").items.flatMap(entry => entry.ref?.kind === "Topic" ? [{ ref: entry.ref, segment: entry.segment }] : []) ?? [];
+    const first = contextPage(candidates, 0, 20, ({ ref, segment }) => {
       const topic = store.topics.byRef(ref)!;
-      return { ...candidatePreview(store, topic), path: "/topics/" + fsUidSegment(ref.uid) };
+      return { ...candidatePreview(store, topic), path: "/topics/" + segment };
     });
     return { topics: "Candidate preview. Discover additional domains under /topics with find_nodes or rg_nodes.\n" + JSON.stringify({ items: first.items }) };
   });

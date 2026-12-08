@@ -46,8 +46,8 @@ Chief 可移动材料或调整子树，Weave 可组织 domain Topic。改变父�
 
 ## Aide FS 中的 Personal 目录
 
-Personal 将可浏览资源投影到 [Aide FS](../plugin/resource.md#resource-fs)。顶层有 `/topics`（Gate）、`/persons`、`/addresses`、`/inputs` 和 `/outputs`。子 Topic 直接挂在父 Topic 下。每个 Topic 都有 `notes/`、`works/tasks/`、`works/routines/`、`works/ongoings/` 和 `inputs/`，各层只列本 Topic 直接归属的材料。递归探索使用 tree 或 find，已有的直接资源路径仍可按 UID 打开。
+Personal 将可浏览资源投影到 [Aide FS](../plugin/resource.md#resource-fs)。顶层有 `/topics`（Gate）、`/persons`、`/addresses`、`/inputs` 和 `/outputs`。子 Topic 直接挂在父 Topic 下。每个 Topic 都有 `notes/`、`works/tasks/`、`works/routines/`、`works/ongoings/` 和 `inputs/`，各层只列本 Topic 直接归属的材料。递归探索使用 tree 或 find，列目录返回的名称路径段可直接用于读取或查询元信息。
 
 Topic、Person、Address、Task 和 Routine 有活跃摘要时，其目录出现只读的 `README.md`。读取返回组合正文、版本和来源 Note 引用，多份摘要的引用包含正文区间。编辑通过原有领域工具完成。`notes/` 列出普通 Note 和组成摘要的 Note。人物和场合的关联 Note 仍以软链接出现。
 
-Input 的主路径为 `/inputs/@uid`。其 `status.topic` 确定哪一个 Topic 的 `inputs/` 显示链接。换归属后主路径稳定，旧链接消失。首次接收方和历史回执仅作为历史证据。Output 仍可从 `/outputs` 和所属 Topic 的链接读取。领域 Chief 的当前目录是自己的 Topic，本轮 Input 可携带材料所在的相对路径。Gate、领域 Chief、Route 和 Weave 按自身视图访问这些路径。
+Input 的主路径为 `/inputs/<name>`。其 `status.topic` 确定哪一个 Topic 的 `inputs/` 显示链接。换归属后主路径稳定，旧链接消失。首次接收方和历史回执仅作为历史证据。Output 仍可从 `/outputs` 和所属 Topic 的链接读取。领域 Chief 的当前目录是自己的 Topic，本轮 Input 可携带材料所在的相对路径。Gate、领域 Chief、Route 和 Weave 按自身视图访问这些路径。
