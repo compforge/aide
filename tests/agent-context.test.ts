@@ -65,6 +65,10 @@ test("resource context pages all live candidates and isolate related Work", asyn
   assert.deepEqual(new RouteBackground(store).text(), before);
   await patchSummary(resources, aide.topics.resource(c.spec.id)!, { summary: "changed-beyond-first-page" });
   assert.equal(new RouteBackground(store).text(), before, "Route only snapshots its visible first page");
+  const visible = candidates.find(t => firstPage.includes(t.metadata.uid))!;
+  await patchSummary(resources, visible, { summary: "updated-visible-topic-summary" });
+  assert.match(new RouteBackground(store).text(), /updated-visible-topic-summary/);
+  assert.equal(captured.text(), before, "a previously captured request keeps its snapshot");
   await patchSummary(resources, aide.topics.resource("topic-0")!, { summary: "current-topic-understanding" });
   const deleted = aide.topics.resource("topic-1")!;
   await resources.delete(deleted, deleted.metadata.name);
