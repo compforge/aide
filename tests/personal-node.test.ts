@@ -99,8 +99,10 @@ test("Unattached Inputs expose searchable text and metadata within the role scop
   const input = aide.topics.inputStore.submit("fixture", "unfiled", { origin: "source", originId: "fixture", text: "Incoming fact" });
   const path = "/inputs/" + input.metadata.name;
   const route = new NodeDirectory(aide.personal.store, "route", topic);
-  assert.match(route.read(path).text, /Incoming fact/);
-  assert.deepEqual(route.rg("/inputs", "Incoming fact").items.map(({ path, excerpt }) => ({ path, excerpt })),
+  assert.throws(() => route.read(path), /unavailable/);
+  assert.throws(() => route.rg("/inputs", "Incoming fact"), /unavailable/);
+  assert.throws(() => route.ls("/topics/Example/inputs"), /unavailable/);
+  assert.deepEqual(dir.rg("/inputs", "Incoming fact").items.map(({ path, excerpt }) => ({ path, excerpt })),
     [{ path, excerpt: "Incoming fact" }]);
   const info = dir.stat(path);
   assert.deepEqual("metadata" in info && info.metadata, { origin: "source", receivedAt: input.metadata.creationTimestamp });

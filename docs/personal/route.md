@@ -56,9 +56,9 @@ Input 自身保护未完成的 route、assess、handle。全部完成后才进�
 
 | 工具 | 用途 |
 | --- | --- |
-| `find_nodes`、`rg_nodes`、`tree_nodes`、`read_node` | 在 /topics 中按名称、摘要和分支关系发现候选，读取目标的可投递性、近期活动、相关人物与多份摘要。/inputs 可按路径读取待路由材料。 |
-| `read_input({ inputId?, offset? })` | 分页查看事实或待路由项及尝试记录 |
-| `route_input({ inputId, topicUids, reason })` | 原子提交完整路由决定；空目标数组对 Gate 单聊表示 Gate，对其他来源表示 Default |
+| `ls_nodes`、`find_nodes`、`rg_nodes`、`tree_nodes`、`stat_node`、`read_node` | 在 /topics 中按名称、摘要和分支关系发现候选，读取目标的可投递性、近期活动、相关人物与多份摘要。Route 的 FS 只开放 Topic 目录及其可见摘要，Input 通过 read_input 读取。 |
+| `read_input({ inputId?, offset? })` | 按 ID 读取本次 execution 接纳的 Input；省略 ID 时分页列出本次已接纳且仍待路由的项，包括后续接纳的 steer 和 followUp |
+| `route_input({ inputId, destination, reason })` | 使用 `{ topicUid }` 指定领域，或使用 `"fallback"` 让后端选择 Gate 或 Default；回执中的 destination 为最终接收方的资源引用 |
 
 `route_input` 仅提供给 Route。工具验证本次 execution 确实接纳了 Input，目标必须是现存 Topic UID。一次事务写入 `Input.status.topic`、`Input.status.route.result`、completedAt 和一条全局空 `assess`；status.initialTopic 固定首次接收方，status.topic 是唯一的当前归属，route.result 保存初次路由判断。沿 parentRef 找到负责办理的 Topic，Weave 归组不搬迁 Input，Chief 可以在树内细化归属；建立 assess 即完成路由，Chief 接纳另由 Topic Reconcile 竞争。目标版本检查与写入处于同一事务，删除或替换目标不能导致误投。
 

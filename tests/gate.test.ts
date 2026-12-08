@@ -71,7 +71,7 @@ test("Gate Web picks a live Chief by UID and keeps its receipt across renames", 
   const aide = new Aide(home, fakeOptions({ async chief(_prompt, topicId) { return topicId === "gate" ? "Gate" : "Chief"; },
     async execute() { throw new Error("Unexpected Work"); } }, home), log);
   const name = "AS 平台：交付";
-  const first = await aide.topics.ensure("as-first", undefined, name);
+  const first = await aide.topics.ensure("as-first", undefined, "AS 平台");
   const second = await aide.topics.ensure("as-second", undefined, name);
   const server = httpChannel(aide, log);
   server.listen(0, "127.0.0.1"); await once(server, "listening");
@@ -83,7 +83,7 @@ test("Gate Web picks a live Chief by UID and keeps its receipt across renames", 
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, text, mentionUid: uid }) });
   const roles = await participants();
   assert.equal(roles[0]!.name, "Gate");
-  assert.equal(roles.filter(r => r.name === name).length, 2);
+  assert.ok(roles.some(r => r.name === name && r.uid === second.metadata.uid));
   assert.equal((await send("stale", "@旧名字 检查")).status, 409);
   assert.equal((await send("missing", "@AS 检查", "deleted-uid")).status, 409);
   const text = "@" + name + " 核实仓库";
@@ -104,6 +104,8 @@ test("Gate Web picks a live Chief by UID and keeps its receipt across renames", 
   await aide.personal.store.client.replace(current, { ...current.spec, name: "已改名" }, current.status);
   assert.equal((await send("chosen", text)).status, 200);
   assert.equal((await send("edited", text)).status, 409);
+  const peer = aide.topics.resource(first.spec.id)!;
+  await aide.personal.store.client.replace(peer, { ...peer.spec, name }, peer.status);
   assert.equal((await send("first", text, first.metadata.uid)).status, 200);
 });
 

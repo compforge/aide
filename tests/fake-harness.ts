@@ -77,7 +77,7 @@ export function fakeOptions(agent: Agent, cwd: string, requests: string[] = [], 
             const resources = new PluginResourceStore({ home, pluginInstanceId: "personal" });
             const inputId = JSON.parse(prompt.split("\n").find(line => line.startsWith('{"inputId":'))!).inputId;
             const data = { inputs: [{ id: inputId }], topics: resources.list<TopicResource["spec"], TopicStatus>(TOPIC_TYPE).filter(c => isDomainTopic(c) && !c.metadata.deletionTimestamp).map(c => ({ ...(c.spec as object), uid: c.metadata.uid })) };
-            return agent.route?.(JSON.stringify(data)) ?? JSON.stringify({ decisions: [{ inputId, topicUids: [], reason: "No match" }] });
+            return agent.route?.(JSON.stringify(data)) ?? JSON.stringify({ decisions: [{ inputId, destination: "fallback", reason: "No match" }] });
           })()
           : target.harness === "chief"
           ? agent.chief?.(prompt, topicId!) ?? "你好"
@@ -102,13 +102,11 @@ export function fakeOptions(agent: Agent, cwd: string, requests: string[] = [], 
           if (target.harness === "route") {
             for (const decision of JSON.parse(String(result)).decisions) {
               const context = { resources, logger: { info() {} } };
-              const all = await resources.list(TOPIC_TYPE);
-              const destinations = decision.topicUids.map((uid: string) => {
-                const c = all.find(c => c.metadata.uid === uid); if (!c) throw new Error("Unknown routing target"); return { name: c.metadata.name, uid };
-              });
               const original = new InputStore(home).get(decision.inputId)!;
-              if (!destinations.length) destinations.push(await defaultDestination(context, original));
-              await deliver(context, original, destinations, decision.reason);
+              const destination = decision.destination === "fallback" ? await defaultDestination(context, original)
+                : (await resources.page(TOPIC_TYPE, { limit: 1, matchIndex: { name: "uid", value: decision.destination.topicUid } })).items[0]?.metadata;
+              if (!destination) throw new Error("Unknown routing target");
+              await deliver(context, original, [destination], decision.reason);
             }
           }
           if (target.harness === "chief" && topicId) {

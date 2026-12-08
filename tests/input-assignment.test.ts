@@ -134,6 +134,7 @@ test("Periodic direct reconciliation notices ancestor moves, including an A-B-A 
 
 test("Refresh resumes bounded pages after interruption and a second root change", { timeout: 15000 }, async t => {
   const f = await fixture(t);
+  await f.resources.replace(f.child, { ...f.child.spec, name: "Paginated inputs" }, f.child.status);
   for (let i = 0; i < 45; i++) await f.input(`item-${String(i).padStart(3, "0")}`);
   const root = f.read(f.root);
   await f.resources.replace(root, { ...root.spec, parentRef: resourceRef(f.other) }, root.status);

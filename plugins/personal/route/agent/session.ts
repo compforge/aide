@@ -5,8 +5,7 @@ import { Background as RouteBackground } from "../background.ts";
 import type { PiConfig } from "../../../../src/host/harness/pi/config.ts";
 import { createRouteAgent } from "./agent.ts";
 import { agentCall } from "../../observation/reference.ts";
-import { resourceRef } from "../../input/state.ts";
-import { ROUTE_TYPE, type RouteStatus } from "../model.ts";
+import { ROUTE_TYPE, type Destination, type RouteStatus } from "../model.ts";
 import { deliver, routed } from "../delivery.ts";
 import { defaultDestination } from "../rules.ts";
 import { z } from "zod";
@@ -34,27 +33,27 @@ export function routeSession(scope: ExecutionScope, config: PiConfig, store: Sto
       return route;
     };
     return createRouteAgent({ ...options, config, directory: directoryTools(store, "route", () => { active(); }), owner: { ...ref, uid: ref.uid! }, background: identityBackground(persons, () => { active(); return new RouteBackground(store); }), port: {
-      input: (id, offset) => { const r = active(); return readRouteInput(store, resourceRef(r), id, offset); },
+      input: (id, offset) => { const r = active(); return readRouteInput(store, r.status.execution!.id, id, offset); },
       route: async (raw, toolCallId) => {
-        const args = z.object({ inputId: z.string(), topicUids: z.array(z.string()).max(1), reason: z.string().min(1).max(4000) }).strict().parse(raw);
+        const args = z.object({ inputId: z.string(), destination: z.union([z.object({ topicUid: z.string().min(1) }).strict(), z.literal("fallback")]), reason: z.string().min(1).max(4000) }).strict().parse(raw);
         const r = active();
         const input = store.topics.inputStore.get(args.inputId);
-        if (!input) throw new Error("Input is not owned by Route");
-        if (routed(input)) return { routed: args.inputId };
-        if (input.status.route?.executionId !== r.status.execution!.id) throw new Error("Input has not been admitted to Route");
+        if (!input || input.metadata.deletionTimestamp || input.status.route?.executionId !== r.status.execution!.id)
+          throw new Error("Input has not been admitted to this Route execution");
+        if (routed(input)) return { routed: args.inputId, destination: input.status.route.result?.topics[0] };
         const resources = plugins.resourceClient("personal");
         const context = { resources, logger: { info: (message: string, detail?: unknown) => log.info({ detail }, message) } };
-        const destinations = [];
-        const uid = args.topicUids[0];
-        if (uid) {
+        let destination: Destination;
+        if (args.destination === "fallback") destination = await defaultDestination(context, input);
+        else {
+          const uid = args.destination.topicUid;
           const page = await resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: 1, matchIndex: { name: "uid", value: uid } });
           const topic = page.items[0];
           if (!topic || topic.metadata.deletionTimestamp || !isDomainTopic(topic)) throw new Error(`Domain Topic no longer exists: ${uid}`);
-          destinations.push({ name: topic.metadata.name, uid });
+          destination = { name: topic.metadata.name, uid };
         }
-        if (!destinations.length) destinations.push(await defaultDestination(context, input));
-        await deliver(context, input, destinations, args.reason, agentCall(r.status, toolCallId), true);
-        return { routed: args.inputId, topicUids: destinations.map(c => c.uid) };
+        const receiver = await deliver(context, input, [destination], args.reason, agentCall(r.status, toolCallId), true);
+        return { routed: args.inputId, destination: receiver };
       },
     } });
   };
