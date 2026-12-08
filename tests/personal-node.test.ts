@@ -94,15 +94,19 @@ test("Writing a Note through a Person link uses its primary identity and content
   await assert.rejects(writable.write("/persons/Lee/notes/new text", command), /version conflict/);
 });
 
-test("Unattached Inputs have one primary path and scoped stat metadata", async t => {
+test("Unattached Inputs expose searchable text and metadata within the role scope", async t => {
   const { aide, dir, topic } = await fixture(t);
   const input = aide.topics.inputStore.submit("fixture", "unfiled", { origin: "source", originId: "fixture", text: "Incoming fact" });
   const path = "/inputs/" + input.metadata.name;
   const route = new NodeDirectory(aide.personal.store, "route", topic);
   assert.match(route.read(path).text, /Incoming fact/);
+  assert.deepEqual(route.rg("/inputs", "Incoming fact").items.map(({ path, excerpt }) => ({ path, excerpt })),
+    [{ path, excerpt: "Incoming fact" }]);
   const info = dir.stat(path);
   assert.deepEqual("metadata" in info && info.metadata, { origin: "source", receivedAt: input.metadata.creationTimestamp });
-  assert.throws(() => new NodeDirectory(aide.personal.store, "domain", topic).read(path), /unavailable/);
+  const domain = new NodeDirectory(aide.personal.store, "domain", topic);
+  assert.throws(() => domain.read(path), /unavailable/);
+  assert.deepEqual(domain.rg("/inputs", "Incoming fact").items, []);
   assert.equal(dir.find("/topics", { kind: "Input" }).items.length, 0);
   assert.deepEqual(dir.ls("/topics/Example/works").items.map(x => x.name), ["ongoings", "routines", "tasks"]);
   assert.throws(() => dir.read("/topics/Example/README.md"), /unavailable/);

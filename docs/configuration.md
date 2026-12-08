@@ -373,9 +373,9 @@ plugins:
       contextChars: 16000
 ```
 
-规则命中立即投递；未命中交给持续复用原生上下文的 Route loop。contextChars 限制新 Input 预览；read_input 提供全文，list_topics 分页读取当前目录。route_input 在同一事务提交唯一当前归属、首次路由回执和 assess，具体契约见 [Route](personal/route.md)。
+规则命中后立即投递，其余 Input 交给持续复用原生上下文的 Route loop。`contextChars` 限制新 Input 的预览长度，`read_input` 可读取全文。首屏候选不足时，Route 在 `/topics` 下用 `ls_nodes` 分页浏览、用 `find_nodes` 按名称查找，或用 `rg_nodes` 搜索摘要。`route_input` 在同一事务提交唯一当前归属、首次路由回执和 assess。详见 [Route](personal/route.md)。
 
-`harnesses.route.model` 可以独立选择模型，字段同 Pi 的 model；未声明时复用 Chief 启动配置。Route 不可设为 defaultHarness，只拥有路由、Topic 目录和 Input 读取工具，不加载业务执行工具或技能。纯分类失败按输入退避重试，已经完成路由的输入不重复分派。
+`harnesses.route.model` 可以独立选择模型，字段同 Pi 的 model；未声明时复用 Chief 启动配置。Route 不可设为 defaultHarness，只拥有路由、Aide FS 浏览与查询、Input 读取工具，不加载业务执行工具或技能。纯分类失败按输入退避重试，已经完成路由的输入不重复分派。
 
 
 ## Weave 主题整理
