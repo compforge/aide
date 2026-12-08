@@ -10,7 +10,8 @@ import { join } from "node:path";
 import pino from "pino";
 import { Aide } from "../src/app.ts";
 import { fakeOptions } from "./fake-harness.ts";
-import { topicCandidates, topicCandidatePage, relatedWork } from "../plugins/personal/background.ts";
+import { NodeDirectory } from "../plugins/personal/node/directory.ts";
+import { relatedWork } from "../plugins/personal/background.ts";
 import { Background as RouteBackground } from "../plugins/personal/route/background.ts";
 import { Background as TopicBackground } from "../plugins/personal/chief/agent/background.ts";
 import { Background as RoutineBackground } from "../plugins/personal/routine/background.ts";
@@ -29,21 +30,22 @@ test("resource context pages all live candidates and isolate related Work", asyn
   t.after(async () => { await aide.close(); rmSync(root, { recursive: true, force: true }); });
   const resources = aide.runtime.plugins.resourceClient("personal");
   const store = aide.personal.store;
+  const candidates = [];
   for (let i = 0; i < 25; i++) {
     const c = await aide.topics.ensure(`topic-${i}`);
     await patchSummary(resources, c, { summary: "topic detail ".repeat(1000) });
+    candidates.push(aide.topics.resource(c.spec.id)!);
   }
-  const candidates = topicCandidates(store);
+  const directory = new NodeDirectory(store, "route", aide.topics.resource("gate")!);
   const ids: string[] = [];
-  let page = topicCandidatePage(store);
+  let page = directory.ls("/topics");
   while (true) {
-    assert.ok(JSON.stringify(page.items).length < 16100);
     assert.ok(page.items.length > 0 && page.items.length <= 20);
-    ids.push(...page.items.map(c => c.uid));
-    if (page.nextOffset === null) break;
-    page = topicCandidatePage(store, page.nextOffset);
+    ids.push(...page.items.map(c => c.uid!));
+    if (!page.next) break;
+    page = directory.ls("/topics", page.next);
   }
-  assert.deepEqual(ids, candidates.map(c => c.metadata.uid));
+  assert.deepEqual(ids.sort(), candidates.map(c => c.metadata.uid).sort());
   assert.ok(new RouteBackground(store).text().length < 16500);
   const list = store.resources.list;
   const byRef = store.topics.byRef.bind(store.topics);
@@ -72,7 +74,7 @@ test("resource context pages all live candidates and isolate related Work", asyn
   await patchSummary(resources, aide.topics.resource("topic-0")!, { summary: "current-topic-understanding" });
   const deleted = aide.topics.resource("topic-1")!;
   await resources.delete(deleted, deleted.metadata.name);
-  assert.ok(!topicCandidates(store).some(c => c.metadata.uid === deleted.metadata.uid));
+  assert.throws(() => directory.stat("/topics/topic-1"), /unavailable/);
 
   const definition = { kind: "routine" as const, title: "Related responsibility", instruction: "Inspect assigned evidence", trigger: { cron: null, timezone: "UTC", event: "sample" } };
   const own = await aide.work("topic-0").create(definition);

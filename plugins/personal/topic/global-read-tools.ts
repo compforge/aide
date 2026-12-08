@@ -8,7 +8,6 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { isRootTopic } from "./boundary.ts";
 import type { Store } from "../work/store.ts";
 import { TOPIC_TYPE, type TopicSpec, type TopicStatus } from "./model.ts";
-import { topicCandidatePage } from "../background.ts";
 import { ownerSummary } from "../note/summary.ts";
 import { noteDirectory } from "../note/directory.ts";
 import { listNotes } from "../note/query.ts";
@@ -38,12 +37,6 @@ export function gateReadTools(store: Store, active: () => unknown): ToolDefiniti
     return value;
   };
   const tools: ToolDefinition[] = [
-    tool({ name: "list_topics", label: "Find Topics", description: "Search domain Topics by name/summary, or list one parent's children. Gate is excluded. Follow nextOffset for more; search before browsing all domains.",
-      parameters: Type.Object({ q: Type.Optional(Type.String({ maxLength: 500 })), parentUid: Type.Optional(text), offset }),
-      async execute(_id, args) {
-        const page = topicCandidatePage(store, args.offset, args.q, args.parentUid);
-        return result({ ...page, items: page.items.map(item => ({ ...item, url: topicURL(topic(item.uid).spec.id) })) });
-      } }),
     tool({ name: "read_topic", label: "Read Topic", description: "Read any Topic's summary and Note directory in text pages. Use read_note for bodies and list_notes for further discovery. Current progress may require Work or Input evidence.",
       parameters: Type.Object({ uid: text, offset }),
       async execute(_id, { uid, offset = 0 }) {

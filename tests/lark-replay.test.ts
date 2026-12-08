@@ -111,7 +111,7 @@ test("Replay allowlist excludes shell, tool discovery, work writes and delivery 
     setActiveToolsByName(names: string[]) { active = names; } } as unknown as AgentSession;
   restrictSession(session);
   assert.deepEqual(active, ["say", "group_topics", "read_chat_messages"]);
-  for (const harness of ["route", "weave"]) {
+  for (const harness of ["route", "weave", "gate"]) {
     restrictSession(session, harness);
     assert.deepEqual(active, ["say", "group_topics", "read_chat_messages", "ls_nodes", "read_node", "stat_node", "tree_nodes", "find_nodes", "rg_nodes"], harness);
   }

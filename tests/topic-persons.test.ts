@@ -19,7 +19,7 @@ import { retainRecent } from "../plugins/personal/context.ts";
 import { upsertTopicNote } from "../plugins/personal/topic/state.ts";
 import { TOPIC_TYPE, type TopicResource } from "../plugins/personal/topic/model.ts";
 import { SOURCES } from "../plugins/personal/source/definition.ts";
-import { topicCandidatePage, topicParts, understanding } from "../plugins/personal/background.ts";
+import { routePreview, topicParts, understanding } from "../plugins/personal/background.ts";
 import { topicTools } from "../plugins/personal/chief/agent/topic-tools.ts";
 
 function fixture(t: TestContext) {
@@ -96,7 +96,7 @@ test("Topic people use only its own recent Notes and project names without Input
   const preview = understanding({ ...noted.status, summary: "", recent: notes(f.store.resources, noted.metadata.uid, "subject") }).notes.items[0]!;
   assert.ok(!("people" in preview), "Directory only contains discovery metadata");
   assert.equal(notes(f.store.resources, noted.metadata.uid, "subject")[0]!.people!.length, 10, "Only the preview is truncated");
-  assert.deepEqual(topicCandidatePage(f.store).items.find(t => t.uid === root.metadata.uid)!.persons, expected);
+  assert.deepEqual(routePreview(f.store).find(t => t.uid === root.metadata.uid)!.persons, expected);
   assert.match(topicParts(f.store, noted, root.spec.id).topic, /recentNotes/);
   const read = await topicTools(f.store, () => noted).find(t => t.name === "read_topic")!.execute("read", {}, undefined, undefined, {} as never);
   assert.match(JSON.stringify(read), /recentNotes/);
@@ -117,9 +117,9 @@ test("Route and Chief query people and recent activity only for the current page
     return prepare(sql, ...args as []);
   }) as typeof db.prepare;
   t.after(() => { db.prepare = prepare; });
-  const page = topicCandidatePage(f.store);
-  assert.ok(page.items.length < 20);
-  assert.equal(people, page.items.length + 1); assert.equal(activities, page.items.length + 1);
+  const items = routePreview(f.store);
+  assert.ok(items.length < 20);
+  assert.equal(people, items.length + 1); assert.equal(activities, items.length + 1);
   const root = await f.aide.topics.ensure("chief");
   for (const child of f.store.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE).filter(t => !isRootTopic(t) && t.metadata.uid !== root.metadata.uid))
     await f.resources.replace(child, { ...child.spec, parentRef: resourceRef(root) }, child.status);

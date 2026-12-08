@@ -29,6 +29,7 @@ const result = (value: unknown) => ({ content: [{ type: "text" as const, text: J
 const tool = <T extends TSchema>(value: ToolDefinition<T>): ToolDefinition<T> => value;
 
 /** @spec Gate's global reads never widen its Input assessment or Work mutation scope.
+ * @case tests/pi-agent.test.ts
  * @link docs/personal/world.md
  */
 export function rootWorld(topic: TopicResource, sessionId: string | undefined, current: () => TopicResource, store: Store, plugins: Manager, log: Logger,
@@ -82,5 +83,5 @@ export function rootWorld(topic: TopicResource, sessionId: string | undefined, c
   return resourceWorld(resourceRef(topic), sessionId, background, {
     tools: tools.map(t => ({ ...t, execute: (...args: Parameters<typeof t.execute>) => { current(); return t.execute(...args); } })),
     nativeTools: [], extensionPaths: [],
-  });
+  }, ["To find a domain Chief, start at /topics. Use find_nodes with kind Topic and a name glob, or rg_nodes with a phrase from the domain summary. Use depth 1 for direct domains. Follow next with after, including on empty pages. Browse a candidate with ls_nodes and read its README.md when available. Nested Topics can supply evidence. For append_input, use the UID from stat_node on the responsible direct domain directory."]);
 }
