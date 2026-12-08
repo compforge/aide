@@ -52,7 +52,7 @@ export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
     stat: () => ({ origin: input.spec.origin, receivedAt: input.metadata.creationTimestamp }),
     read: () => describeInput(input), searchText: () => input.spec.text,
   }) },
-  type: INPUT_TYPE, indexVersion: 9,
+  type: INPUT_TYPE, indexVersion: 10,
   schema: { spec: InputSpecSchema, status: z.object({
     gateNotice: z.enum(["waiting", "missingReply", "failed"]).optional(),
     batchId: z.string().min(1).optional(), batchAt: z.iso.datetime().optional(),
@@ -123,6 +123,7 @@ export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
     internalPending: r => !r.metadata.deletionTimestamp && isInternalInput(r.spec) && r.status.topic && !deliveryFinished(r.status.assess)
       ? [JSON.stringify([r.status.topic.uid, r.spec.origin])] : [],
     assignedPending: r => !r.status.batchId && !r.metadata.deletionTimestamp && r.status.assess?.topic && !deliveryFinished(r.status.assess) ? [r.status.assess.topic.uid] : [],
+    routeExecutionPending: r => !r.metadata.deletionTimestamp && r.status.route?.executionId && !r.status.route.completedAt ? [r.status.route.executionId] : [],
     routePending: r => r.metadata.deletionTimestamp || r.status.route?.completedAt ? [] : ["pending"],
     assessPending: r => !r.metadata.deletionTimestamp && r.status.assess && !deliveryFinished(r.status.assess) ? (r.status.topic ? [r.status.topic.uid] : []) : [],
     deliveryExecution: r => !r.status.batchId && !r.metadata.deletionTimestamp && r.status.assess?.executionId ? [r.status.assess.executionId] : [],

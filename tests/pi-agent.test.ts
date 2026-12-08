@@ -23,6 +23,7 @@ import type { ReadBackground } from "../agents/background.ts";
 import { SessionManager, type AgentSession } from "@earendil-works/pi-coding-agent";
 import { PiAdapter } from "../src/host/harness/pi/adapter.ts";
 import { createRouteAgent } from "../plugins/personal/route/agent/agent.ts";
+import { readRouteInput } from "../plugins/personal/execution/agent/read-input.ts";
 import { InputStore } from "../plugins/personal/input/store.ts";
 import personalDefinitions from "../plugins/personal/definitions.ts";
 import { fixtureAddress } from "./address-fixture.ts";
@@ -160,7 +161,7 @@ test("Route continues a Chief's clone in Gate and returns the verified commit", 
       if (!pending) return { text: "Routed" };
       if (phase && routeStep++ === 0) return { tool: "read_input", args: { inputId: pending.metadata.name } };
       if (phase) assert.ok(JSON.stringify(request.messages).includes("Repository destination?"), "Route can resolve the Chief's question");
-      return { tool: "route_input", args: { inputId: pending.metadata.name, topicUids: [rootUid], reason: "Repository belongs to AS" } };
+      return { tool: "route_input", args: { inputId: pending.metadata.name, destination: { topicUid: rootUid }, reason: "Repository belongs to AS" } };
     }
     assert.ok(tools.includes("bash"), "Only the responsible Chief executes the request");
     if (!phase) return { text: "Repository destination?" };
@@ -225,7 +226,7 @@ test("Gate keeps a daily Routine and its corrected summary across fresh sessions
     if (phase === -1) return { text: "Historical Gate answer" };
     if (names.includes("route_input")) {
       const input = aide.topics.inputStore.query("routePending", "pending")[0];
-      return input ? { tool: "route_input", args: { inputId: input.metadata.name, topicUids: [], reason: "Cross-domain daily briefing" } } : { text: "Routed" };
+      return input ? { tool: "route_input", args: { inputId: input.metadata.name, destination: "fallback", reason: "Cross-domain daily briefing" } } : { text: "Routed" };
     }
     if (names.includes("report_work")) {
       const routine = aide.work("gate").list()[0]!;
@@ -984,7 +985,7 @@ test("Pi applies immediate steer at the next safe boundary", { timeout: 20_000 }
 
 /** @case The real SDK sends Route policy and zero execution tools, independently of Chief. */
 test("Route exposes only routing, catalog and Input retrieval tools", async t => {
-  const answer = JSON.stringify({ decisions: [{ inputId: "one", topicUids: [], reason: "unmatched" }] });
+  const answer = JSON.stringify({ decisions: [{ inputId: "one", destination: "fallback", reason: "unmatched" }] });
   const fixture = await setup(t, (request, index) => {
     assert.match(JSON.stringify(request.messages), /You are Route/);
     const names = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name);
@@ -1049,8 +1050,10 @@ test("Route follows FS paths outside its preview and commits the domain supporte
     if (step === 5) return { tool: "stat_node", args: { path: selected } };
     if (step === 6) {
       assert.equal(view.uid, targetUid);
-      return { tool: "route_input", args: { inputId: "package", topicUids: [view.uid], reason: "Child activity covers signature verification" } };
+      return { tool: "route_input", args: { inputId: "package", destination: { topicUid: view.uid }, reason: "Child activity covers signature verification" } };
     }
+    assert.equal(view.destination.uid, targetUid);
+    if (step === 7) return { tool: "route_input", args: { inputId: "package", destination: "fallback", reason: "Retry after commit" } };
     return { text: "Routed" };
   });
   const cwd = fixture.config.cwd;
@@ -1080,7 +1083,7 @@ test("Route follows FS paths outside its preview and commits the domain supporte
   await aide.topics.submit("package", { origin: "source", originId: "fixture", text: "Who checks the package signature?" });
   await aide.settled();
   assert.equal(aide.topics.inputStore.get("package")!.status.topic?.uid, targetUid);
-  assert.equal(routeStep, 8);
+  assert.equal(routeStep, 9);
 });
 
 for (const related of [true, false]) {
@@ -1221,11 +1224,11 @@ test("Aide Route commits tool decisions, rejects invented targets and reuses its
     if (isRoute) {
       routeRequests.push(request); routeCalls++;
       const inputId = JSON.parse(raw.split("\n").find(line => line.startsWith('{"inputId":'))!).inputId;
-      if (routeCalls === 1) return { tool: "route_input", args: { inputId: "not-admitted", topicUids: [targetUid], reason: "invalid" } };
-      if (routeCalls === 2) return { tool: "route_input", args: { inputId, topicUids: ["invented-uid"], reason: "invalid" } };
-      if (routeCalls === 3) return { tool: "route_input", args: { inputId, topicUids: [targetUid], reason: "same subject" }, pause };
+      if (routeCalls === 1) return { tool: "route_input", args: { inputId: "not-admitted", destination: { topicUid: targetUid }, reason: "invalid" } };
+      if (routeCalls === 2) return { tool: "route_input", args: { inputId, destination: { topicUid: "invented-uid" }, reason: "invalid" } };
+      if (routeCalls === 3) return { tool: "route_input", args: { inputId, destination: { topicUid: targetUid }, reason: "same subject" }, pause };
       if (messages.at(-1)!.role === "tool") return { text: "Routed" };
-      return { tool: "route_input", args: { inputId, topicUids: [targetUid], reason: "continuing subject" } };
+      return { tool: "route_input", args: { inputId, destination: { topicUid: targetUid }, reason: "continuing subject" } };
     }
     const ids: string[] = raw.includes("New Input:")
       ? [JSON.parse(raw.split("\n").find(line => line.startsWith('{"inputId":'))!).inputId]
@@ -1248,10 +1251,22 @@ test("Aide Route commits tool decisions, rejects invented targets and reuses its
   assert.equal(routeCalls, 3);
   assert.equal(aide.topics.inputStore.get("route-first")!.status.route?.result, undefined);
   await patchSummary(aide.runtime.plugins.resourceClient("personal"), aide.topics.resource("topic")!, { summary: "topic-state-two" });
-  await aide.topics.submit("route-second", { origin: "source", originId: "fixture", text: "subject-two" });
+  await aide.topics.submit("rule-match", { origin: "source", originId: "fixture", topicId: "topic", text: "Explicit destination" });
+  for (let i = 0; i < 300 && !aide.topics.inputStore.get("rule-match")!.status.route?.completedAt; i++) await Bun.sleep(10);
+  assert.equal(aide.topics.inputStore.get("rule-match")!.status.topic?.uid, targetUid);
+  await aide.topics.submit("route-second", { origin: "source", originId: "fixture", attention: InputAttention.Immediate, text: "subject-two" });
   for (let i = 0; i < 300 && !aide.topics.inputStore.get("route-second")!.status.route?.executionId; i++) await Bun.sleep(10);
-  assert.ok(aide.topics.inputStore.get("route-second")!.status.route?.executionId);
+  const executionId = aide.topics.inputStore.get("route-first")!.status.route!.executionId!;
+  assert.equal(aide.topics.inputStore.get("route-second")!.status.route?.executionId, executionId);
+  const read = (id?: string) => readRouteInput(aide.personal.store, executionId, id, 0);
+  assert.deepEqual(read().inputs?.map(item => item.inputId).sort(), ["route-first", "route-second"]);
+  const second = read("route-second");
+  assert.ok("text" in second);
+  assert.match(second.text, /subject-two/);
+  assert.throws(() => read("rule-match"), /not been admitted/);
+  assert.throws(() => readRouteInput(aide.personal.store, "another-execution", "route-first", 0), /not been admitted/);
   release(); await aide.settled();
+  assert.deepEqual(read().inputs, []);
   for (const id of ["route-first", "route-second"]) {
     const input = aide.topics.inputStore.get(id)!;
     assert.ok(input.status.route?.completedAt);

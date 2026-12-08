@@ -1,12 +1,11 @@
 import { isGateInput } from "../../input/conversation.ts";
 import { recentInvitations } from "../../input/invitations.ts";
-import type { ResourceRef } from "@compforge/aide-plugin";
 import { chiefInputs } from "../../chief/inputs.ts";
 import { batchForInput } from "../../batch/view.ts";
 import { ownerSummary } from "../../note/summary.ts";
 import { contentVersion } from "../../context-write.ts";
 import { notes } from "../../note/query.ts";
-import { attemptOf, type Input } from "../../input/state.ts";
+import type { Input } from "../../input/state.ts";
 import type { TopicResource } from "../../topic/model.ts";
 import { describeInput } from "../../input/printer.ts";
 import { deliveryFinished, InputAttention, inputAttention } from "../../input/model.ts";
@@ -17,15 +16,23 @@ function evidencePage(materials: readonly Input[], offset: number, sourceIds = f
   return { text: description.slice(offset, offset + 8000), nextOffset: offset + 8000 < description.length ? offset + 8000 : null };
 }
 
-export function readRouteInput(store: Store, owner: ResourceRef, id: string | undefined, offset: number) {
-  const inputs = store.topics.inputStore.query("routePending", "pending");
-  if (!id) return { inputs: inputs.slice(offset, offset + 20).map(i => ({ inputId: i.metadata.name, batchId: i.status.batchId,
-    attention: inputAttention(i.spec), status: attemptOf(i, owner) })), nextOffset: offset + 20 < inputs.length ? offset + 20 : null };
-  const input = inputs.find(i => i.metadata.name === id);
-  if (!input) throw new Error("Input is not attached to this resource");
+/** @spec A Route execution can inspect its own admitted Inputs, including later steer/followUp deliveries.
+ * @link docs/personal/route.md#工具与完成条件
+ * @case tests/pi-agent.test.ts
+ */
+export function readRouteInput(store: Store, executionId: string, id: string | undefined, offset: number) {
+  const inputs = store.topics.inputStore;
+  if (id === undefined) {
+    const pending = inputs.query("routeExecutionPending", executionId);
+    return { inputs: pending.slice(offset, offset + 20).map(i => ({ inputId: i.metadata.name, batchId: i.status.batchId,
+      attention: inputAttention(i.spec), status: i.status.route })), nextOffset: offset + 20 < pending.length ? offset + 20 : null };
+  }
+  const input = inputs.get(id);
+  if (!input || input.metadata.deletionTimestamp || input.status.route?.executionId !== executionId)
+    throw new Error("Input has not been admitted to this Route execution");
   const gate = isGateInput(input.spec) && input.status.initialTopic && store.topics.byRef(input.status.initialTopic);
   return { ...(gate && { recentInvitations: recentInvitations(store, gate) }), inputId: id, batch: batchForInput(store.resources, input), attention: inputAttention(input.spec),
-    status: attemptOf(input, owner), ...evidencePage([input], offset) };
+    status: input.status.route, ...evidencePage([input], offset) };
 }
 
 export function readChiefInput(store: Store, topic: TopicResource, id: string | undefined, offset: number, maxChars: number) {

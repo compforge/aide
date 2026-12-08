@@ -113,7 +113,7 @@ test("semantic routing selects one Topic, fallback goes only to Default, and fin
     const data = JSON.parse(prompt);
     const matches = data.topics.filter((c: { id: string }) => ["a", "b"].includes(c.id));
     return JSON.stringify({ decisions: data.inputs.map((i: { id: string }) => ({ inputId: i.id,
-      topicUids: i.id === "shared" ? matches.slice(0, 1).map((c: { uid: string }) => c.uid) : [], reason: "Relevant topics" })) });
+      destination: i.id === "shared" ? { topicUid: matches[0].uid } : "fallback", reason: "Relevant topics" })) });
   } });
   for (const id of ["a", "b"]) await aide.topics.ensure(id);
   await aide.topics.ensure("default"); await aide.start();
@@ -152,7 +152,7 @@ test("a model wait does not block rule matches and concurrent arrivals survive r
   const { aide } = setup(t, { async execute() { throw new Error("No Work"); }, async route(prompt) {
     routing = true; await gate;
     const data = JSON.parse(prompt);
-    return JSON.stringify({ decisions: data.inputs.map((i: { id: string }) => ({ inputId: i.id, topicUids: [], reason: "fallback" })) });
+    return JSON.stringify({ decisions: data.inputs.map((i: { id: string }) => ({ inputId: i.id, destination: "fallback", reason: "fallback" })) });
   } });
   t.after(async () => { release(); });
   await aide.topics.ensure("a"); await aide.start();
@@ -194,7 +194,7 @@ test("routing is atomic: failed commit leaves no ownership or receipt; retry rec
   assert.equal(committed.status.assess!.topic!.uid, a.metadata.uid);
   assert.equal(committed.status.route!.result!.topics.length, 1);
   assert.ok(committed.status.route?.completedAt);
-  await deliver(ctx, input, [b.metadata], "different retry must not change the decision");
+  assert.deepEqual(await deliver(ctx, input, [b.metadata], "different retry must not change the decision"), resourceRef(a));
   assert.deepEqual(aide.topics.inputStore.get("fanout"), committed);
 });
 

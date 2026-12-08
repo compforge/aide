@@ -65,18 +65,13 @@ export class NodeDirectory extends ResourceFilesystem {
           },
         };
       },
-      catalog: name => !topicsOnly || name === "topics" || (role === "route" && name === "inputs"),
-      virtual: (owner, path, type) => {
+      catalog: name => !topicsOnly || name === "topics",
+      virtual: (owner, _path, type) => {
         if ((topicsOnly || role === "domain") && owner.parent === "/topics") return false;
-        if (!topicsOnly || type === "file") return true;
-        return role === "route" && path === "inputs";
+        return !topicsOnly || type === "file";
       },
       readable: entry => role === "gate" || entry.ref.kind !== "Topic" || entry.parent !== "/topics",
       visible(entry, fs) {
-        if (role === "route" && entry.ref.kind === "Input") {
-          const input = store.topics.inputStore.get(entry.ref.name);
-          return !!input && input.metadata.uid === entry.ref.uid && !input.status.route?.completedAt;
-        }
         if (topicsOnly) {
           if (entry.ref.kind !== "Topic") return false;
           return role !== "weave" || !store.topics.byRef(entry.ref)?.spec.default;

@@ -19,8 +19,10 @@ export async function deliver(context: RoutingContext, original: RoutingInput, d
   let inferNames = true;
   for (let n = 0; ; n++) {
     const input = await context.resources.get<InputSpec, InputStatus>({ ...INPUT_TYPE, ...original.metadata });
-    if (!input) throw new Error("Input no longer exists");
-    if (routed(input)) return;
+    if (!input || input.metadata.uid !== original.metadata.uid || input.metadata.deletionTimestamp) throw new Error("Input no longer exists");
+    if (rootsOnly && input.status.route?.executionId !== original.status.route?.executionId)
+      throw new Error("Input has not been admitted to this Route execution");
+    if (routed(input)) return input.status.route?.result?.topics[0];
     if (destinations.length !== 1) throw new Error("Route needs exactly one Topic destination");
     const topics = await Promise.all([...new Map(destinations.map(d => [d.uid, d])).values()].map(async d => {
       const c = await context.resources.get<TopicSpec, TopicStatus>({ ...TOPIC_TYPE, namespace: "v1", ...d });
@@ -45,7 +47,7 @@ export async function deliver(context: RoutingContext, original: RoutingInput, d
       context.logger.info("Input routed", { attributes: { inputId: input.metadata.name, initialTopicUid: input.status.initialTopic?.uid ?? topics[0]!.metadata.uid, topicUids: topics.map(c => c.metadata.uid), reason } });
       const routedInput = await context.resources.get<InputSpec, InputStatus>(resourceRef(input));
       if (routedInput) await assignInput(context as Pick<PluginContext, "resources" | "logger">, routedInput);
-      return;
+      return resourceRef(topics[0]!);
     } catch (e) {
       if (inferNames && isTopicNameConflict(e)) { inferNames = false; continue; }
       if (n >= 8 || !/version conflict/.test(String(e))) throw e;
