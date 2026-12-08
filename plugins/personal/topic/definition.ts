@@ -1,4 +1,5 @@
-import { TopicNode } from "../node/model.ts";
+import { validateTopicName } from "./names.ts";
+import { TopicNode, topicDirectories } from "../node/model.ts";
 import { ONGOING_TYPE } from "../ongoing/model.ts";
 import { ChiefWorkloadSchema } from "./workload.ts";
 import { isRootTopic, isDomainTopic, isProcessingRoot } from "./boundary.ts";
@@ -23,7 +24,7 @@ import { z } from "zod";
 import { TopicReviewSchema } from "./review.ts";
 import type { ResourceDefinition, ResourceValidationContext } from "@compforge/aide-plugin";
 import { AddressRefSchema } from "../address/model.ts";
-import { TOPIC_TYPE, TopicDeletionBlocked, DEFAULT_TOPIC_ID, GATE_TOPIC_ID, type TopicStatus, type TopicSpec, type TopicResource } from "./model.ts";
+import { topicName, TOPIC_TYPE, TopicDeletionBlocked, DEFAULT_TOPIC_ID, GATE_TOPIC_ID, type TopicStatus, type TopicSpec, type TopicResource } from "./model.ts";
 import { LoopExecutionSchema } from "../execution/loop.ts";
 import { ResourceRefSchema } from "../topic/ref.ts";
 import { BATCH_TYPE } from "../batch/model.ts";
@@ -64,8 +65,8 @@ function validateDefault(resource: Readonly<TopicResource>, context: ResourceVal
   }
 }
 export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
-  fs: { catalog: "topics", mountRoot: true, open: r => new TopicNode(r) },
-  type: TOPIC_TYPE, indexVersion: 10,
+  fs: { directories: topicDirectories, catalog: "topics", mountRoot: true, open: r => new TopicNode(r) },
+  type: TOPIC_TYPE, indexVersion: 12,
   schema: { spec: z.object({ maxNotes: z.number().int().min(1).max(999).optional(), id: z.string(), address: AddressRefSchema.optional(), name: z.string().optional(), default: z.boolean().optional(),
     people: PersonRefsSchema(1000).optional(), review: TopicReviewSchema.optional(), topicKey: z.string().min(1).max(500).optional(), parentRef: ResourceRefSchema.optional() }).strict(),
     status: z.object({ conditions: ConditionsSchema, organization: OrganizationSchema.optional(), receipts: z.array(z.object({ key: z.string(), responseId: z.string() }).strict()).default([]),
@@ -88,7 +89,7 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
       lastInputAt: z.string().datetime().optional(),
       summaryCheckAt: z.iso.datetime().optional(),
       reviewCheckedAt: z.string().datetime().nullable().optional(), idleReviewCount: z.number().int().nonnegative().optional(), idleSince: z.string().datetime().optional(), agent: AgentStatusSchema.extend({ promptTokens: z.number().int().nonnegative().optional(), stowSince: z.iso.datetime().optional(), stowInputId: z.string().optional() }).optional(), execution: LoopExecutionSchema.nullable().optional(), ...ContextFields }).strict().transform(({ phase: _phase, compactOnWake: _wake, closeoutFor: _closeout, noteReviewQueue: _queue, maintenanceRequests: _requests, ...status }) => status) },
-  validator: { create: (resource, context) => { validateSummary(resource, context); validateDefault(resource, context); guardTopicOrganization(resource, context); }, update: (previous, current, context) => {
+  validator: { create: (resource, context) => { validateSummary(resource, context); validateDefault(resource, context); validateTopicName(resource, context); guardTopicOrganization(resource, context); }, update: (previous, current, context) => {
     guardContext(previous, current, context);
     if (current.status.reclamation && !isDeepStrictEqual(previous.status.reclamation, current.status.reclamation)) {
       requireContentWriter(current, current.status.reclamation.writer, context);
@@ -103,6 +104,7 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
     if (!isProcessingRoot(current) && current.status.execution && current.status.execution.id !== previous.status.execution?.id)
       throw new Error("Only the root Topic or a domain Topic can start a Chief");
     validateDefault(current, context, previous);
+    validateTopicName(current, context, previous);
     guardTopicOrganization(current, context, previous);
   }, delete: (resource, context) => {
     // @spec Deletion checks current indexed dependents in the write transaction, including preceding writes.
@@ -120,7 +122,8 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
     if (!isDomainTopic(resource) && !knowledgeReleased(resource, context))
       throw new TopicDeletionBlocked("knowledge", "Release this Topic's current knowledge before deletion");
   } },
-  indexes: { domain: r => !r.metadata.deletionTimestamp && !isRootTopic(r) ? ["domain"] : [], address: r => !r.metadata.deletionTimestamp && r.spec.address ? [r.spec.address.uid] : [], uid: r => [r.metadata.uid], default: r => r.spec.default && !r.metadata.deletionTimestamp ? ["default"] : [],
+  indexes: { weaveRootName: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default ? [topicName(r)] : [],
+    liveId: r => r.metadata.deletionTimestamp ? [] : [r.spec.id], domain: r => !r.metadata.deletionTimestamp && !isRootTopic(r) ? ["domain"] : [], address: r => !r.metadata.deletionTimestamp && r.spec.address ? [r.spec.address.uid] : [], uid: r => [r.metadata.uid], default: r => r.spec.default && !r.metadata.deletionTimestamp ? ["default"] : [],
     topicKey: r => r.metadata.deletionTimestamp || !r.spec.topicKey ? [] : [r.spec.topicKey],
     liveParent: r => !r.metadata.deletionTimestamp && r.spec.parentRef ? [r.spec.parentRef.uid] : [],
     parent: r => r.spec.parentRef ? [r.spec.parentRef.uid] : [], weaveRoot: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default ? ["root"] : [], root: r => !r.metadata.deletionTimestamp && isDomainTopic(r) ? ["root"] : [] },

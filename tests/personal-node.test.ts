@@ -6,6 +6,7 @@ import { join } from "node:path";
 import pino from "pino";
 import { Aide } from "../src/app.ts";
 import { webAddress } from "../src/channel/address.ts";
+import { fsNameSegment } from "@compforge/aide-plugin";
 import { ResourceFilesystem } from "../src/host/resource/fs.ts";
 import { NodeDirectory } from "../plugins/personal/node/directory.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
@@ -31,8 +32,8 @@ test("Peer catalogs, Note links, and Output links resolve one original record in
   await seedNotes(client, topic, [{ id: "fact", text: "first-hand evidence", people: [personRef(person)] }]);
   await seedNotes(client, other, [{ id: "other", text: "other evidence", people: [personRef(person)] }]);
   await writeSummary(client, person, { text: "person summary", people: [personRef(person)] });
-  assert.deepEqual(dir.ls("/").items.map(e => e.name), ["addresses", "outputs", "persons", "topics"]);
-  const profile = "/persons/Lee", items = dir.ls(profile).items;
+  assert.deepEqual(dir.ls("/").items.map(e => e.name), ["addresses", "inputs", "outputs", "persons", "topics"]);
+  const profile = "/persons/Lee", items = dir.ls(profile + "/notes").items;
   const link = items.find(e => e.name === "first-hand evidence")!;
   assert.equal(link.kind, "Symlink");
   assert.equal(items.filter(e => e.name === "person summary").length, 1);
@@ -50,15 +51,15 @@ test("Peer catalogs, Note links, and Output links resolve one original record in
   assert.equal(original.parentRef?.uid, topic.metadata.uid);
   const address = aide.addresses.observe(webAddress("example"));
   await seedNotes(client, address, [{ id: "context", text: "address evidence" }]);
-  const addressPath = "/addresses/@" + encodeURIComponent(address.metadata.uid);
-  const viaAddress = dir.ls(addressPath).items.find(e => e.name === "address evidence")!;
+  const addressPath = "/addresses/" + fsNameSegment(address.spec.name);
+  const viaAddress = dir.ls(addressPath + "/notes").items.find(e => e.name === "address evidence")!;
   assert.equal(viaAddress.kind, "Symlink");
   assert.equal(dir.read(addressPath + "/" + viaAddress.segment).ref.uid, viaAddress.uid);
   const domain = new NodeDirectory(aide.personal.store, "domain", topic);
   assert.deepEqual(domain.ls("/topics").items.map(e => e.uid), [topic.metadata.uid]);
   assert.ok(!domain.rg("/topics", "other evidence").items.length);
   assert.ok(!domain.find(profile, { name: "other evidence" }).items.length);
-  assert.ok(!domain.ls(profile).items.some(e => e.name === "other evidence"));
+  assert.ok(!domain.ls(profile + "/notes").items.some(e => e.name === "other evidence"));
   const mail = composeMail(aide.topics.outputStore, "fixture", "report", {
     topic: resourceRef(topic), topicId: topic.spec.id, target: webAddress("example"), content: { kind: "text", text: "result" },
   });
@@ -83,12 +84,26 @@ test("Writing a Note through a Person link uses its primary identity and content
     resources: store.resources, streams: store.topics.outputStore.streams,
   }, { writer: { client, authorize(entry) { assert.equal(entry.ref.uid, note.ref.uid); } } });
   const command = { actor, callId: "revise", update: { version: JSON.parse(note.text).version, text: "new text" } };
-  const segment = "@" + encodeURIComponent(note.ref.uid);
-  await writable.write("/persons/Lee/" + segment, command);
-  const updated = dir.read("/topics/Example/" + segment);
+  await writable.write("/persons/Lee/notes/old text", command);
+  assert.throws(() => dir.read("/persons/Lee/notes/old text"), /unavailable/);
+  const updated = dir.read("/topics/Example/notes/new text");
   assert.deepEqual(updated.ref, note.ref);
   assert.deepEqual(updated.parentRef, note.parentRef);
   assert.equal(JSON.parse(updated.text).text, "new text");
   assert.deepEqual(dir.read("/persons/Lee/new text"), updated);
-  await assert.rejects(writable.write("/persons/Lee/" + segment, command), /version conflict/);
+  await assert.rejects(writable.write("/persons/Lee/notes/new text", command), /version conflict/);
+});
+
+test("Unattached Inputs have one primary path and scoped stat metadata", async t => {
+  const { aide, dir, topic } = await fixture(t);
+  const input = aide.topics.inputStore.submit("fixture", "unfiled", { origin: "source", originId: "fixture", text: "Incoming fact" });
+  const path = "/inputs/" + input.metadata.name;
+  const route = new NodeDirectory(aide.personal.store, "route", topic);
+  assert.match(route.read(path).text, /Incoming fact/);
+  const info = dir.stat(path);
+  assert.deepEqual("metadata" in info && info.metadata, { origin: "source", receivedAt: input.metadata.creationTimestamp });
+  assert.throws(() => new NodeDirectory(aide.personal.store, "domain", topic).read(path), /unavailable/);
+  assert.equal(dir.find("/topics", { kind: "Input" }).items.length, 0);
+  assert.deepEqual(dir.ls("/topics/Example/works").items.map(x => x.name), ["ongoings", "routines", "tasks"]);
+  assert.throws(() => dir.read("/topics/Example/README.md"), /unavailable/);
 });

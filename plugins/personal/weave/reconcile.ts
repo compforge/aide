@@ -5,7 +5,7 @@ import type { PluginContext, ReconcileContext } from "@compforge/aide-plugin";
 import { WEAVE_TYPE, WEAVE_NAME, type WeaveResource } from "./model.ts";
 import { weavePolicy, separationCoolingDown } from "./config.ts";
 import { runInput, finalizeExecution } from "../execution/loop.ts";
-import { TOPIC_TYPE, type TopicSpec, type TopicStatus } from "../topic/model.ts";
+import { TOPIC_TYPE, topicName, type TopicSpec, type TopicStatus } from "../topic/model.ts";
 const request = () => [{ name: WEAVE_NAME, namespace: "v1" as const }];
 /** @spec Each Weave batch starts a fresh native session; durable knowledge and scan progress stay in CRDs.
  * @why Old grouping rules and candidate snapshots must not become instructions through session compaction.
@@ -53,7 +53,21 @@ export function registerWeave(context: PluginContext) {
       const shouldRun = roots.items.length >= 2 && pending.length > 0;
       const batch = pending.slice(0, policy.batchSize);
       const summaries = new Map(await Promise.all(batch.map(async t => [t.metadata.uid, await readSummary(context.resources, t)] as const)));
-      const page = candidatePage(batch, policy.batchSize, t => summaries.get(t.metadata.uid));
+      const duplicates = new Set<string>();
+      // Historical roots may still share a name. Count only this batch's names in one index query.
+      if (roots.metadata.continue && batch.length) {
+        const values = [...new Set(batch.map(topicName))];
+        const counts = await context.resources.countByIndex(TOPIC_TYPE, { namespace: initial.metadata.namespace, name: "weaveRootName", values });
+        for (const name of values) if ((counts[name] ?? 0) > 1) duplicates.add(name);
+      } else {
+        const seen = new Set<string>();
+        for (const root of roots.items) {
+          const name = topicName(root);
+          if (seen.has(name)) duplicates.add(name);
+          seen.add(name);
+        }
+      }
+      const page = candidatePage(batch, policy.batchSize, t => summaries.get(t.metadata.uid), duplicates);
       const at = new Date().toISOString();
       const versions = new Map(pending.map(t => [t.metadata.uid, candidateVersion(t)]));
       const owner = await patchStatus(context.resources, initial, { nextAt: new Date(Date.now() + policy.intervalMs).toISOString(),

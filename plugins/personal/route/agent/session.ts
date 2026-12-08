@@ -1,7 +1,6 @@
 import { directoryTools } from "../../node/tools.ts";
 import { isDomainTopic } from "../../topic/boundary.ts";
 import { identityBackground } from "../../execution/agent/identity.ts";
-import { topicCandidatePage } from "../../background.ts";
 import { Background as RouteBackground } from "../background.ts";
 import type { PiConfig } from "../../../../src/host/harness/pi/config.ts";
 import { createRouteAgent } from "./agent.ts";
@@ -35,11 +34,6 @@ export function routeSession(scope: ExecutionScope, config: PiConfig, store: Sto
       return route;
     };
     return createRouteAgent({ ...options, config, directory: directoryTools(store, "route", () => { active(); }), owner: { ...ref, uid: ref.uid! }, background: identityBackground(persons, () => { active(); return new RouteBackground(store); }), port: {
-      topics: (offset, query, parentUid) => {
-        active();
-        const page = topicCandidatePage(store, offset, query, parentUid);
-        return { topics: page.items, total: page.total, catalogFingerprint: page.catalogFingerprint, fingerprint: page.fingerprint, nextOffset: page.nextOffset };
-      },
       input: (id, offset) => { const r = active(); return readRouteInput(store, resourceRef(r), id, offset); },
       route: async (raw, toolCallId) => {
         const args = z.object({ inputId: z.string(), topicUids: z.array(z.string()).max(1), reason: z.string().min(1).max(4000) }).strict().parse(raw);
@@ -50,12 +44,14 @@ export function routeSession(scope: ExecutionScope, config: PiConfig, store: Sto
         if (input.status.route?.executionId !== r.status.execution!.id) throw new Error("Input has not been admitted to Route");
         const resources = plugins.resourceClient("personal");
         const context = { resources, logger: { info: (message: string, detail?: unknown) => log.info({ detail }, message) } };
-        const topics = await resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE);
-        const destinations = [...new Set(args.topicUids)].map(uid => {
-          const c = topics.find(c => c.metadata.uid === uid && !c.metadata.deletionTimestamp);
-          if (!c || !isDomainTopic(c)) throw new Error(`Domain Topic no longer exists: ${uid}`);
-          return { name: c.metadata.name, uid };
-        });
+        const destinations = [];
+        const uid = args.topicUids[0];
+        if (uid) {
+          const page = await resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: 1, matchIndex: { name: "uid", value: uid } });
+          const topic = page.items[0];
+          if (!topic || topic.metadata.deletionTimestamp || !isDomainTopic(topic)) throw new Error(`Domain Topic no longer exists: ${uid}`);
+          destinations.push({ name: topic.metadata.name, uid });
+        }
         if (!destinations.length) destinations.push(await defaultDestination(context, input));
         await deliver(context, input, destinations, args.reason, agentCall(r.status, toolCallId), true);
         return { routed: args.inputId, topicUids: destinations.map(c => c.uid) };

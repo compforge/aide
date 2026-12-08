@@ -1,3 +1,4 @@
+import { NodeDirectory } from "../plugins/personal/node/directory.ts";
 import { fixtureGateRef } from "./summary-fixture.ts";
 import { digest } from "../plugins/personal/identity.ts";
 import { createWithSummary, patchSummary } from "./summary-fixture.ts";
@@ -16,7 +17,7 @@ import { maintenanceAgenda } from "../plugins/personal/secretary/maintenance.ts"
 import { resourceRef, assignmentWatch } from "../plugins/personal/input/state.ts";
 import { deliver } from "../plugins/personal/route/delivery.ts";
 import { TOPIC_TYPE, type TopicResource } from "../plugins/personal/topic/model.ts";
-import { readTopicSubtree, understandingVersion } from "../plugins/personal/topic/tree.ts";
+import { ensureSourceTopic, readTopicSubtree, understandingVersion } from "../plugins/personal/topic/tree.ts";
 import { topicCandidatePage } from "../plugins/personal/background.ts";
 import { TASK_TYPE, type TaskResource } from "../plugins/personal/task/model.ts";
 import { ROUTINE_TYPE, type RoutineResource } from "../plugins/personal/routine/model.ts";
@@ -40,11 +41,59 @@ async function fixture(t: TestContext) {
   return { aide, resources, root, child, input };
 }
 
+test("Topic writes claim effective names within the target parent and release them on rename", async t => {
+  const { aide, resources, root } = await fixture(t);
+  const parent = root(), other = await aide.topics.ensure("other");
+  const add = (id: string, owner: TopicResource, name?: string) => resources.create<TopicResource["spec"], TopicResource["status"]>(
+    TOPIC_TYPE, { name: id, spec: { id, ...(name && { name }), parentRef: resourceRef(owner) }, status: { receipts: [] } });
+  const first = await add("发布", parent);
+  const conflict = /Topic name already exists under this parent/;
+  await assert.rejects(add("second", parent, "发布"), conflict);
+  const peer = await add("peer", other, "发布");
+  const local = await add("local", parent, "草稿");
+  await assert.rejects(resources.replace(local, { ...local.spec, name: "发布" }, local.status), conflict);
+  await assert.rejects(resources.replace(peer, { ...peer.spec, parentRef: resourceRef(parent) }, peer.status), conflict);
+  await resources.replace(first, { ...first.spec, name: "历史发布" }, first.status);
+  const moved = await resources.replace(peer, { ...peer.spec, parentRef: resourceRef(parent) }, peer.status);
+  assert.equal(moved.spec.parentRef?.uid, parent.metadata.uid);
+  await assert.rejects(resources.commit([local, moved].map(resource => ({
+    operation: "replace" as const, resource, spec: { ...resource.spec, name: "联合发布" }, status: resource.status,
+  }))), conflict);
+  assert.equal((await resources.get<TopicResource["spec"], TopicResource["status"]>(resourceRef(local)))!.spec.name, "草稿");
+  const concurrent = await Promise.allSettled([add("one", other, "并发"), add("two", other, "并发")]);
+  assert.equal(concurrent.filter(r => r.status === "fulfilled").length, 1);
+  const lost = concurrent.find(r => r.status === "rejected");
+  assert.match(String(lost?.reason), conflict);
+});
+
+test("Independent source Topics keep distinct names and redelivery reuses the original Topic", async t => {
+  const { aide, resources } = await fixture(t);
+  const first = await ensureSourceTopic(resources, "one", "发布");
+  const second = await ensureSourceTopic(resources, "two", "发布");
+  assert.equal(first.spec.name, "发布");
+  assert.equal(second.spec.name, "发布 (2)");
+  assert.equal((await ensureSourceTopic(resources, "two", "later input")).metadata.uid, second.metadata.uid);
+
+  const unnamed = await aide.topics.ensure("previously-unnamed");
+  const input = aide.topics.inputStore.submit("fixture", "inferred-title", { origin: "source", originId: "fixture", text: "发布" });
+  await deliver({ resources, logger }, input, [unnamed.metadata], "Explicit destination");
+  assert.equal(aide.topics.inputStore.get("inferred-title")!.status.topic?.uid, unnamed.metadata.uid);
+  assert.equal(aide.topics.resource(unnamed.spec.id)!.spec.name, undefined);
+});
+
 test("Current Input ownership moves independently of immutable route and completed assessment", async t => {
   const f = await fixture(t), child = await f.child(), fact = await f.input("fact");
   const done = await patchStatus(f.resources, fact, { assess: { ...fact.status.assess, executionId: "chief", completedAt: new Date().toISOString(), result: { summary: "Reviewed" } } });
+  const directory = new NodeDirectory(f.aide.personal.store, "domain", f.root());
+  const canonical = "/inputs/fact";
+  assert.equal(directory.stat("inputs/fact").entryType, "symlink");
   const moved = await moveMaterial(f.resources, f.root(), { kind: "Input", id: "fact", topicUid: child.metadata.uid, reason: "Implementation evidence" });
   assert.equal(moved.status.topic!.uid, child.metadata.uid);
+  assert.throws(() => directory.read("inputs/fact"), /unavailable/);
+  assert.deepEqual(directory.read("Aide ownership/inputs/fact"), directory.read(canonical));
+  const foreign = new NodeDirectory(f.aide.personal.store, "domain", await f.aide.topics.ensure("unrelated"));
+  assert.throws(() => foreign.read(canonical), /unavailable/);
+  assert.throws(() => foreign.read("/topics/root/Aide ownership/inputs/fact"), /unavailable/);
   assert.deepEqual(moved.status, { ...done.status, topic: resourceRef(child), organization: (moved.status as typeof done.status).organization });
   assert.equal(f.aide.topics.inputStore.query("topic", f.root().metadata.uid).length, 0);
   assert.equal(f.aide.topics.inputStore.query("topic", child.metadata.uid).length, 1);
@@ -66,6 +115,9 @@ test("Work moves without changing objective, schedule or history, and running co
   const task = await f.aide.work("root").create({ kind: "task", title: "Implement", instruction: "Implement safely", trigger: null });
   const routine = await f.aide.work("root").create({ kind: "routine", title: "Observe", instruction: "Observe progress", trigger: { cron: "0 * * * *", timezone: "UTC", event: null } });
   for (const [kind, type, work] of [["Task", TASK_TYPE, task], ["Routine", ROUTINE_TYPE, routine]] as const) {
+    const dir = new NodeDirectory(f.aide.personal.store, "domain", f.root());
+    const path = "works/" + (kind === "Task" ? "tasks/" : "routines/") + work.title;
+    assert.deepEqual(dir.read(path), dir.read(work.title));
     const before = (await f.resources.get<TaskResource["spec"] | RoutineResource["spec"], TaskResource["status"]>({ ...type, namespace: "v1", name: work.id }))!;
     const moved = await moveMaterial(f.resources, f.root(), { kind, id: work.id, topicUid: child.metadata.uid, reason: "Implementation belongs here" });
     assert.deepEqual(moved.spec, before.spec);

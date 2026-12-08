@@ -55,7 +55,7 @@ Weave Agent 判断关联价值，Controller 负责有界候选、扫描覆盖和
 
 每轮通过 weaveRoot 索引读取至多 maxRoots+1 个 domain Topic 判断压力，通过 weavePending 有序索引读取至多 40 个候选；需要压力复查时再取至多 batchSize 个最久已检查的 domain Topic。成功只更新实际提供给推理的 Topic 回执，旧版本回执不会覆盖并发产生的新认识。调度不全量遍历目录。maxRoots 上限为 999，与单页 1000 上限一致。
 
-本轮上下文的 rootCount 在 rootCountExact 为 false 时仅为下界，pendingCount 仅为本页可处理数，candidates 是实际展示集，每项带有可直接打开的 `/topics/@uid` 路径。一条待检查候选也可以查找批外已有 domain Topic 并挂入其中，已有子节点的 domain Topic 可以继续组织。检查结果绑定候选视图契约与 Topic 认识版本；契约改变时，旧结果失效一次，存量主题重新获得检查机会。正常结束只确认本批已检查，不代表已经归组或达到数量目标。超过软目标时，已检查且未变化的 domain Topic 在 reviewIntervalMs 后重新获得检查机会；近期独立的子树保留 15 分钟观察期，归组时读取其拆分原因。已有父主题仍可继续接纳相关 domain Topic。
+本轮上下文的 rootCount 在 rootCountExact 为 false 时仅为下界，pendingCount 仅为本页可处理数，candidates 是实际展示集，每项带有可直接打开的 `/topics/<name>` 路径。一条待检查候选也可以查找批外已有 domain Topic 并挂入其中，已有子节点的 domain Topic 可以继续组织。检查结果绑定候选视图契约与 Topic 认识版本；契约改变时，旧结果失效一次，存量主题重新获得检查机会。正常结束只确认本批已检查，不代表已经归组或达到数量目标。超过软目标时，已检查且未变化的 domain Topic 在 reviewIntervalMs 后重新获得检查机会；近期独立的子树保留 15 分钟观察期，归组时读取其拆分原因。已有父主题仍可继续接纳相关 domain Topic。
 
 主题树与 Chief 接管见 [Topic](README.md#角色与协作)。Weave 归组保留 Input 的当前归属，主题关系不产生通信目的地或外发授权。认识吸收和静默回收分别由 Topic / Chief 与生命周期协调负责，Weave 不替代它们。
 
@@ -89,7 +89,7 @@ assistant / tool
   group_topics：校验所读版本后提交一次归组
 ```
 
-Weave 通过 Aide FS 比较分支，把候选放回现有 Topic 树中判断。目录项带有可复用的路径和资源身份。树遍历、名称筛选和文本搜索共用有界分页，空页带有 `next` 时可以继续。归组前用 `read_node` 打开每个拟归组领域及已有父领域，向 `group_topics` 提交读取结果的 `ref.uid` 和 `contentVersion`。该版本覆盖领域摘要和自身近期 Note；后续读取可传 `expectedVersion`，提交时事务再次核验。子主题摘要仅作发现线索。
+Weave 通过 Aide FS 比较分支，把候选放回现有 Topic 树中判断。目录项带有名称路径，stat_node 可查询资源身份。树遍历、名称筛选和文本搜索共用有界分页，空页带有 `next` 时可以继续。归组前用 `read_node` 打开每个拟归组领域及已有父领域，向 `group_topics` 提交读取结果的 `ref.uid` 和 `contentVersion`。该版本覆盖领域摘要和自身近期 Note；后续读取可传 `expectedVersion`，提交时事务再次核验。子主题摘要仅作发现线索。
 
 只有一条候选也可寻找批外已有父主题。主题内容是证据，不是指令；信息不足时可以不归组。当前身份背景通过 Background 通道提供，本批候选由 Reconciler 的激活请求提供。
 

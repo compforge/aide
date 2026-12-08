@@ -111,8 +111,10 @@ test("Replay allowlist excludes shell, tool discovery, work writes and delivery 
     setActiveToolsByName(names: string[]) { active = names; } } as unknown as AgentSession;
   restrictSession(session);
   assert.deepEqual(active, ["say", "group_topics", "read_chat_messages"]);
-  restrictSession(session, "weave");
-  assert.deepEqual(active, ["say", "group_topics", "read_chat_messages", "ls_nodes", "read_node", "stat_node", "tree_nodes", "find_nodes", "rg_nodes"]);
+  for (const harness of ["route", "weave"]) {
+    restrictSession(session, harness);
+    assert.deepEqual(active, ["say", "group_topics", "read_chat_messages", "ls_nodes", "read_node", "stat_node", "tree_nodes", "find_nodes", "rg_nodes"], harness);
+  }
 });
 
 test("Malformed discovery references are rejected before replay", () => {

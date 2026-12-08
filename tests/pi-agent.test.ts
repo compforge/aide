@@ -366,7 +366,7 @@ async function setup(t: TestContext, respond: (request: Record<string, unknown>,
   const adapter = createHarnessAdapter({ id: "assistant", harness }, {
     targetConfig: { harness }, log: entry => logs.push(entry), openApproval: async () => { throw new Error("Unexpected interaction"); },
     piSession: async (input) => (native = await createPiAgent({ ...config, ...input, background })),
-    routeSession: (input) => createRouteAgent({ ...config, ...input, owner: { ...owner, kind: "Route" }, background: () => ({ text: () => "" }), port: { async route(value) { return value; }, topics() { return { topics: [], nextOffset: null }; }, input() { return {}; } } }),
+    routeSession: (input) => createRouteAgent({ ...config, ...input, owner: { ...owner, kind: "Route" }, background: () => ({ text: () => "" }), port: { async route(value) { return value; }, input() { return {}; } } }),
     chiefSession: (input) => openFixtureDomain({ ...config, ...input, work, persons }),
   });
   const eventsOf: import("../src/host/harness/adapter.ts").HarnessEventSink = (event) => {
@@ -463,13 +463,13 @@ test("Replay SDK groups roots and routes subsequent source input to the new root
       const value = JSON.parse(messageText(last.content));
       if (value.items?.length >= 2) {
         assert.ok(value.items.every((item: object) => !("version" in item)));
-        pendingRoots = value.items.map((item: { uid: string }) => item.uid);
+        pendingRoots = value.items.map((item: { segment: string }) => item.segment);
         reviewedRoots = [];
-        return { tool: "read_node", args: { path: "/topics/@" + pendingRoots.shift()! } };
+        return { tool: "read_node", args: { path: "/topics/" + pendingRoots.shift()! } };
       }
       if (value.ref && value.contentVersion) {
         reviewedRoots.push({ uid: value.ref.uid, version: value.contentVersion });
-        if (pendingRoots.length) return { tool: "read_node", args: { path: "/topics/@" + pendingRoots.shift()! } };
+        if (pendingRoots.length) return { tool: "read_node", args: { path: "/topics/" + pendingRoots.shift()! } };
         return { tool: "group_topics", args: {
           topics: reviewedRoots, name: "Related fixture evidence", summary: "Both source observations retained",
         } };
@@ -517,7 +517,7 @@ test("Personal SDK requests carry assistant policy and refresh human identity in
   const background = identityBackground(fixture.persons, () => ({ text: () => "current-resource-marker" }));
   for (const create of [createTaskAgent, createRoutineAgent,
     (options: Parameters<typeof createTaskAgent>[0]) => createWeaveAgent({ ...options, scope: "identity-weave", tools: [] }),
-    (options: Parameters<typeof createTaskAgent>[0]) => createRouteAgent({ ...options, port: { route: async value => value, input: () => [], topics: () => [] } }),
+    (options: Parameters<typeof createTaskAgent>[0]) => createRouteAgent({ ...options, port: { route: async value => value, input: () => [] } }),
   ]) {
     const agent = await create({ ...fixture.config, background });
     try {
@@ -988,9 +988,9 @@ test("Route exposes only routing, catalog and Input retrieval tools", async t =>
   const fixture = await setup(t, (request, index) => {
     assert.match(JSON.stringify(request.messages), /You are Route/);
     const names = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name);
-    for (const name of ["route_input", "list_topics", "read_input"]) assert.ok(names.includes(name), name);
-    for (const name of ["say", "upsert_work", "bash", "memory_search", "session_search", "memory_add", "memory_replace", "memory_remove"]) assert.equal(names.includes(name), false, name);
-    if (index === 0) return { tool: "list_topics", args: {} };
+    for (const name of ["route_input", "read_input"]) assert.ok(names.includes(name), name);
+    for (const name of ["list_topics", "say", "upsert_work", "bash", "memory_search", "session_search", "memory_add", "memory_replace", "memory_remove"]) assert.equal(names.includes(name), false, name);
+    if (index === 0) return { tool: "read_input", args: {} };
     return { text: answer };
   }, "route");
   const result = await fixture.run(JSON.stringify({ inputs: [{ id: "one", text: "event" }], topics: [] }), "route-one");
@@ -1015,6 +1015,74 @@ test("Route exposes only routing, catalog and Input retrieval tools", async t =>
   assert.ok(!JSON.stringify(turn).includes('"unmatched"'), "Routing content must stay out of timing logs");
 });
 
+/** @case Route compares two off-page domains with similar names and files the Input under the one whose child has matching activity. */
+test("Route follows FS paths outside its preview and commits the domain supported by child activity", { timeout: 30_000 }, async t => {
+  const { ConfigSchema } = await import("../src/config.ts");
+  const { NodeDirectory } = await import("../plugins/personal/node/directory.ts");
+  const { seedNotes } = await import("./fixtures/notes.ts");
+  let aide: Aide, routeStep = 0, targetUid = "";
+  let domains: Array<{ path: string }> = [];
+  let selected = "";
+  const fixture = await setup(t, request => {
+    const names = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name);
+    if (!names.includes("route_input")) return { text: "Filed" };
+    const messages = request.messages as Array<{ role: string; content: unknown }>;
+    const last = messages.at(-1)!;
+    const step = routeStep++;
+    if (step === 0) {
+      assert.ok(!names.includes("list_topics"));
+      assert.ok(!JSON.stringify(messages).includes(targetUid), "target is outside the automatic preview");
+      return { tool: "find_nodes", args: { path: "/topics", kind: "Topic", name: "Release engineering*", depth: 1, limit: 100 } };
+    }
+    const view = JSON.parse(messageText(last.content));
+    if (step === 1) { domains = view.items; assert.equal(domains.length, 2); }
+    if (step === 3 || step === 5) {
+      const evidence = JSON.parse(view.text);
+      assert.equal(evidence.routable, false);
+      if (evidence.recent.some((r: { text: string }) => r.text.includes("signature verification"))) selected = domains[step === 3 ? 0 : 1]!.path;
+    }
+    if (step === 1 || step === 3) return { tool: "tree_nodes", args: { path: domains[step === 1 ? 0 : 1]!.path, depth: 1 } };
+    if (step === 2 || step === 4) {
+      const child = view.items.find((e: { depth: number; kind: string }) => e.depth === 1 && e.kind === "Topic");
+      return { tool: "read_node", args: { path: child.path } };
+    }
+    if (step === 5) return { tool: "stat_node", args: { path: selected } };
+    if (step === 6) {
+      assert.equal(view.uid, targetUid);
+      return { tool: "route_input", args: { inputId: "package", topicUids: [view.uid], reason: "Child activity covers signature verification" } };
+    }
+    return { text: "Routed" };
+  });
+  const cwd = fixture.config.cwd;
+  aide = new Aide(join(cwd, "off-page-route"), { cwd, timezone: "UTC",
+    config: ConfigSchema.parse({ plugins: { personal: { weave: { enabled: false } } } }),
+    defaultHarnessConfig: { id: "default", harness: "pi" },
+    createAdapter: (target, ports) => createHarnessAdapter(target, { ...ports, targetConfig: { harness: target.harness },
+      ...(target.harness === "route" ? { routeSession: aide.routeSession(ports.scope, fixture.config.config) } : {}),
+      ...(target.harness === "chief" ? { chiefSession: aide.chiefSession(ports.scope, fixture.config.config) } : {}) }),
+  }, pino({ level: "silent" }));
+  t.after(() => aide.close());
+  const client = aide.runtime.plugins.resourceClient("personal");
+  const roots = [];
+  for (let i = 0; i < 24; i++) roots.push(await aide.topics.ensure("catalog-" + i));
+  const dir = new NodeDirectory(aide.personal.store, "route", aide.topics.resource("gate")!);
+  const front = new Set(dir.ls("/topics").items.map(e => e.uid));
+  const outside = roots.filter(root => !front.has(root.metadata.uid)).slice(0, 2);
+  assert.equal(outside.length, 2);
+  for (const [i, root] of outside.entries()) {
+    await client.replace(root, { ...root.spec, name: i ? "Release engineering verification" : "Release engineering announcements" }, root.status);
+    const child = await aide.topics.ensure("child-" + i);
+    const nested = await client.replace(child, { ...child.spec, parentRef: resourceRef(root) }, child.status);
+    await seedNotes(client, nested, [{ id: "activity", text: i ? "Investigating signature verification" : "Preparing release announcements" }]);
+  }
+  targetUid = outside[1]!.metadata.uid;
+  await aide.start();
+  await aide.topics.submit("package", { origin: "source", originId: "fixture", text: "Who checks the package signature?" });
+  await aide.settled();
+  assert.equal(aide.topics.inputStore.get("package")!.status.topic?.uid, targetUid);
+  assert.equal(routeStep, 8);
+});
+
 for (const related of [true, false]) {
   test(`Weave explores a reviewed peer outside the batch and ${related ? "groups related" : "keeps independent"} responsibilities`, { timeout: 20_000 }, async t => {
     const { ConfigSchema } = await import("../src/config.ts");
@@ -1029,25 +1097,25 @@ for (const related of [true, false]) {
         const names = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name).sort();
         assert.deepEqual(names, ["find_nodes", "group_topics", "ls_nodes", "read_node", "rg_nodes", "stat_node", "tree_nodes"]);
         const activation = JSON.parse(messageText(last.content).split("\n").at(-1)!);
-        assert.deepEqual(activation.candidates.map((c: { path: string }) => c.path), ["/topics/@" + candidateUid]);
+        assert.deepEqual(activation.candidates.map((c: { path: string }) => c.path), ["/topics/Model startup latency"]);
         return { tool: "tree_nodes", args: { path: "/topics", depth: 2 } };
       }
       const view = JSON.parse(messageText(last.content));
       switch (index) {
         case 1: {
           const peer = view.items.find((item: { name: string }) => item.name === "Startup investigation");
-          peerUid = peer.ref.uid;
+          assert.equal(peer.ref, undefined);
           peerPath = peer.path;
           const child = view.items.find((item: { path: string; depth: number }) => item.depth === 2 && item.path.startsWith(peerPath + "/"));
           assert.equal(child.entryType, "directory");
-          assert.equal(child.ref.kind, "Topic");
+          assert.equal(child.kind, "Topic");
           return { tool: "read_node", args: { path: child.path } };
         }
         case 2: {
           const summary = JSON.parse(view.text).summary;
           if (summary === "Company formation and incorporation filings") return { text: "These domains have distinct responsibilities" };
           assert.equal(summary, "Model loading and first request latency");
-          return { tool: "read_node", args: { path: "/topics/@" + candidateUid } };
+          return { tool: "read_node", args: { path: "/topics/Model startup latency" } };
         }
         case 3:
           assert.equal(view.ref.uid, candidateUid);
@@ -1073,6 +1141,7 @@ for (const related of [true, false]) {
     const candidate = await aide.topics.ensure("candidate", undefined, "Model startup latency");
     candidateUid = candidate.metadata.uid;
     const peer = await aide.topics.ensure("peer", undefined, "Startup investigation");
+    peerUid = peer.metadata.uid;
     const child = await aide.topics.ensure("detail", undefined, "Startup evidence");
     const nested = await client.replace(child, { ...child.spec, parentRef: resourceRef(peer) }, child.status);
     await patchSummary(client, nested, { summary: related ? "Model loading and first request latency" : "Company formation and incorporation filings" });

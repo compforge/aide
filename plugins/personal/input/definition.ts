@@ -20,7 +20,7 @@ import { deliveryFinished, INPUT_TYPE, INPUT_ORIGINS, InputAttention, isInternal
 import { AddressRefSchema } from "../address/model.ts";
 import { parseResourceNamespace } from "../../../src/host/plugin/namespace.ts";
 import { commentIndex } from "./comment.ts";
-import { inputPrinter } from "./printer.ts";
+import { describeInput, inputPrinter } from "./printer.ts";
 
 export const InputSpecSchema = z.object({ ...InputClassificationFields, inputKey: z.string().min(1).max(2000).optional(), source: AddressRefSchema.optional(), replyToMessageId: z.string().optional(), topicKey: z.string().min(1).max(500).optional(), topicId: z.string().min(1).optional(), origin: z.enum(INPUT_ORIGINS),
   handoff: z.object({ requestId: z.string().min(1).optional(), gate: ResourceRefSchema, sourceInput: z.object({ apiVersion: z.string(), kind: z.literal("Input"), namespace: z.literal("v1"), name: z.string().min(1), uid: z.string().min(1) }) }).optional(),
@@ -47,7 +47,12 @@ function recordedInitialTopic(status: InputStatus) {
  * @case tests/topic-review.test.ts
  */
 export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
-  type: INPUT_TYPE, indexVersion: 8,
+  fs: { catalog: "inputs", entryType: "file", open: input => ({
+    name: input.metadata.name, parentRef: null, links: input.status.topic ? [input.status.topic] : [],
+    stat: () => ({ origin: input.spec.origin, receivedAt: input.metadata.creationTimestamp }),
+    read: () => describeInput(input), searchText: () => input.spec.text,
+  }) },
+  type: INPUT_TYPE, indexVersion: 9,
   schema: { spec: InputSpecSchema, status: z.object({
     gateNotice: z.enum(["waiting", "missingReply", "failed"]).optional(),
     batchId: z.string().min(1).optional(), batchAt: z.iso.datetime().optional(),

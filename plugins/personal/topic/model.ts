@@ -42,6 +42,9 @@ export function changedTree(status: TopicStatus, at: string) {
   return { weaveRevision: revision + 1, weaveSince: outstanding ? status.weaveSince ?? at : at };
 }
 export type TopicResource = Resource<TopicSpec, TopicStatus>;
+export function topicName(topic: TopicResource): string {
+  return topic.spec.name || topic.spec.id || topic.metadata.name;
+}
 export type TopicDeletionBlock = "busy" | "work" | "default" | "gate" | "children" | "knowledge";
 export type TopicDeletion = { deleted: true } | { deleted: false; reason: "missing" | "changed" | TopicDeletionBlock };
 /** The transactional validator owns deletion rules; callers can present expected refusals without duplicating them. */

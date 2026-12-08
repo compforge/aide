@@ -59,18 +59,20 @@ function fixture(t: TestContext) {
 }
 
 /** @case Reserved Default identity stays unique across namespaces without scanning on routine updates. */
-test("Default creation uses its singleton index and updates perform no dependency queries", async t => {
+test("Default creation checks identity and sibling name while status writes skip both indexes", async t => {
   const f = fixture(t);
   await f.topic("unrelated");
+  f.queries.length = 0;
   const fallback = await ensureDefaultTopic(f.resources);
   const domainQueries = () => f.queries.filter(q => q.uid !== fallback.spec.parentRef?.uid);
-  assert.deepEqual(domainQueries(), [{ kind: "Topic", index: "default", count: 0 }]);
+  assert.deepEqual(domainQueries(), [{ kind: "Topic", index: "default", count: 0 }, { kind: "Topic", index: "aide.fs.childName", count: 0 }]);
   f.queries.length = 0;
   const updated = await patchSummary(f.resources, fallback, { summary: "A fallback observation" });
   assert.ok(domainQueries().length <= 4 && domainQueries().every(q => q.count <= 1 && (q.kind === "Note" || ("uid" in q && q.uid === fallback.metadata.uid))));
   f.queries.length = 0;
   await f.resources.replace(updated, { ...updated.spec, name: "Fallback" }, updated.status);
-  assert.deepEqual(domainQueries(), []);
+  assert.deepEqual(domainQueries(), [{ kind: "Topic", index: "aide.fs.childName", count: 0 }]);
+  f.queries.length = 0;
   await assert.rejects(f.resources.create(TOPIC_TYPE, { name: fallback.metadata.name, namespace: "v1/project/other",
     spec: fallback.spec, status: fallback.status }), /Default Topic already exists/);
   assert.deepEqual(domainQueries(), [{ kind: "Topic", index: "default", count: 1 }]);

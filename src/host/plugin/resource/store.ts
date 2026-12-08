@@ -391,7 +391,7 @@ export class PluginResourceStore {
     this.storage.assertPrepared(this.scope, type);
     const definition = this.storage.definition(this.scope, type);
     const ordered = Object.hasOwn(definition.orderedIndexes ?? {}, options.name);
-    if (!ordered && !Object.hasOwn(definition.indexes ?? {}, options.name)) throw new Error("Unknown resource index: " + options.name);
+    if (!ordered && !this.storage.hasIndex(this.scope, type, options.name)) throw new Error("Unknown resource index: " + options.name);
     const table = ordered ? "resource_ordered_indexes" : "resource_page_indexes";
     const rows = this.storage.db.prepare(`SELECT index_value, count(*) AS n FROM ${table}
       WHERE scope=? AND api_version=? AND kind=? AND index_name=? AND namespace=?

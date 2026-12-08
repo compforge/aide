@@ -11,7 +11,7 @@ export function directoryTools(store: Store, role: DirectoryRole, active: () => 
     return new NodeDirectory(store, role, cwd);
   }
   return resourceFSTools(current, value => {
-    if (role === "weave" && value.contentVersion)
+    if (role === "weave" && value.contentVersion && !("virtualPath" in value))
       return snapshotResult({ kind: "topic", uid: value.ref.uid, version: value.contentVersion }, value);
   });
 }

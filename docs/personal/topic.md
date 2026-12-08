@@ -46,8 +46,10 @@ Chief 可移动材料或调整子树，Weave 可组织 domain Topic。改变父�
 
 ## Aide FS 中的 Personal 目录
 
-Personal 的 Topic、Note、Work、Person、Address 和 Output 通过各自的资源定义接入 [Aide FS](../plugin/resource.md#resource-fs)。`/topics` 对应 Gate；`/persons`、`/addresses` 和 `/outputs` 按对象身份列目录。Topic 的 parentRef、Note 的 subject 和 Work 的 Topic 归属仍是各自 CRD 中的事实。组织与内容更新沿用原有资源校验和执行权限。
+Personal 将可浏览资源投影到 [Aide FS](../plugin/resource.md#resource-fs)。顶层有 `/topics`（Gate）、`/persons`、`/addresses`、`/inputs` 和 `/outputs`。子 Topic 直接挂在父 Topic 下。每个 Topic 都有 `notes/`、`works/tasks/`、`works/routines/`、`works/ongoings/` 和 `inputs/`，各层只列本 Topic 直接归属的材料。递归探索使用 tree 或 find，列目录返回的名称路径段可直接用于读取或查询元信息。
 
-Agent 用 `ls_nodes` 列目录，用 `read_node` 读对象自身。Route 和 Weave 的视图只展示 Topic。Weave 可通过 tree_nodes 展开候选主题，用 find_nodes 和 rg_nodes 查找相关分支及摘要，分组仍由 `group_topics` 提交。领域 Chief 的当前目录是自己的 Topic，本轮 Input 可以携带材料所在的相对路径。人物或场合下的关联条目、Output 目录都遵守当前角色的范围。
+Topic、Person、Address、Task 和 Routine 有活跃摘要时，其目录出现只读的 `README.md`。读取返回组合正文、版本和来源 Note 引用，多份摘要的引用包含正文区间。编辑通过原有领域工具完成。`notes/` 列出普通 Note 和组成摘要的 Note。人物和场合的关联 Note 仍以软链接出现。
 
-一条以 Topic 为 subject 的 Note 在该主题下有直接条目。Note 的 people、addresses 使人物和场合目录出现指向同一 UID 的软链接；两个入口读到相同正文与引用版本。以 Person 或 Address 为 subject 的 Note 直接归属相应目录。Output 可从 `/outputs` 或所属 Topic 的链接读取，内容和投递状态来自同一个 Output。
+同一父 Topic 下的活动子 Topic 按 FS 显示名精确匹配，创建、改名和归组时在写入事务中检查唯一性。显式写入遇到冲突后由调用方换名，自动来源的同名标题从 `标题 (2)` 起顺延。不同父目录可以各有同名 Topic。历史同名项仍可按 FS 返回的限定路径访问，更新状态时保留原名。
+
+Input 的主路径为 `/inputs/<name>`。其 `status.topic` 确定哪一个 Topic 的 `inputs/` 显示链接。换归属后主路径稳定，旧链接消失。首次接收方和历史回执仅作为历史证据。Output 仍可从 `/outputs` 和所属 Topic 的链接读取。领域 Chief 的当前目录是自己的 Topic，本轮 Input 可携带材料所在的相对路径。Gate、领域 Chief、Route 和 Weave 按自身视图访问这些路径。

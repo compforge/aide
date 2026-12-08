@@ -1,3 +1,4 @@
+import { isTopicNameConflict } from "../topic/names.ts";
 import { isGateInput } from "../input/conversation.ts";
 import { isRootTopic, isDomainTopic, isProcessingRoot } from "../topic/boundary.ts";
 import { externalActivity, externalInput } from "../topic/activity.ts";
@@ -15,6 +16,7 @@ export type RoutingInput = Readonly<Resource<InputSpec, InputStatus>>;
 export const routed = (input: RoutingInput) => !!input.status.route?.completedAt;
 /** @spec A routing decision and the global assessment are one atomic fact. Repeated decisions never reopen a consumer. */
 export async function deliver(context: RoutingContext, original: RoutingInput, destinations: Destination[], reason: string, completedBy?: AgentCall, rootsOnly = false) {
+  let inferNames = true;
   for (let n = 0; ; n++) {
     const input = await context.resources.get<InputSpec, InputStatus>({ ...INPUT_TYPE, ...original.metadata });
     if (!input) throw new Error("Input no longer exists");
@@ -35,7 +37,7 @@ export async function deliver(context: RoutingContext, original: RoutingInput, d
     }
     try {
       await commitStatus(context.resources, [
-        ...touched.map(c => ({ operation: "replace", resource: c, spec: { ...c.spec, name: c.spec.name || initialTopicName(input.spec.text) },
+        ...touched.map(c => ({ operation: "replace", resource: c, spec: inferNames && !c.spec.name ? { ...c.spec, name: initialTopicName(input.spec.text) } : c.spec,
           status: { ...c.status, ...(externalInput(input.spec) ? externalActivity(c, input.metadata.creationTimestamp) : {}) } }) as ResourceCommit),
         { operation: "patchStatus", resource: input, patch: { initialTopic: input.status.initialTopic ?? resourceRef(topics[0]!), topic: resourceRef(topics[0]!), assess, route: { ...input.status.route, ...(completedBy ? { completedBy } : {}), completedAt: at,
           result: { topics: topics.map(resourceRef), reason } } } },
@@ -44,6 +46,9 @@ export async function deliver(context: RoutingContext, original: RoutingInput, d
       const routedInput = await context.resources.get<InputSpec, InputStatus>(resourceRef(input));
       if (routedInput) await assignInput(context as Pick<PluginContext, "resources" | "logger">, routedInput);
       return;
-    } catch (e) { if (n >= 8 || !/version conflict/.test(String(e))) throw e; }
+    } catch (e) {
+      if (inferNames && isTopicNameConflict(e)) { inferNames = false; continue; }
+      if (n >= 8 || !/version conflict/.test(String(e))) throw e;
+    }
   }
 }

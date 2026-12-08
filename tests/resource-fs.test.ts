@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { fsUidSegment, type FSReadContext, type ResourceDefinition } from "@compforge/aide-plugin";
+import { fsNameSegment, type FSReadContext, type ResourceDefinition } from "@compforge/aide-plugin";
 import { ResourceFilesystem } from "../src/host/resource/fs.ts";
 import { ResourceStorage } from "../src/host/resource/storage.ts";
 
@@ -20,7 +20,7 @@ test("FS registration backfills a projection over existing CRDs and dispatches t
   for (let i = 0; i < 23; i++) {
     const name = "project-" + i.toString().padStart(2, "0");
     old.write(name, "example", { object: { ...type, metadata: { uid: i === 0 ? "a/b%2F" : name, name, namespace: "v1", creationTimestamp: new Date(0).toISOString(),
-      resourceVersion: "7", generation: 1 }, spec: { label: i <= 1 ? "duplicate" : name }, status: {} } });
+      resourceVersion: "7", generation: 1 }, spec: { label: i === 0 || i === 22 ? "duplicate" : i === 1 ? "@进度/a%;b" : name }, status: {} } });
   }
   const before = old.db.prepare("SELECT key,data FROM resources ORDER BY key").all();
   let reads = 0, searches = 0;
@@ -35,7 +35,7 @@ test("FS registration backfills a projection over existing CRDs and dispatches t
   assert.equal(first.items.length, 20);
   assert.equal(second.items.length, 3);
   assert.equal(second.next, null);
-  const path = "/projects/" + fsUidSegment("a/b%2F");
+  const path = "/projects/" + fsNameSegment("duplicate", { ...type, name: "project-00" });
   const info = fs.stat(path);
   assert.equal(info.entryType, "file");
   assert.equal(info.ref?.kind, "Project");
@@ -51,7 +51,7 @@ test("FS registration backfills a projection over existing CRDs and dispatches t
   assert.equal(seen.length, 24);
   assert.equal(new Set(seen).size, 24);
   assert.ok(seen.includes(path));
-  assert.equal(fs.find("/projects", { name: "*PLICATE", kind: "Project", depth: 1 }).items.length, 2);
+  assert.equal(fs.find("/projects", { name: "*PLICATE", kind: "Project", depth: 1, limit: 100 }).items.length, 2);
   assert.equal(searches, 0);
   const page = fs.rg("/projects", "PROJECT-22", { limit: 3, depth: 1 });
   assert.ok(page.next);
@@ -61,8 +61,13 @@ test("FS registration backfills a projection over existing CRDs and dispatches t
   assert.equal(fs.rg(path, "Project-00").items[0]?.excerpt, "project-00");
   assert.equal(reads, 0);
   assert.throws(() => fs.read("/projects/duplicate"), /Ambiguous/);
-  const segment = fsUidSegment("a/b%2F");
-  assert.equal(segment, "@a%2Fb%252F");
+  assert.equal(info.uid, "a/b%2F");
+  assert.throws(() => fs.stat("/projects/@a%2Fb%252F"), /unavailable/);
+  const escaped = first.items[1]!;
+  assert.equal(escaped.segment, "@进度%2Fa%25%3Bb");
+  assert.equal(fs.stat("/projects/" + escaped.segment).ref?.name, "project-01");
+  assert.equal(fsNameSegment(".."), "%2E%2E");
+  const segment = "duplicate;project-00;Project;example.dev%2Fv1";
   assert.equal(first.items[0]!.segment, segment);
   assert.equal(JSON.parse(fs.read("/projects/" + segment).text).text, "project-00");
   assert.equal(reads, 1);
@@ -89,7 +94,7 @@ test("Recursive FS queries respect link cycles, live visibility and a view's sea
   const fs = new ResourceFilesystem(store, "example", ctx, { view: "limited", visible: e => e.ref.uid !== hidden,
     project: () => ({ read: () => ({ version: "public-1", content: "public" }) }) });
   const paths = fs.tree("/groups", { followLinks: true, depth: 5 }).items.map(i => i.path);
-  assert.deepEqual(paths, ["/groups", "/groups/@a", "/groups/@a/@b", "/groups/@a/@b/@a", "/groups/@a/@b/@c"]);
+  assert.deepEqual(paths, ["/groups", "/groups/a", "/groups/a/b", "/groups/a/b/a", "/groups/a/b/c"]);
   assert.deepEqual(fs.find("/groups", { entryType: "symlink" }).items.map(i => i.target?.uid), ["a"]);
   assert.equal(fs.read("/groups/a").text, "public");
   assert.equal(fs.rg("/groups", "private").items.length, 0);
@@ -98,4 +103,51 @@ test("Recursive FS queries respect link cycles, live visibility and a view's sea
   hidden = "b";
   assert.throws(() => fs.tree("/groups", { after: first.next!, depth: 5 }), /unavailable/);
   assert.deepEqual(fs.tree("/groups").items.map(i => i.name), ["groups", "a"]);
+});
+
+test("Virtual files and grouped children use one traversal and defer explicit node stat", t => {
+  const home = mkdtempSync(join(tmpdir(), "aide-fs-layout-"));
+  const store = new ResourceStorage(home);
+  t.after(() => { store.db.close(); rmSync(home, { recursive: true, force: true }); });
+  const type = { apiVersion: "example.dev/v1", kind: "Folder" };
+  const parent = { ...type, uid: "root", name: "root", namespace: "v1" as const };
+  const schema = { spec: z.object({}), status: z.object({}) };
+  let stats = 0, bodies = 0;
+  const root: ResourceDefinition<{}, {}> = { type, schema, fs: { catalog: "folders", directories: { archive: [], "archive/records": ["Record"] },
+    open: () => ({ name: "root", parentRef: null, read: () => "root", stat: () => { stats++; return { label: "primary" }; },
+      files: { "index.txt": { searchable: true, version: "v1", read: () => { bodies++; return { text: "Overview" }; } } } }) } };
+  const record: ResourceDefinition<{}, {}> = { type: { ...type, kind: "Record" }, schema, fs: { entryType: "file",
+    open: r => ({ parentRef: parent, name: r.metadata.name, read: () => "record" }) } };
+  store.register("example", [root, record]);
+  for (const [definition, name] of [[root, "root"], [record, "record"]] as const) {
+    store.write(name, "example", { object: { ...definition.type, metadata: { name, uid: name, namespace: "v1", creationTimestamp: new Date(0).toISOString(),
+      resourceVersion: "1", generation: 1 }, spec: {}, status: {} } });
+  }
+  const fs = new ResourceFilesystem(store, "example", { resources: {} as FSReadContext["resources"], streams: { reader() { throw new Error("unused"); } } });
+  const rootPath = "/folders/root";
+  const paths: string[] = [];
+  let next: string | null = null;
+  do {
+    const page = fs.tree(rootPath, { depth: 4, limit: 1, after: next ?? undefined });
+    paths.push(...page.items.map(e => e.path)); next = page.next;
+  } while (next);
+  assert.deepEqual(paths, [rootPath, rootPath + "/archive", rootPath + "/archive/records", rootPath + "/archive/records/record", rootPath + "/index.txt"]);
+  assert.equal(fs.find(rootPath, { kind: "Record" }).items.length, 1);
+  assert.equal(stats, 0); assert.equal(bodies, 0);
+  const info = fs.stat(rootPath);
+  assert.deepEqual("metadata" in info && info.metadata, { label: "primary" });
+  assert.equal(stats, 1);
+  assert.equal(fs.rg(rootPath, "overview").items[0]?.path, rootPath + "/index.txt");
+  assert.equal(bodies, 1);
+  assert.equal(fs.read(rootPath + "/record").text, fs.read(rootPath + "/archive/records/record").text);
+  assert.throws(() => fs.read(rootPath + "/archive/record"), /unavailable/);
+
+  const child = { ...record, type: { ...type, kind: "Child" } };
+  store.register("example", [child]);
+  store.write("child", "example", { object: { ...child.type, metadata: { ...parent, uid: "child", name: "index.txt",
+    creationTimestamp: new Date(0).toISOString(), resourceVersion: "1", generation: 1 }, spec: {}, status: {} } });
+  const collision = fs.ls(rootPath).items.filter(item => item.name === "index.txt");
+  assert.equal(collision.length, 2);
+  assert.equal(fs.read(rootPath + "/" + collision[0]!.segment).text, "Overview");
+  assert.equal(fs.stat(rootPath + "/" + collision[1]!.segment).uid, "child");
 });

@@ -1,4 +1,4 @@
-import { profileNode } from "../node/model.ts";
+import { profileNode, noteDirectories } from "../node/model.ts";
 import { validateSummary } from "../note/summary.ts";
 import { guardContext } from "../context-write.ts";
 import { ContextFields } from "../context.ts";
@@ -21,7 +21,7 @@ function validate(resource: Readonly<Resource<Person, PersonStatus>>, context: R
   }
 }
 export const PersonDefinition: ResourceDefinition<Person, PersonStatus> = {
-  fs: { catalog: "persons", open: r => profileNode(r) }, type: PERSON_TYPE, indexVersion: 3,
+  fs: { directories: noteDirectories, catalog: "persons", open: r => profileNode(r) }, type: PERSON_TYPE, indexVersion: 3,
   schema: { spec: PersonSchema, status: z.object({ ...ContextFields, updatedAt: z.string(), updatedBy: z.enum(["user", "chief", "connector"]), participantSources: PersonRefsSchema().optional() }).strict() },
   retention: { releasedAt: () => undefined, references: () => [] },
   orderedIndexes: { summaryReview: r => !r.metadata.deletionTimestamp ? [{ value: "owner", order: r.status.summaryReviewedAt ?? "0" }] : [] },

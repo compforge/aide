@@ -1,8 +1,9 @@
+import { createInferredTopic } from "../topic/names.ts";
 import { resourceRef } from "../input/state.ts";
 import { patchStatus } from "../status.ts";
 import { routeGateMention } from "./mentions.ts";
 import { isGateInput } from "../input/conversation.ts";
-import { isRootTopic, isDomainTopic } from "../topic/boundary.ts";
+import { isRootTopic } from "../topic/boundary.ts";
 import { ensureGateTopic } from "../topic/root.ts";
 import { ensureDefaultTopic } from "../topic/default.ts";
 import { digest } from "../identity.ts";
@@ -40,14 +41,13 @@ export async function routeByRules(context: RoutingContext, original: RoutingInp
     await deliver(context, input, [topic.metadata], "Source topic key");
     return true;
   }
-  const topics = (await context.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE)).filter(c => !c.metadata.deletionTimestamp && !isRootTopic(c));
   const destinations = new Map<string, Destination>();
   if (input.spec.topicId) {
     const address = input.spec.source && await context.resources.get<import("../address/model.ts").AddressSpec, import("../address/model.ts").AddressStatus>(input.spec.source);
-    let topic = input.spec.topicId === DEFAULT_TOPIC_ID ? await ensureDefaultTopic(context.resources) : topics.find(t => t.spec.id === input.spec.topicId);
+    let topic = input.spec.topicId === DEFAULT_TOPIC_ID ? await ensureDefaultTopic(context.resources) : (await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: 1, matchIndex: { name: "liveId", value: input.spec.topicId } })).items[0];
     if (!topic && input.spec.origin === "channel") {
       try {
-        topic = await context.resources.create(TOPIC_TYPE, { name: digest(input.spec.topicId),
+        topic = await createInferredTopic(context.resources, { name: digest(input.spec.topicId),
           spec: { id: input.spec.topicId, name: initialTopicName(input.spec.topicName || input.spec.text), ...(address && address.metadata.uid === input.spec.source?.uid ? { address: input.spec.source } : {}) },
           status: { receipts: [] } });
       } catch (error) {
@@ -61,10 +61,14 @@ export async function routeByRules(context: RoutingContext, original: RoutingInp
   const originalId = input.spec.observation?.originalInputId;
   if (!destinations.size && typeof originalId === "string" && originalId !== input.metadata.name) {
     const preceding = await context.resources.get<InputSpec, InputStatus>({ ...INPUT_TYPE, namespace: "v1", name: originalId });
-    for (const c of topics) if (preceding?.status.topic?.uid === c.metadata.uid) { destinations.set(c.metadata.uid, c.metadata); break; }
+    const ref = preceding?.status.topic;
+    const topic = ref && await context.resources.get<TopicSpec, TopicStatus>(ref);
+    if (topic && topic.metadata.uid === ref?.uid && !topic.metadata.deletionTimestamp && !isRootTopic(topic))
+      destinations.set(topic.metadata.uid, topic.metadata);
   }
   if (!destinations.size) {
-    if (topics.some(c => !c.spec.default && isDomainTopic(c))) return false;
+    const roots = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: 2, matchIndex: { name: "root", value: "root" } });
+    if (roots.items.some(c => !c.spec.default)) return false;
     await deliver(context, input, [await defaultDestination(context)], "No non-Default Topic candidates");
     return true;
   }

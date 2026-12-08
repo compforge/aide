@@ -93,8 +93,8 @@ export type {
   SourceSignal,
 } from "./source.ts";
 
-export { fsUidSegment } from "./fs.ts";
-export type { FSNode, FSReadContext, ResourceFSDefinition } from "./fs.ts";
+export { fsChildNameIndex, fsNameSegment } from "./fs.ts";
+export type { FSNode, FSVirtualFile, FSReadContext, ResourceFSDefinition } from "./fs.ts";
 export type { Watch } from "./watch.ts";
 
 export type {

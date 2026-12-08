@@ -88,7 +88,7 @@ test("Lark Source creates and reuses explicit topics without model routing or a 
       text: "发布策略讨论", observation: { originalInputId: "old" } });
     assert.deepEqual(await Promise.all([routeByRules(ctx, input), routeByRules(ctx, input)]), [true, true]);
     const c = aide.topics.byKey(topicKey)!;
-    assert.equal(c.spec.name, "发布策略讨论");
+    assert.equal(c.spec.name, index === 0 ? "发布策略讨论" : `发布策略讨论 (${index + 1})`);
     assert.equal(c.spec.address, undefined);
     assert.deepEqual(aide.topics.inputStore.get(input.metadata.name)!.status.route!.result!.topics.map(c => c.uid), [c.metadata.uid]);
   }

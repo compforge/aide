@@ -8,6 +8,8 @@ export interface DirectoryEntry {
   segment: string;
   entryType: EntryType;
   ref?: ResourceOwnerReference;
+  ownerRef?: ResourceOwnerReference;
+  virtualPath?: string;
   // The original ls projection remains available to existing callers.
   kind: string;
   uid?: string;
@@ -61,7 +63,7 @@ function decodeCursor(token: string, binding: string): Frame[] {
   } catch { throw new Error("Invalid or expired FS cursor; restart the query"); }
 }
 
-function entryId(item: DirectoryEntry) { return item.ref?.uid ?? "/" + item.segment; }
+function entryId(item: DirectoryEntry) { return item.ownerRef ? JSON.stringify([item.ownerRef.uid, item.virtualPath]) : item.ref?.uid ?? "/" + item.segment; }
 function expandable(item: DirectoryEntry, follow: boolean) {
   return item.entryType === "directory" || (follow && item.entryType === "symlink" && item.targetEntryType === "directory");
 }
@@ -89,7 +91,7 @@ export function walk(source: WalkSource, scope: string, path: string, query: FSQ
       if ((query.kind && item.ref?.kind !== query.kind) || (query.entryType && item.entryType !== query.entryType)
         || (query.name && !matchesGlob(item.name.toLowerCase(), query.name.toLowerCase()))) return;
     } else if (query.operation === "rg") {
-      if (!item.ref || (item.entryType === "symlink" && !followLinks)) return;
+      if ((!item.ref && !(item.ownerRef && item.entryType === "file")) || (item.entryType === "symlink" && !followLinks)) return;
       const text = source.text(item);
       const index = text?.toLowerCase().indexOf(query.text.toLowerCase()) ?? -1;
       if (index < 0) return;

@@ -56,7 +56,7 @@ Input 自身保护未完成的 route、assess、handle。全部完成后才进�
 
 | 工具 | 用途 |
 | --- | --- |
-| `list_topics({ offset?, query?, parentUid? })` | 默认返回 domain Topic；支持按名称/摘要搜索，以及某个父主题的直接子节点 |
+| `find_nodes`、`rg_nodes`、`tree_nodes`、`read_node` | 在 /topics 中按名称、摘要和分支关系发现候选，读取目标的可投递性、近期活动、相关人物与多份摘要。/inputs 可按路径读取待路由材料。 |
 | `read_input({ inputId?, offset? })` | 分页查看事实或待路由项及尝试记录 |
 | `route_input({ inputId, topicUids, reason })` | 原子提交完整路由决定；空目标数组对 Gate 单聊表示 Gate，对其他来源表示 Default |
 
@@ -104,7 +104,7 @@ Route 使用本资源目录下的 [Background](../../plugins/personal/route/back
 
 背景前缀在每次模型请求前从资源刷新，覆盖连续调用中的工具后续轮次、followUp 和 steer。内容不变时前缀不变；变化后替换旧材料，不在历史中反复追加快照。它不进入 transcript 或历史摘要，压缩和重启后重新从资源构建。`system.sections` 仍可用于固定系统结构，业务数据不因常驻而成为系统指令。机制见 [Pi 当前业务背景](../harness/pi.md#当前业务背景)。
 
-默认候选来自存活、未处于准备/交接状态的 domain Topic，按 UID 稳定排序，每个 summary 最多预览 2000 字符；快照按 20 项和约 16000 个 JSON 字符限制，附 total / nextOffset，通过 list_topics 搜索相关候选或下钻子主题，不要求遍历全目录。catalogFingerprint 根据已加载的 Topic 目录与认识版本计算；fingerprint 只覆盖本页实际返回内容。活动和人物名称仅为当前页候选按需查询，未展示项的派生变化不要求全目录展开。需要依赖旧页时重新读取，指纹不持久化，也不表示模型已经阅读。目标提交时仍检查当前资源，名称和 summary 都不授予权限。
+首屏读取 /topics 的一页目录，最多展示 20 个候选，预览预算约 16000 个 JSON 字符。每项带可直接打开的名称路径，摘要最多展示 2000 字符，人物和近期活动按页获取。候选不足时用 find_nodes 按名称查找，rg_nodes 按摘要搜索，tree_nodes 探索相关子分支。子 Topic 的活动可作为判断依据，提交目的地仍需是可路由的领域。route_input 按 UID 索引定位单个目标，并在事务中重新校验。
 
 没有非 Default 候选时通过确定性规则分派。其它场景的优化重点是：是否反复读取未变的目录、是否遗漏候选变化、是否被旧 summary 误导，以及每条 Input 的模型调用、上下文 token、缓存表现和完成耗时。动态前缀会影响缓存，当前只保证结构和内容稳定，不承诺具体 provider 的缓存命中率。
 

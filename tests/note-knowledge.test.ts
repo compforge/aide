@@ -160,6 +160,11 @@ test("a long Summary splits into three readable parts and organizes into an exis
   const dir = new NodeDirectory(f.aide.personal.store, "domain", f.read());
   assert.equal(JSON.parse(dir.read(".").text).summary, combined.summary);
   const weaveDir = new NodeDirectory(f.aide.personal.store, "weave", f.read());
+  const readme = dir.read("README.md");
+  assert.equal(readme.text, combined.summary);
+  assert.deepEqual("metadata" in readme && readme.metadata?.summaryNotes, combined.summaryNotes);
+  assert.equal(dir.stat("README.md").entryType, "file");
+  assert.equal(dir.rg("README.md", "failed probes").items[0]?.path, "README.md");
   const snapshot = weaveDir.read(".");
   assert.deepEqual(JSON.parse(snapshot.text).summaryNotes, combined.summaryNotes);
   const candidate = candidatePage([f.read()], 1, () => combined).items[0]!;
@@ -176,12 +181,13 @@ test("a long Summary splits into three readable parts and organizes into an exis
   await f.resources.patchStatus(f.read(), { execution: null });
   const part = entries.find(n => n.text === "Parent scope.")!;
   await writeSummary(f.resources, f.read(), { text: "Revised parent scope." }, undefined, undefined, {}, await f.get(part.id));
+  assert.throws(() => dir.read("README.md", 0, readme.contentVersion), /version changed/);
   assert.throws(() => weaveDir.read(".", 0, snapshot.contentVersion), /version changed/);
   const peer = await f.aide.topics.ensure("independent");
   const weave = await f.resources.create<Record<string, never>, WeaveStatus>(WEAVE_TYPE, { name: "global", spec: {}, status: {} });
   await assert.rejects(groupTopics(f.resources, weave, {
     topics: [{ uid: f.root.metadata.uid, version: snapshot.contentVersion }],
-    parent: { uid: peer.metadata.uid, version: weaveDir.read("/topics/@" + peer.metadata.uid).contentVersion },
+    parent: { uid: peer.metadata.uid, version: weaveDir.read("/topics/" + (peer.spec.name ?? peer.spec.id)).contentVersion },
   }, 4000), /understanding changed/);
   const placement = await (await demand())[0]!.dispatch();
   assert.equal(placement?.spec.origin, "aide:organize");
