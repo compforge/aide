@@ -108,7 +108,7 @@ Chief 的共同指令要求读取当前 Topic 的 Summary、使用本轮工具�
 - Connector 工具使用 Host 的全局目录，查询需求、PR、评论和环境声明。`list_environments` 列举环境，`read_environment` 按名称或别名返回规范身份与访问坐标；这些声明不代表连通性或健康状态。
 - 固定成员组成的 Batch 投递一次，可以按成员身份交办 Work。
 - Chief 可以静默处理观察，无需为没有业务动作的 Input 生成文字。
-- 领域 Chief 的 `read_note` 和 `list_notes` 遵循 FS 的归属边界。可以读取本领域子树中 Topic、Task、Routine 的 Note，以及直接归属共享 Person、Address 的 Note。关联同一人物或场合不会开放其他领域的原文。按 ID、UID、前缀和分页搜索都检查当前归属。
+- 领域 Chief 的 `read_note` 和 `list_notes` 遵循 FS 的归属边界。可以读取本领域子树中 Topic、Task、Routine 的 Note，以及直接归属共享 Person、Address 的 Note。关联同一人物或场合不会开放其他领域的原文。按 ID、UID、前缀和分页搜索都检查当前归属。人物、场合和自动注入的 Me 档案在展示关联 Note 名称前也执行该检查。
 - list_notes 查询 recent 之外仍保留的具体事项；move_note 在责任树内调整事项归属，保留内容与年龄；超出数量或篇幅软预算时使用 upsert_note 整合信息，用 split_note 原子拆出新篇，合并到已有目标时确认保存后用 prune_note 削减来源，或用 retire_note 退役无独立价值的整篇 Note。
 - Chief 通过 upsert_note 保存事实性知识或可复用的方法。维护 Input 可以用同一工具修订摘要，只有认识或职责范围变化时才需要写入。
 

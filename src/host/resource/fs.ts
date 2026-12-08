@@ -1,4 +1,4 @@
-import { walk, type DirectoryEntry, type DirectoryPage, type FindOptions, type FSQuery, type WalkOptions } from "./fs-query.ts";
+import { decodeCursor, encodeCursor, entryId, walk, type DirectoryEntry, type DirectoryPage, type FindOptions, type FSQuery, type WalkOptions } from "./fs-query.ts";
 import { fsChildNameIndex, fsNameSegment, type FSReadContext, type Resource, type ResourceClient, type ResourceNamespace, type ResourceOwnerReference } from "@compforge/aide-plugin";
 import type { ResourceStorage } from "./storage.ts";
 
@@ -217,7 +217,7 @@ export class ResourceFilesystem {
       }), more: catalogs.length > limit };
     }
     if (virtual?.type === "file" || (typeof at !== "string" && at.entryType === "file")) return { rows: [], more: false };
-    // Virtual entries precede stored keysets. Existing resource cursors retain their original format.
+    // Virtual entries sort before stored resources in the directory keyset.
     const virtualKey = "\u0000";
     const inVirtual = !after || after.startsWith(virtualKey);
     const virtuals = typeof at === "string" ? [] : this.virtuals(at, virtual?.path);
@@ -252,10 +252,17 @@ export class ResourceFilesystem {
     });
   }
 
+  private cursorScope() {
+    return JSON.stringify([this.storage.home, this.scope, this.access.namespace ?? "v1", this.access.view, this.access.cwd?.uid]);
+  }
+
+  /** @spec Directory cursors conceal filtered rows and resume only in the originating directory and view. */
   ls(path = ".", after = "") {
     return this.storage.transaction(() => {
-      const page = this.page(this.resolve(path), after, pageSize);
-      return { items: page.rows.flatMap(row => row.item ? [row.item] : []), next: page.more ? page.rows.at(-1)!.key : null };
+      const location = this.resolve(path);
+      const binding = JSON.stringify([this.cursorScope(), "ls", path, entryId(describe(location))]);
+      const page = this.page(location, after ? decodeCursor<string>(after, binding) : "", pageSize);
+      return { items: page.rows.flatMap(row => row.item ? [row.item] : []), next: page.more ? encodeCursor(page.rows.at(-1)!.key, binding) : null };
     });
   }
 
@@ -276,7 +283,6 @@ export class ResourceFilesystem {
   }
 
   private query(path: string, query: FSQuery, options: WalkOptions) {
-    const binding = JSON.stringify([this.storage.home, this.scope, this.access.namespace ?? "v1", this.access.view, this.access.cwd?.uid]);
     return this.storage.transaction(() => walk({
       stat: path => describe(this.resolve(path)),
       page: (path, after, limit) => this.page(this.resolve(path), after, limit),
@@ -291,7 +297,7 @@ export class ResourceFilesystem {
         const projection = this.access.project?.(resource);
         return projection ? projection.searchText?.() : node.searchText?.(this.context);
       },
-    }, binding, path, query, options));
+    }, this.cursorScope(), path, query, options));
   }
 
   tree(path = ".", options: WalkOptions = {}) { return this.query(path, { operation: "tree" }, options); }

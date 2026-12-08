@@ -1,3 +1,4 @@
+import type { NoteVisibility } from "../note/directory.ts";
 import { resourceWorld, type World } from "../execution/world.ts";
 import type { ResourceOwnerReference } from "@compforge/aide-plugin";
 import { chiefZoneCompactor } from "../chief/agent/zone-compactor.ts";
@@ -17,6 +18,7 @@ interface DomainOptions extends Pick<PiAgentOptions, "sessionId" | "nativeTools"
   tools?: ChiefToolDefinition[];
   work: WorkService;
   persons?: Persons;
+  visibleNote?: NoteVisibility;
   beforeWorkMutation?: () => void;
   readNote?: (id: string) => Promise<import("../note/model.ts").Note>;
   topicNote?: (input: TopicNoteUpdate, callId: string) => Promise<unknown>;
@@ -58,10 +60,10 @@ export function domainWorld(options: DomainOptions): World {
       beforeWorkMutation?.(); return tool.execute(...args);
     } };
   });
-  const capabilities = [...workCapabilities, ...chiefNoteTools(topicNote, beforeWorkMutation, readNote), ...(persons ? personTools(persons) : []), ...tools];
+  const capabilities = [...workCapabilities, ...chiefNoteTools(topicNote, beforeWorkMutation, readNote), ...(persons ? personTools(persons, options.visibleNote) : []), ...tools];
   const background = async () => {
     const current = await options.background?.();
-    const me = persons ? await personContext(persons) : undefined;
+    const me = persons ? await personContext(persons, options.visibleNote) : undefined;
     return withIdentity(current, me ? `<me>\n${me}\n</me>` : "");
   };
   return resourceWorld(options.owner, options.sessionId, background, { tools: capabilities, nativeTools: options.nativeTools,
