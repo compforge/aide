@@ -4,6 +4,7 @@ import { isRootTopic } from "./boundary.ts";
 import type { MailSender } from "../stream/sender.ts";
 import { Addresses } from "../address/service.ts";
 import { addressReadTools } from "../address/tools.ts";
+import { domainNoteFilter } from "../node/directory.ts";
 import { readNote } from "../note/service.ts";
 import { topicTools } from "../chief/agent/topic-tools.ts";
 import { Background as TopicBackground } from "../chief/agent/background.ts";
@@ -63,7 +64,7 @@ export function topicWorld(topic: TopicResource, sessionId: string | undefined, 
       ...topicTools(store, active, log, inputOrigin),
     ],
     background: () => new TopicBackground(store, active(), topicId),
-    readNote: id => readNote(plugins.resourceClient("personal"), id),
+    readNote: id => readNote(store.client, id, domainNoteFilter(store, active())),
     topicNote: async (input, callId) => {
       const c = active();
       const result = await upsertTopicNote(plugins.resourceClient("personal"), c, c.status.execution!.id, input, callId, policy.maxChars, inputOrigin());

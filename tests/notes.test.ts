@@ -1,3 +1,4 @@
+import { domainNoteFilter } from "../plugins/personal/node/directory.ts";
 import { digest } from "../plugins/personal/identity.ts";
 import { collectResources } from "./fixtures/resource-gc.ts";
 import { composeMail, mailView } from "../plugins/personal/stream/writer.ts";
@@ -84,6 +85,41 @@ test("Note reads resolve unique ID prefixes and report ambiguous or missing matc
 
   await f.resources.delete(NOTE_TYPE, collision.metadata.name);
   assert.deepEqual(await readNote(f.resources, prefix), full);
+});
+test("Domain Note tools resolve only visible ID prefixes and filter linked evidence on every page", async t => {
+  const f = await setup(t);
+  const { listNotes } = await import("../plugins/personal/note/query.ts");
+  const { writeSummary } = await import("../plugins/personal/note/summary.ts");
+  const { addressRef } = await import("../plugins/personal/address/model.ts");
+  const { personRef } = await import("../plugins/personal/person/model.ts");
+  const person = await f.aide.persons.observe({ provider: "test", scope: "notes", id: "peer" });
+  const address = f.aide.addresses.observe(webAddress("shared"));
+  const links = { people: [personRef(person)], addresses: [addressRef(address)] };
+  const own = await f.upsert({ text: "Local evidence", ...links }, "local");
+  const prefix = own.noteId.slice(0, 13);
+  const other = await f.resources.patchStatus(await f.aide.topics.ensure("neighbor"), { execution: { id: "foreign", startedAt: new Date().toISOString() } });
+  const id = prefix + (own.noteId[13] === "0" ? "1" : "0") + "0".repeat(23);
+  const hidden = await f.resources.create(NOTE_TYPE, { name: id, spec: { subject: resourceRef(other), text: "Private evidence", nature: "semantic", ...links },
+    status: { updatedAt: new Date().toISOString(), writer: { resource: resourceRef(other), executionId: "foreign" } } });
+  const visible = domainNoteFilter(f.aide.personal.store, f.root);
+  assert.equal((await readNote(f.resources, prefix, visible)).uid, own.uid);
+  assert.equal((await readNote(f.resources, id)).uid, hidden.metadata.uid);
+  for (const key of [id, hidden.metadata.uid]) await assert.rejects(readNote(f.resources, key, visible), /no longer exists/);
+  await assert.rejects(readNote(f.resources, id.slice(0, 14), visible), /No Note matches/);
+  for (const owner of [person, address]) {
+    const summary = await writeSummary(f.resources, owner, { text: "Shared profile" });
+    assert.equal((await readNote(f.resources, summary.summaryNote!.id, visible)).text, "Shared profile");
+  }
+  for (const filter of [{}, { people: person.metadata.uid }, { addresses: address.metadata.uid }]) {
+    let cursor = "";
+    const found = [];
+    do {
+      const page = await listNotes(f.resources, { ...filter, q: "evidence", limit: 1, continue: cursor }, visible);
+      found.push(...page.items.map(n => n.id));
+      cursor = page.continue;
+    } while (cursor);
+    assert.deepEqual(found, [own.noteId]);
+  }
 });
 test("Note receipts report stored classification across defaults, partial edits and retries", async t => {
   const f = await setup(t);

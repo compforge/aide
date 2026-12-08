@@ -550,7 +550,7 @@ test("stored per-Note review metadata is discarded without changing content or a
   assert.equal(noteVersion({ ...before, status }), n.version);
   const topicStatus = TopicDefinition.schema.status.parse({ ...f.read().status, noteReviewQueue: [n] });
   assert.deepEqual(topicStatus, f.read().status);
-  const names = noteTools(f.resources, f.read).map(t => t.name);
+  const names = noteTools(f.aide.personal.store, f.read).map(t => t.name);
   assert.ok(!names.includes("review_notes"));
   assert.ok(names.includes("prune_note")); assert.ok(names.includes("retire_note"));
   await reconcileNote(f.context, before);

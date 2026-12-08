@@ -3,6 +3,7 @@ import { digest } from "../identity.ts";
 import type { ResourceRef } from "@compforge/aide-plugin";
 import { ResourceFilesystem } from "../../../src/host/resource/fs.ts";
 import { resourceRef } from "../input/state.ts";
+import type { NoteResource } from "../note/model.ts";
 import { notes } from "../note/query.ts";
 import { ownerSummary, summaryText } from "../note/summary.ts";
 import { topicPersons } from "../topic/persons.ts";
@@ -35,6 +36,20 @@ export function inputDirectory(store: Store, owner: TopicResource, target?: Reso
     path = path === "." ? segment : path + "/" + segment;
   }
   return path;
+}
+
+/** @spec A Note follows its primary subject, including a Work's current Topic. Person and Address subjects are shared.
+ * @why Association links and delivery classifications do not grant access to another Chief's knowledge.
+ * @link docs/personal/chief.md
+ */
+function domainNoteSubject(fs: ResourceFilesystem, domainUid: string, subjectUid: string) {
+  const subject = fs.entry(subjectUid);
+  return !!subject && (subject.ref.kind === "Person" || subject.ref.kind === "Address" || fs.contains(subject, domainUid));
+}
+
+export function domainNoteFilter(store: Store, domain: TopicResource) {
+  const fs = new NodeDirectory(store, "domain", domain);
+  return (note: NoteResource) => domainNoteSubject(fs, domain.metadata.uid, note.spec.subject.uid);
 }
 
 /** Personal selects the working directory and role boundary. The Host owns traversal. */
@@ -81,10 +96,7 @@ export class NodeDirectory extends ResourceFilesystem {
           const topic = fs.entry(uid);
           return topic && fs.contains(topic, cwd.metadata.uid);
         });
-        if (entry.ref.kind === "Note") {
-          const parent = fs.entry(entry.parent.slice(1));
-          if (parent?.ref.kind === "Person" || parent?.ref.kind === "Address") return true;
-        }
+        if (entry.ref.kind === "Note") return domainNoteSubject(fs, cwd.metadata.uid, entry.parent.slice(1));
         return fs.contains(entry, cwd.metadata.uid);
       },
     });

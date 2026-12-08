@@ -108,7 +108,7 @@ test("Chief reads its Topic tree and related Work through scoped indexes", async
   assert.ok(!JSON.stringify(topicParts(store, current, root.spec.id)).includes('"title":"other"'));
   assert.deepEqual(f.aide.topics.inputs(root.spec.id).map(input => input.metadata.name), ["fact-child"]);
   const tools = topicTools(store, () => f.current(root));
-  const list = tools.find(tool => tool.name === "list_topics")!;
+  const list = tools.find(tool => tool.name === "ls_nodes")!;
   const view = await list.execute("read-children", {}, undefined, undefined, {} as never);
   assert.match(JSON.stringify(view), /child/);
   const read = tools.find(tool => tool.name === "read_topic")!;

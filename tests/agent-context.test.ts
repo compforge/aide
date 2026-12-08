@@ -103,7 +103,7 @@ test("resource context pages all live candidates and isolate related Work", asyn
   assert.equal(relatedWork(store, "topic-2")[0]!.uid, foreign.uid);
 });
 
-test("child directories expose Note identities without bodies; paged reads recover the complete context", async t => {
+test("child paths lead to summary and Note directories; read_topic retains complete material and version evidence", async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-topic-preview-"));
   const aide = new Aide(home, fakeOptions({ async execute() { throw new Error("No inference expected"); } }, home), pino({ level: "silent" }));
   t.after(async () => { await aide.close(); rmSync(home, { recursive: true, force: true }); });
@@ -126,21 +126,18 @@ test("child directories expose Note identities without bodies; paged reads recov
     if (content.type !== "text") throw new Error("Expected text tool output");
     return JSON.parse(content.text);
   };
-  const page = await call("list_topics", {});
-  const preview = page.items.find((item: { uid: string }) => item.uid === child.metadata.uid);
-  assert.equal(preview.notes.total, 4);
-  assert.equal(preview.notes.items.length, 4);
-  assert.equal(preview.summary, "S".repeat(1200) + "… [truncated]");
-  assert.ok(preview.notes.items.every((n: { text?: string; name: string }) => n.text === undefined && n.name.length <= 200));
-  assert.deepEqual(preview.notes.listNotes, { subject: child.metadata.uid });
-  const complete = page.items.find((item: { uid: string }) => item.uid === short.metadata.uid);
-  assert.equal(complete.summary, "Complete summary");
-  assert.equal(complete.notes.total, 1);
-  assert.deepEqual(complete.notes.items.map((n: { name: string }) => n.name), [notes[0]!.text]);
+  assert.ok(!tools.some(tool => tool.name === "list_topics"));
+  const directory = await call("ls_nodes", { path: "." });
+  const segment = (name: string) => directory.items.find((entry: { name: string }) => entry.name === name).segment;
+  const childPath = segment(child.spec.id);
+  assert.equal((await call("read_node", { path: childPath + "/README.md" })).text, "S".repeat(1201));
+  assert.equal((await call("read_node", { path: segment(short.spec.id) + "/README.md" })).text, "Complete summary");
+  const childUid = (await call("stat_node", { path: childPath })).uid;
+  assert.equal(childUid, child.metadata.uid);
   let offset = 0, text = "", pages = 0;
   while (true) {
-    const read = await call("read_topic", { uid: child.metadata.uid, offset });
-    assert.equal(read.understandingVersion, preview.version);
+    const read = await call("read_topic", { uid: childUid, offset });
+    assert.ok(read.understandingVersion && read.reclamationVersion);
     text += read.text;
     pages++;
     if (read.nextOffset === null) break;
@@ -148,5 +145,11 @@ test("child directories expose Note identities without bodies; paged reads recov
     offset = read.nextOffset;
   }
   assert.ok(pages >= 1);
-  assert.deepEqual(JSON.parse(text), { ...child.spec, uid: child.metadata.uid, directNoteCount: 4, subtreeNoteCount: 4, directInputCount: 0, subtreeInputCount: 0, directWorkCount: 0, subtreeWorkCount: 0, persons: preview.persons, conditions: child.status.conditions, summaryNotes: [summaryReference(aide.topics.resources, child)], summary: summaryText(aide.topics.resources, child), summaryUid: summaryReference(aide.topics.resources, child)?.uid, summaryNote: summaryReference(aide.topics.resources, child), notes: preview.notes });
+  const material = JSON.parse(text);
+  assert.equal(material.notes.total, 4);
+  assert.deepEqual(material.notes.listNotes, { subject: childUid });
+  assert.ok(material.notes.items.every((n: { text?: string; name: string }) => n.text === undefined && n.name.length <= 200));
+  assert.equal(material.directNoteCount, 4); assert.equal(material.subtreeNoteCount, 4);
+  assert.equal(material.summary, summaryText(aide.topics.resources, child));
+  assert.deepEqual(material.summaryNote, summaryReference(aide.topics.resources, child));
 });

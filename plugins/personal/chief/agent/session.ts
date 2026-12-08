@@ -1,4 +1,4 @@
-import { inputDirectory } from "../../node/directory.ts";
+import { domainNoteFilter, inputDirectory } from "../../node/directory.ts";
 import { inWorkWindow } from "../../topic/activity.ts";
 import { bindInputDelivery, recordDelivery } from "../delivery.ts";
 import { readOngoing } from "../../ongoing/service.ts";
@@ -80,7 +80,10 @@ export function chiefSession(scope: ExecutionScope, config: PiConfig, dependenci
           }) ] };
       },
       ongoingUid: async id => (await readOngoing(store.client, active(), id)).metadata.uid,
-      noteSummaryOwner: async id => (await readNote(store.client, id)).summaryOf?.uid,
+      noteSummaryOwner: async id => {
+        const owner = active();
+        return (await readNote(store.client, id, isDomainTopic(owner) ? domainNoteFilter(store, owner) : undefined)).summaryOf?.uid;
+      },
       changed: (selected, tools) => {
         task = selected;
         log.info({ topicId, executionId: task.executionId, inputOrigin: task.origin,

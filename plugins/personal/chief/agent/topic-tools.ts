@@ -19,10 +19,10 @@ import { Type, type TSchema } from "typebox";
 import type { InputOrigin } from "../../input/model.ts";
 import { INPUT_ORIGINS, type ChiefToolDefinition } from "./input-tools.ts";
 import type { Store } from "../../work/store.ts";
-import { TOPIC_TYPE, type TopicResource } from "../../topic/model.ts";
+import type { TopicResource } from "../../topic/model.ts";
 import { understandingVersion } from "../../topic/tree.ts";
 import { readTopicInScope } from "../../topic/scope.ts";
-import { contextPage, topicPage, understanding } from "../../background.ts";
+import { contextPage } from "../../background.ts";
 const result = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }], details: {} });
 const tool = <T extends TSchema>(definition: ChiefToolDefinition<T>): ChiefToolDefinition<T> => definition;
 /** Root agents may inspect their own subtree, never expand unrelated trees into automatic context. */
@@ -32,7 +32,7 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
     return result(resource);
   };
   return [...directoryTools(store, "domain", active).map(t => ({ ...t, inputOrigins: INPUT_ORIGINS })),
-    ...noteTools(store.client, active, log, origin),
+    ...noteTools(store, active, log, origin),
     tool({ name: "release_topic", inputOrigins: ["aide:curate"], label: "Allow Topic reclamation", description: "Explicitly allow capacity reclamation of a Topic whose current knowledge is dispensable or safely retained elsewhere. Read this Topic first and supply its reclamationVersion and reason. Does not delete now. New knowledge invalidates the decision. Default, busy Topics and live dependencies remain protected.",
       parameters: Type.Object({ uid: Type.Optional(Type.String()), version: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }) }),
       async execute(_id, args) {
@@ -69,15 +69,6 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
         });
         return result(contextPage(catalog, offset));
       } }),
-    { name: "list_topics", inputOrigins: INPUT_ORIGINS, label: "List child topics", description: "List direct children within this root's subtree with summary and Note directories for discovery. Text ending in [truncated] is incomplete; notes.total counts active ordinary Notes. Use read_note(id) for bodies and list_notes with notes.listNotes for further discovery. Before relying on incomplete context, use read_topic(uid) and continue with offset=nextOffset until the needed context is read. Follow this list's nextOffset to discover remaining children.",
-      parameters: Type.Object({ parentUid: Type.Optional(Type.String()), offset: Type.Optional(Type.Integer({ minimum: 0 })) }),
-      async execute(_id, { parentUid, offset = 0 }) {
-        const root = active(), parent = parentUid ?? root.metadata.uid;
-        if (!await readTopicInScope(store.client, root, parent)) throw new Error("Topic is outside this root");
-        return result(topicPage(store.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE, { matchIndex: { name: "parent", value: parent } }), t => ({
-          uid: t.metadata.uid, name: t.spec.name, persons: topicPersons(store, t), ...understanding({ ...t.status, ...ownerSummary(store.resources, t), recent: notes(store.resources, t.metadata.uid, "subject") }, 1200, noteDirectory(store.resources.storage, t.metadata.uid)), version: understandingVersion(t, notes(store.resources, t.metadata.uid, "subject")), organization: t.status.organization,
-        }), offset));
-      } },
     { name: "read_topic", inputOrigins: INPUT_ORIGINS, label: "Read topic", description: "Read this root or a descendant's full summary and Note directory in text pages. Use read_note for Note bodies. A non-null nextOffset means more text remains: continue with offset=nextOffset; null marks the end. Read the summary Note by its ID before editing it.",
       parameters: Type.Object({ uid: Type.Optional(Type.String()), offset: Type.Optional(Type.Integer({ minimum: 0 })) }),
       async execute(_id, { uid, offset = 0 }) {

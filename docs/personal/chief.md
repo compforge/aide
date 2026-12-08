@@ -108,6 +108,7 @@ Chief 的共同指令要求读取当前 Topic 的 Summary、使用本轮工具�
 - Connector 工具使用 Host 的全局目录，查询需求、PR、评论和环境声明。`list_environments` 列举环境，`read_environment` 按名称或别名返回规范身份与访问坐标；这些声明不代表连通性或健康状态。
 - 固定成员组成的 Batch 投递一次，可以按成员身份交办 Work。
 - Chief 可以静默处理观察，无需为没有业务动作的 Input 生成文字。
+- 领域 Chief 的 `read_note` 和 `list_notes` 遵循 FS 的归属边界。可以读取本领域子树中 Topic、Task、Routine 的 Note，以及直接归属共享 Person、Address 的 Note。关联同一人物或场合不会开放其他领域的原文。按 ID、UID、前缀和分页搜索都检查当前归属。
 - list_notes 查询 recent 之外仍保留的具体事项；move_note 在责任树内调整事项归属，保留内容与年龄；超出数量或篇幅软预算时使用 upsert_note 整合信息，用 split_note 原子拆出新篇，合并到已有目标时确认保存后用 prune_note 削减来源，或用 retire_note 退役无独立价值的整篇 Note。
 - Chief 通过 upsert_note 保存事实性知识或可复用的方法。维护 Input 可以用同一工具修订摘要，只有认识或职责范围变化时才需要写入。
 
@@ -186,9 +187,7 @@ PiAdapter 在 open 时绑定无 TUI 的扩展运行环境并触发 `session_star
 
 上下文里的 persons 从当前 Topic 自身 Note 查询窗口中按 UID 去重，最多预览 8 人，返回 source=recentNotes、Note 数和省略人数；不回查 Input 或递归汇总子树。父 Topic 不复制子 Note。人物删除或重建时显示 unavailable，不展开私密资料。
 
-Route、Chief 的列表在确定范围、排序和 offset 后，逐条补充活动、人物名称等派生信息，达到条数或字符预算即停止，最多多计算一条因字符预算放不下的候选；nextOffset 指向未返回的下一条。人物名称采用只读投影，不刷新 Person 的访问时间，不开启写事务。Note 自动预览同样最多携带 8 个引用，超出部分以 peopleOmitted 标明，完整引用保留在 Note 中并可分页读取。完整 Topic 读取只解析所选 Topic 的人物。Weave 在归组前通过 read_node 读取近期相关人物。
-
-`catalogFingerprint` 根据已加载的 Topic UID、名称、组织调整依据、认识版本和最近 Input 时间计算，覆盖目录顺序、名称、组织调整依据及已记录的认识；`fingerprint` 根据本页实际返回内容计算。目录指纹不为未展示项查询活动、人物名称，也不承诺这些派生数据仍然有效，依赖详情前重新读取相关页面。
+Route 在候选首屏的条数和字符预算内补充活动与人物。领域 Chief 在读取具体 Topic 时按需查看人物。人物名称采用只读投影，不刷新 Person 的访问时间，不开启写事务。Note 自动预览同样最多携带 8 个引用，超出部分以 peopleOmitted 标明，完整引用保留在 Note 中并可分页读取。完整 Topic 读取只解析所选 Topic 的人物。Weave 在归组前通过 read_node 读取近期相关人物。
 
 共同人物仅是语义关联的参考，结合名称、summary、近期活动与组织调整原因判断；不按人物交集阈值自动归组，也不以缺少交集否定关联。Me 的广泛出现尤其不能充当归组理由。人物关联变化保留在 Note 内容版本中，后续整理或定时回顾时按需纳入判断。验证见 `tests/topic-persons.test.ts`。
 
@@ -196,7 +195,7 @@ Route、Chief 的列表在确定范围、排序和 offset 后，逐条补充活�
 
 维护 Input 用 upsert_note 的 Note 版本修订长期认识，提交时校验版本、当前执行与真实归属。upsert_note 默认当前 Topic，可指定子树中的 subject，通过 people 关联人物；不同 Note 不互相锁住。完整规则见 [Note](note.md)。
 
-领域 Chief 的 list_topics 提供子 Topic 的摘要预览和普通 Note 名称目录，`notes.total` 表示活跃普通 Note 总数。read_topic 返回对象认识与目录，`nextOffset` 非空时继续读取；Note 正文通过 read_note 按 ID 获取，目录以外的发现使用 list_notes。变更摘要前读取相关的完整证据。
+领域 Chief 的自动背景从当前领域目录 `.` 读取一页，列出直属子 Topic 的名称和相对路径。`next` 非空时，向 `ls_nodes` 传同一路径及 `after=next` 继续。办理具体 Input 时可从其 `directory` 开始，按名称用 `find_nodes`，按摘要用 `rg_nodes`。有摘要时可读 `README.md` 核对职责；归档时用 `stat_node` 取得目标引用。需要材料计数、Note 目录、版本或回收依据时，按 UID 调用 `read_topic` 并按 `nextOffset` 续读。变更前先读相关 Note 的完整正文。
 
 maxChars 默认 4000，是普通 Note 与 summary Note 共用的篇幅软预算；单篇存储上限仍为 16000。maxNotes 默认 10，超过直属活跃普通 Note 数量或单篇篇幅预算时，按 [Note 整理](note.md#数量与篇幅驱动的整理) 安排 Chief。contextChars 默认 48000。近期依据仍受统一数量和字符预算约束。详情见[配置](../configuration.md#topic-消费策略)。
 
