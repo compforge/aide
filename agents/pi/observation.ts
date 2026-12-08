@@ -4,9 +4,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import type { Logger } from "pino";
-import { SessionManager, parseSessionEntries, type AgentSession } from "@earendil-works/pi-coding-agent";
+import { SessionManager, parseSessionEntries, type AgentSession, type SessionHeader } from "@earendil-works/pi-coding-agent";
 import { PiObservation, observationWriter, readObservation, sessionView } from "@compforge/agent-pi/observation";
 import type { PiConfig } from "../../src/host/harness/pi/config.ts";
+
+import { PiCallReader } from "./call-reader.ts";
 
 export const ObservationConfigSchema = z.object({
   captureRequests: z.boolean().default(false),
@@ -21,6 +23,7 @@ export const ObservationConfigSchema = z.object({
  * @link docs/observation.md
  */
 export class PiObservations {
+  private readonly calls = new PiCallReader();
   private readonly reservations = new Map<string, number>();
   constructor(readonly directory: string, private readonly config: z.infer<typeof ObservationConfigSchema>, private readonly log: Pick<Logger, "warn">) {}
   private path(id: string) { return join(this.directory, `${createHash("sha256").update(id).digest("hex")}.jsonl`); }
@@ -58,23 +61,29 @@ export class PiObservations {
       return nativeOnly;
     }
   }
-  async read(cwd: string, config: Pick<PiConfig, "agentDir">, sessionId: string, expectedScopeRole?: string) {
+  async read(cwd: string, config: Pick<PiConfig, "agentDir">, sessionId: string, expectedScopeRole?: string, toolCallIds?: readonly string[]) {
     const file = SessionManager.findById(resolve(cwd), sessionId, join(config.agentDir, "sessions"));
     if (!file) throw new Error("Native Pi session is missing");
     // @spec Observation never opens a writable manager: SDK open() may migrate and rewrite recovery files.
-    const text = readFileSync(file, "utf8"), entries = parseSessionEntries(text);
-    const header = entries[0];
-    if (header?.type !== "session" || header.id !== sessionId || resolve(header.cwd) !== resolve(cwd)) throw new Error("Native Pi session identity mismatch");
-    if (expectedScopeRole) {
-      const scope = entries.find(e => e.type === "custom" && e.customType === "aide.agent-scope");
-      const name = scope?.type === "custom" ? (scope.data as { scope?: string } | null)?.scope : undefined;
-      if (typeof name !== "string" || !name.startsWith(expectedScopeRole + ":")) throw new Error("Native Pi session role mismatch");
-    }
+    const verify = (header?: SessionHeader, scope?: string) => {
+      if (header?.id !== sessionId || resolve(header.cwd) !== resolve(cwd)) throw new Error("Native Pi session identity mismatch");
+      if (expectedScopeRole && (typeof scope !== "string" || !scope.startsWith(expectedScopeRole + ":"))) throw new Error("Native Pi session role mismatch");
+    };
     const path = this.path(sessionId);
     let supplement;
     let issue: string | undefined;
     try { supplement = readObservation(path, sessionId); }
     catch { issue = "Supplemental provider requests are unavailable; native history does not reconstruct the exact request/background."; }
+    if (toolCallIds) {
+      const view = await this.calls.read(file, toolCallIds, verify, supplement);
+      if (issue) view.issues = [...(view.issues ?? []), issue];
+      return view;
+    }
+    const text = readFileSync(file, "utf8"), entries = parseSessionEntries(text);
+    const header = entries[0];
+    if (header?.type !== "session") throw new Error("Native Pi session identity mismatch");
+    const scope = expectedScopeRole && entries.find(e => e.type === "custom" && e.customType === "aide.agent-scope");
+    verify(header, scope && scope.type === "custom" ? (scope.data as { scope?: string } | null)?.scope : undefined);
     const view = sessionView(header, entries.filter(e => e.type !== "session"), supplement);
     // The Pi reader presents extension messages as operations. Expose an admitted Input on the
     // same timeline and entry ID as its durable native record, including its delivery metadata.

@@ -41,7 +41,9 @@ test("Job joins explicit acknowledgement and shared model, not all calls in a co
 test("Failed Output is independent of completed Input; replaced Input UIDs never acquire an old output", async () => {
   const input = fixture(), sent = output(), native = session();
   native.nodes.push({ ...tool, id: "say-node", tool_call_id: "say" } as ToolCall);
-  const job = await inputJob(input, [sent], async () => native);
+  const job = await inputJob(input, [sent], async (_agent, _role, ids) => {
+    assert.deepEqual(ids, ["ack", "say"]); return native;
+  });
   assert.equal(job.status, "completed"); assert.equal(job.nodes.find(n => n.id === "output:output-1")?.status, "failed");
   assert.equal(job.nodes.filter(n => n.id === model.id).length, 1);
   assert.doesNotThrow(() => inspect(job));

@@ -20,7 +20,9 @@ Web → Inputs → 选择 Input → Observation：查看 JobView 或关联的 Se
 - `GET /inputs/session?id=...&uid=...&harness=chief&sessionId=...`：`agent-ledger/session@1`。
 - `format=html` 返回独立 HTML；`download=1` 下载快照。
 
-未装配 Session reader 时，JobView 保留业务证据并注明读取能力缺失，Session 端点返回 unavailable（404）。Session 读取必须匹配该 Input 或其显式关联 Output 保存的引用，不接受任意文件路径。导出是按需快照，不再写一套全局执行日志。模型 Session 可能包含多个 Input 的上下文，分享前按实际内容选择范围。
+Job 只在回执有 `completedBy` 或关联 Output 有 `createdBy` 时读取相应工具及其模型调用。首次查询某个版本的 Pi 文件时，流式扫描建立内存位置索引；同一版本的后续查询按字节位置读取。只有接收记录的 Input 仍可通过 Session 入口查看完整历史。
+
+有工具引用但未装配 Session reader 时，JobView 保留业务证据并注明读取能力缺失，Session 端点返回 unavailable（404）。Session 读取必须匹配该 Input 或其显式关联 Output 保存的引用，不接受任意文件路径。导出是按需快照，不再写一套全局执行日志。模型 Session 可能包含多个 Input 的上下文，分享前按实际内容选择范围。
 
 ## 原生存储与可选请求补录
 
