@@ -1,4 +1,4 @@
-import { noteDirectory } from "../note/directory.ts";
+import { noteDirectory, readNoteDirectory, type NoteVisibility } from "../note/directory.ts";
 import { isRequirementAddress } from "../../../connectors/requirements/address.ts";
 import { deliveryEndpoint } from "./locator.ts";
 import { equalResourceValue } from "../../../src/resource/value.ts";
@@ -84,15 +84,21 @@ export class Addresses {
   ref(target: AddressTarget, people: Iterable<PersonRef> = []) {
     return target.kind === "Address" ? addressRef(this.read(AddressRefSchema.parse(target))) : addressRef(this.observe(target, people));
   }
-  noteDirectory(ref: AddressRef) {
-    return noteDirectory(this.resources.storage, this.read(ref).metadata.uid, "addresses");
+  async noteDirectory(ref: AddressRef, visible?: NoteVisibility) {
+    const uid = this.read(ref).metadata.uid;
+    if (visible) return readNoteDirectory(this.client, uid, "addresses", visible);
+    return noteDirectory(this.resources.storage, uid, "addresses");
   }
-  view(ref: AddressRef) {
+  profile(ref: AddressRef) {
     const r = this.read(ref);
     const { summary: summaryText, ...references } = ownerSummary(this.resources, r);
     return { ...r, status: { ...r.status, people: [...r.status.people] }, summaryText, ...references,
       participants: [...r.status.people].map(ref => { const person = this.resources.find<Person, PersonStatus>(PERSON_TYPE, ref.name, ref.namespace); return { ref, name: person?.metadata.uid === ref.uid ? person.spec.name : ref.name, clearance: person?.metadata.uid === ref.uid ? person.spec.clearance ?? "L1" : undefined }; }),
-      summaryVersion: contentVersion(r), recent: notes(this.resources, r.metadata.uid, "addresses") };
+      summaryVersion: contentVersion(r) };
+  }
+  view(ref: AddressRef) {
+    const profile = this.profile(ref);
+    return { ...profile, recent: notes(this.resources, profile.metadata.uid, "addresses") };
   }
   page(continuation?: string, person?: string) {
     const page = this.resources.page<AddressSpec, AddressStatus>(ADDRESS_TYPE, { namespace: "v1", limit: 20, continue: continuation,

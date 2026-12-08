@@ -121,6 +121,37 @@ test("Domain Note tools resolve only visible ID prefixes and filter linked evide
     assert.deepEqual(found, [own.noteId]);
   }
 });
+test("Domain Chief profile tools and Me background share the domain Note directory", async t => {
+  const f = await setup(t);
+  const { topicWorld } = await import("../plugins/personal/topic/world.ts");
+  const { topicPolicy } = await import("../plugins/personal/topic/config.ts");
+  const { emptyConnectors } = await import("../src/connector/client.ts");
+  const { LOCAL_ME, personRef } = await import("../plugins/personal/person/model.ts");
+  const { addressRef } = await import("../plugins/personal/address/model.ts");
+  const me = await f.aide.persons.observe(LOCAL_ME);
+  const address = addressRef(f.aide.addresses.observe(webAddress("meeting")));
+  const links = { people: [personRef(me)], addresses: [address] };
+  const own = await f.upsert({ text: "Domain meeting agenda", ...links }, "local");
+  const neighbor = await f.resources.patchStatus(await f.aide.topics.ensure("neighbor"),
+    { execution: { id: "neighbor-chief", startedAt: new Date().toISOString() } });
+  const privateNote = await upsertTopicNote(f.resources, neighbor, "neighbor-chief", { text: "Confidential first line\nMore details", ...links }, "private");
+  const world = topicWorld(f.root, undefined, f.read, { store: f.aide.personal.store, plugins: f.aide.runtime.plugins, log,
+    persons: f.aide.persons, mailSender: f.aide.personal.mailSender, connectors: emptyConnectors, policy: topicPolicy() }, () => undefined);
+  for (const [name, args] of [["read_person", { id: me.metadata.name, uid: me.metadata.uid }], ["read_address", { address }]] as const) {
+    const tool = world.io.tools.find(t => t.name === name)!;
+    const result = await tool.execute("read", args, undefined, undefined, {} as never);
+    const { notes } = JSON.parse((result.content[0] as { text: string }).text);
+    assert.deepEqual(notes.items.map((n: { id: string }) => n.id), [own.noteId]);
+    assert.equal(notes.total, 1);
+    assert.doesNotMatch(JSON.stringify(result.content), /Confidential first line/);
+  }
+  const meContext = (await world.readKnowledge()).text().split("<me>").at(-1)!;
+  assert.ok(meContext.includes(own.noteId));
+  assert.ok(!meContext.includes(privateNote.noteId));
+  assert.doesNotMatch(meContext, /Confidential first line/);
+  assert.ok((await f.aide.persons.noteDirectory(me.metadata.name, me.metadata.uid)).items.some(n => n.id === privateNote.noteId));
+});
+
 test("Note receipts report stored classification across defaults, partial edits and retries", async t => {
   const f = await setup(t);
   const first = await f.upsert({ nature: "semantic", text: "Current finding" }, "classification-default");

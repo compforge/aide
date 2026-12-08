@@ -35,6 +35,18 @@ test("FS registration backfills a projection over existing CRDs and dispatches t
   assert.equal(first.items.length, 20);
   assert.equal(second.items.length, 3);
   assert.equal(second.next, null);
+  const scoped = new ResourceFilesystem(current, "example", {} as FSReadContext, {
+    view: "limited", visible: entry => entry.ref.name > "project-19",
+  });
+  const empty = scoped.ls("/projects");
+  assert.deepEqual(empty.items, []);
+  assert.ok(empty.next);
+  assert.ok(!empty.next.includes("project-19"));
+  assert.deepEqual(scoped.ls("/projects", empty.next).items.map(e => e.ref?.name), ["project-20", "project-21", "project-22"]);
+  assert.throws(() => scoped.ls("/", empty.next!), /cursor/);
+  assert.throws(() => fs.ls("/projects", empty.next!), /cursor/);
+  assert.throws(() => scoped.tree("/projects", { after: empty.next! }), /cursor/);
+  assert.throws(() => scoped.ls("/projects", "project-19"), /cursor/);
   const path = "/projects/" + fsNameSegment("duplicate", { ...type, name: "project-00" });
   const info = fs.stat(path);
   assert.equal(info.entryType, "file");

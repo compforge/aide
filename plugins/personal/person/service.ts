@@ -1,4 +1,4 @@
-import { readNoteDirectory } from "../note/directory.ts";
+import { readNoteDirectory, type NoteVisibility } from "../note/directory.ts";
 import { identityContactLocator } from "../../../src/channel/address.ts";
 import { ADDRESS_TYPE, addressRef, locatorKey, type AddressSpec, type AddressStatus } from "../address/model.ts";
 import { personRef, personRefs } from "./model.ts";
@@ -33,13 +33,17 @@ export class Persons {
     const person = await this.profile(id, uid);
     return pageNotes(this.resources, person.metadata.uid, "people", continuation);
   }
-  async noteDirectory(id: string, uid: string) {
+  async noteDirectory(id: string, uid: string, visible?: NoteVisibility) {
     const person = await this.profile(id, uid);
-    return readNoteDirectory(this.resources, person.metadata.uid, "people");
+    return readNoteDirectory(this.resources, person.metadata.uid, "people", visible);
+  }
+  async readProfile(id: string, uid?: string) {
+    const person = await this.profile(id, uid);
+    return { ...await summaryView(this.resources, person), contacts: await this.contacts(person), isMe: isMe(person.spec, this.marks) };
   }
   async read(id: string, uid?: string) {
-    const person = await this.profile(id, uid);
-    return { ...await summaryView(this.resources, person), contacts: await this.contacts(person), recent: await readNotes(this.resources, person.metadata.uid, "people"), isMe: isMe(person.spec, this.marks) };
+    const profile = await this.readProfile(id, uid);
+    return { ...profile, recent: await readNotes(this.resources, profile.metadata.uid, "people") };
   }
   /** @spec Configured Me accounts identify one human; consolidate identity owners atomically before starting consumers.
    * @spec Preserve the local Me owner when present, otherwise the oldest matching Person. Repeated initialization is a no-op.

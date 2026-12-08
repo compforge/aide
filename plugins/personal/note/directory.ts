@@ -1,8 +1,9 @@
 import type { ResourceReader } from "@compforge/aide-plugin";
 import type { ResourceStorage } from "../../../src/host/resource/storage.ts";
 import { browseNotePage } from "./browse.ts";
-import { NOTE_TYPE, noteName, noteView, type Note, type NoteSpec, type NoteStatus } from "./model.ts";
+import { NOTE_TYPE, noteName, noteView, type Note, type NoteResource, type NoteSpec, type NoteStatus } from "./model.ts";
 
+export type NoteVisibility = (note: NoteResource) => boolean;
 export type NoteRelation = "subject" | "people" | "addresses";
 const DIRECTORY_COUNT = 40, DIRECTORY_CHARS = 8000;
 /** @spec Names discover Notes; IDs read their bodies. Directory budgets are independent of body previews.
@@ -29,8 +30,9 @@ export function noteDirectory(storage: ResourceStorage, uid: string, relation: N
   return projectNoteDirectory(page.items, { total: page.total, query: { [relation]: uid } });
 }
 /** Async readers disclose incomplete coverage without inventing a total; list_notes continues discovery. */
-export async function readNoteDirectory(reader: ResourceReader, uid: string, relation: NoteRelation) {
+export async function readNoteDirectory(reader: ResourceReader, uid: string, relation: NoteRelation, visible?: NoteVisibility) {
   const index = { subject: "recentSubject", people: "recentPeople", addresses: "recentAddresses" }[relation];
   const page = await reader.page<NoteSpec, NoteStatus>(NOTE_TYPE, { namespace: "v1", limit: DIRECTORY_COUNT, direction: "desc", matchIndex: { name: index, value: uid } });
-  return projectNoteDirectory(page.items.map(noteView), { more: !!page.metadata.continue, query: { [relation]: uid } });
+  const items = visible ? page.items.filter(visible) : page.items;
+  return projectNoteDirectory(items.map(noteView), { more: !!page.metadata.continue, query: { [relation]: uid } });
 }

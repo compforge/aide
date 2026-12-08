@@ -1,3 +1,4 @@
+import type { NoteVisibility } from "../note/directory.ts";
 import { Type } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
@@ -12,11 +13,11 @@ type Active = () => Resource<unknown, { execution?: { id: string } | null }>;
  * @case tests/pi-agent.test.ts
  * @link docs/personal/address.md
  */
-export function addressReadTools(addresses: Addresses, active: Active, delivery?: DeliveryCapability): ToolDefinition[] {
+export function addressReadTools(addresses: Addresses, active: Active, delivery?: DeliveryCapability, visible?: NoteVisibility): ToolDefinition[] {
   return [{ name: "list_addresses", label: "Find addresses", description: "Find known communication places and participants. Filter by Person UID. muted blocks automatic sending to the place. Original place is preferred only when suitable for the content. Known participants are partial evidence, not a complete membership roster. Follow continue for more places.",
     parameters: Type.Object({ person: Type.Optional(Type.String()), continue: Type.Optional(Type.String()) }),
     async execute(_id, args) { active(); const query = z.object({ continue: z.string().optional(), person: z.string().optional() }).parse(args); return result(addresses.page(query.continue, query.person)); } },
   { name: "read_address", label: "Read address", description: "Read a communication place, its mute setting, known participants, summary Note and related Note directory. Use read_note for the Note bodies. Use this context to choose where and how to respond. delivery.configured reports the Host route configuration, not external delivery success or authorization. It grants no new authority.", parameters: Type.Object({ address: ref }),
-    async execute(_id, args) { active(); const ref = z.object({ address: AddressRefSchema }).parse(args).address; const { recent: _recent, ...view } = addresses.view(ref); return result({ ...view, notes: addresses.noteDirectory(ref), ...(delivery ? { delivery: delivery(ref) } : {}) }); } },
+    async execute(_id, args) { active(); const ref = z.object({ address: AddressRefSchema }).parse(args).address; const view = addresses.profile(ref); return result({ ...view, notes: await addresses.noteDirectory(ref, visible), ...(delivery ? { delivery: delivery(ref) } : {}) }); } },
   ];
 }

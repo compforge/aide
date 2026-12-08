@@ -55,11 +55,12 @@ export function topicWorld(topic: TopicResource, sessionId: string | undefined, 
     const c = active();
     return readChiefInput(store, c, id, offset, policy.maxChars);
   }, confirm, notes => mailSender.cite(active().status.execution!.id, notes));
+  const visibleNote = domainNoteFilter(store, topic);
   return domainWorld({
-    owner: resourceRef(topic), sessionId, persons, work: new WorkService(store, topicId, log),
+    owner: resourceRef(topic), sessionId, persons, visibleNote, work: new WorkService(store, topicId, log),
     tools: [
       ...tools,
-      ...addressReadTools(new Addresses(store.resources.storage.home), active, ref => store.topics.outputStore.deliveryCapability(ref))
+      ...addressReadTools(new Addresses(store.resources.storage.home), active, ref => store.topics.outputStore.deliveryCapability(ref), visibleNote)
         .map(tool => ({ ...tool, inputOrigins: INPUT_ORIGINS })),
       ...topicTools(store, active, log, inputOrigin),
     ],

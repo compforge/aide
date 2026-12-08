@@ -46,14 +46,14 @@ interface WalkSource {
 // A cursor may include the storage key of a role-filtered row. Keep the traversal
 // position opaque, bind it to its query and view, and expire it on Host restart.
 const cursorKey = randomBytes(32);
-function encodeCursor(frames: Frame[], binding: string) {
+export function encodeCursor(position: string | Frame[], binding: string) {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", cursorKey, iv);
   cipher.setAAD(Buffer.from(binding));
-  const body = Buffer.concat([cipher.update(JSON.stringify(frames)), cipher.final()]);
+  const body = Buffer.concat([cipher.update(JSON.stringify(position)), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
 }
-function decodeCursor(token: string, binding: string): Frame[] {
+export function decodeCursor<T extends string | Frame[]>(token: string, binding: string): T {
   try {
     const data = Buffer.from(token, "base64url");
     const decipher = createDecipheriv("aes-256-gcm", cursorKey, data.subarray(0, 12));
@@ -63,7 +63,7 @@ function decodeCursor(token: string, binding: string): Frame[] {
   } catch { throw new Error("Invalid or expired FS cursor; restart the query"); }
 }
 
-function entryId(item: DirectoryEntry) { return item.ownerRef ? JSON.stringify([item.ownerRef.uid, item.virtualPath]) : item.ref?.uid ?? "/" + item.segment; }
+export function entryId(item: DirectoryEntry) { return item.ownerRef ? JSON.stringify([item.ownerRef.uid, item.virtualPath]) : item.ref?.uid ?? "/" + item.segment; }
 function expandable(item: DirectoryEntry, follow: boolean) {
   return item.entryType === "directory" || (follow && item.entryType === "symlink" && item.targetEntryType === "directory");
 }
@@ -81,7 +81,7 @@ export function walk(source: WalkSource, scope: string, path: string, query: FSQ
   if (query.operation === "rg" && !query.text.trim()) throw new Error("FS text query must be nonempty");
   const root = source.stat(path);
   const binding = JSON.stringify([scope, path, entryId(root), root.entryType, query, depth, followLinks]);
-  const frames = after ? decodeCursor(after, binding) : [];
+  const frames = after ? decodeCursor<Frame[]>(after, binding) : [];
   const pages = new Map<Frame, DirectoryPage>();
   const items: Array<DirectoryEntry & { path: string; depth: number; excerpt?: string }> = [];
   let scanned = 0;
