@@ -43,3 +43,11 @@ Chief 可移动材料或调整子树，Weave 可组织 domain Topic。改变父�
 ### 验收
 
 [接纳测试](../../tests/topic-intake.test.ts)覆盖输入接纳，[归属测试](../../tests/topic-ownership.test.ts)覆盖树调整与并发，[默认主题](../../tests/default-topic.test.ts)和[删除测试](../../tests/topic-delete.test.ts)覆盖保护条件；跨领域组织见 [Weave 场景](../../tests/weave.test.ts)。
+
+## Aide FS 中的 Personal 目录
+
+Personal 的 Topic、Note、Work、Person、Address 和 Output 通过各自的资源定义接入 [Aide FS](../plugin/resource.md#resource-fs)。`/topics` 对应 Gate；`/persons`、`/addresses` 和 `/outputs` 按对象身份列目录。Topic 的 parentRef、Note 的 subject 和 Work 的 Topic 归属仍是各自 CRD 中的事实。组织与内容更新沿用原有资源校验和执行权限。
+
+Agent 用 `ls_nodes` 列目录，用 `read_node` 读对象自身。Route 和 Weave 的视图只展示 Topic。Weave 可并排展开候选主题，分组仍由 `group_topics` 提交。领域 Chief 的当前目录是自己的 Topic，本轮 Input 可以携带材料所在的相对路径。人物或场合下的关联条目、Output 目录都遵守当前角色的范围。
+
+一条以 Topic 为 subject 的 Note 在该主题下有直接条目。Note 的 people、addresses 使人物和场合目录出现指向同一 UID 的软链接；两个入口读到相同正文与引用版本。以 Person 或 Address 为 subject 的 Note 直接归属相应目录。Output 可从 `/outputs` 或所属 Topic 的链接读取，内容和投递状态来自同一个 Output。

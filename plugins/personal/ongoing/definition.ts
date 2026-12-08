@@ -1,3 +1,4 @@
+import { OngoingNode } from "../node/model.ts";
 import type { ResourceDefinition, ResourceValidationContext } from "@compforge/aide-plugin";
 import { equalResourceValue } from "../../../src/resource/value.ts";
 import { requireContentWriter } from "../context-write.ts";
@@ -16,6 +17,7 @@ function validateMatter(matter: OngoingResource, context: ResourceValidationCont
  * @link docs/personal/work.md#ongoing
  */
 export const OngoingDefinition: ResourceDefinition<OngoingSpec, OngoingStatus> = {
+  fs: { open: r => new OngoingNode(r) },
   type: ONGOING_TYPE, schema: { spec: OngoingSpecSchema, status: OngoingStatusSchema },
   validator: {
     create(matter, context) {

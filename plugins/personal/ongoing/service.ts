@@ -9,7 +9,7 @@ import type { TopicResource } from "../topic/model.ts";
 import { DEFAULT_CHECK_INTERVAL_MS, ONGOING_TYPE, OngoingSpecSchema, OngoingStatusSchema, ongoingView, type OngoingSpec, type OngoingStatus } from "./model.ts";
 
 const UpdateSchema = z.object({
-  ongoingId: z.string().min(1).optional(), version: z.string().min(1).optional(), title: OngoingSpecSchema.shape.title.optional(),
+  ongoingId: z.string().min(1).optional(), uid: z.string().min(1).optional(), version: z.string().min(1).optional(), title: OngoingSpecSchema.shape.title.optional(),
   question: OngoingSpecSchema.shape.question.nullable(), checkAt: OngoingStatusSchema.shape.nextCheckAt.nullable(),
   progress: OngoingStatusSchema.shape.progress, outcome: z.string().trim().min(1).max(2000).optional(),
 }).strict();
@@ -43,7 +43,7 @@ export async function upsertOngoing(resources: ResourceClient, actor: TopicResou
     }
   }
   const matter = await readOngoing(resources, actor, args.ongoingId);
-  if (matter.status.closure || matter.metadata.resourceVersion !== args.version) throw new Error("Ongoing closed or version changed; read it again");
+  if ((args.uid && matter.metadata.uid !== args.uid) || matter.status.closure || matter.metadata.resourceVersion !== args.version) throw new Error("Ongoing closed or version changed; read it again");
   if (args.outcome && (args.checkAt || args.question)) throw new Error("Close or schedule Ongoing separately");
   const checkAt = args.outcome || args.checkAt === null ? undefined : args.checkAt ?? matter.status.nextCheckAt;
   const question = args.outcome || args.question === null ? undefined : args.question ?? matter.spec.question;

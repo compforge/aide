@@ -1023,9 +1023,13 @@ test("Weave uses a dedicated native session and commits grouping through its res
   const fixture = await setup(t, (request, index) => {
     assert.match(JSON.stringify(request.messages), /You are Weave/);
     const names = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name).sort();
-    assert.deepEqual(names, ["group_topics", "list_topics", "read_topic"]);
-    if (index === 0) return { tool: "list_topics", args: {} };
-    if (index === 1) return { tool: "group_topics", args: { topics: selected, name: "Deployment investigation", summary: "Related deployment findings" } };
+    assert.deepEqual(names, ["group_topics", "list_topics", "ls_nodes", "read_node", "read_topic"]);
+    if (index === 0) return { tool: "ls_nodes", args: { path: "/topics" } };
+    if (index === 1) {
+      assert.match(JSON.stringify((request.messages as unknown[]).at(-1)), /restart/);
+      return { tool: "ls_nodes", args: { path: "/topics/@" + selected[0]!.uid } };
+    }
+    if (index === 2) return { tool: "group_topics", args: { topics: selected, name: "Deployment investigation", summary: "Related deployment findings" } };
     return { text: "Grouping proposed" };
   });
   const home = join(fixture.config.cwd, "weave-home");

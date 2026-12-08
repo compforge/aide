@@ -125,6 +125,13 @@ export class ResourceStorage {
       if (typeof definition.schema?.spec.parse !== "function" || typeof definition.schema?.status.parse !== "function") {
         throw new Error(`Invalid resource definition: ${key}`);
       }
+      if (definition.fs) {
+        if (typeof definition.fs.open !== "function" || (definition.fs.mountRoot && !definition.fs.catalog)
+          || (definition.fs.catalog !== undefined && !/^[a-z][a-z0-9_-]*$/.test(definition.fs.catalog)))
+          throw new Error(`Invalid resource FS declaration: ${key}`);
+      }
+      if ([...Object.keys(definition.indexes ?? {}), ...Object.keys(definition.orderedIndexes ?? {})].some(n => n.startsWith("aide.fs.")))
+        throw new Error("aide.fs.* indexes are reserved");
       if (definition.printer && (typeof definition.printer.describe !== "function" || typeof definition.printer.summarize !== "function")) throw new Error(`Invalid resource Printer: ${key}`);
       if (definition.retention && (typeof definition.retention.releasedAt !== "function" || typeof definition.retention.references !== "function")) throw new Error(`Invalid resource retention: ${key}`);
     }
@@ -139,7 +146,8 @@ export class ResourceStorage {
     } catch (error) { for (const key of added) this.definitions.delete(key); throw error; }
   }
   private indexVersion(definition: ResourceDefinition): string {
-    return JSON.stringify([1, definition.indexVersion ?? 1, Object.keys(definition.indexes ?? {}).sort(), Object.keys(definition.orderedIndexes ?? {}).sort()]);
+    return JSON.stringify([1, definition.indexVersion ?? 1, Object.keys(definition.indexes ?? {}).sort(), Object.keys(definition.orderedIndexes ?? {}).sort(),
+      ...(definition.fs ? [["fs/v1", definition.fs.catalog, !!definition.fs.mountRoot]] : [])]);
   }
   private markPrepared(scope: string, definition: ResourceDefinition): void {
     this.db.prepare("INSERT INTO resource_index_versions VALUES (?,?,?,?) ON CONFLICT(scope,api_version,kind) DO UPDATE SET version=excluded.version")
@@ -225,6 +233,11 @@ export class ResourceStorage {
     this.preparing = pending;
     try { await pending; } finally { if (this.preparing === pending) this.preparing = undefined; }
   }
+  fsDefinitions(scope: string) {
+    const definitions = [...this.definitions.entries()].filter(([key, d]) => d.fs && JSON.parse(key)[0] === scope).map(([, d]) => d);
+    for (const definition of definitions) this.assertPrepared(scope, definition.type);
+    return definitions;
+  }
   private definitionKey(owner: string, type: ResourceType): string { return JSON.stringify([owner, type.apiVersion, type.kind]); }
   findDefinition(owner: string, type: ResourceType): ResourceDefinition | undefined { return this.definitions.get(this.definitionKey(owner, type)); }
   definition(owner: string, type: ResourceType): ResourceDefinition {
@@ -304,6 +317,16 @@ export class ResourceStorage {
       for (const value of new Set(values(cloneResourceValue(resource)))) {
         if (typeof value !== "string") throw new Error(`Invalid index value: ${name}`);
         this.db.prepare("INSERT INTO resource_indexes VALUES (?,?,?)").run(key, name, value);
+      }
+    }
+    const node = !resource.metadata.deletionTimestamp && definition?.fs?.open(resource);
+    if (node) {
+      const parent = node.parentRef ? "@" + node.parentRef.uid : "/" + (definition!.fs!.catalog ?? "");
+      const add = this.db.prepare("INSERT INTO resource_indexes VALUES (?,?,?)");
+      add.run(key, "aide.fs.parent", parent);
+      add.run(key, "aide.fs.name", node.name);
+      for (const uid of new Set(node.links?.map(ref => ref.uid))) {
+        if ("@" + uid !== parent) add.run(key, "aide.fs.link", "@" + uid);
       }
     }
     this.db.prepare("DELETE FROM resource_ordered_indexes WHERE source=?").run(key);

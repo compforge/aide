@@ -1,3 +1,4 @@
+import { profileNode } from "../node/model.ts";
 import { validateSummary } from "../note/summary.ts";
 import { guardContext } from "../context-write.ts";
 import { ContextFields } from "../context.ts";
@@ -19,7 +20,8 @@ function validate(resource: Readonly<Resource<Person, PersonStatus>>, context: R
     if (owners.some(p => p.metadata.uid !== resource.metadata.uid)) throw new Error("Person identity already belongs to another Person");
   }
 }
-export const PersonDefinition: ResourceDefinition<Person, PersonStatus> = { type: PERSON_TYPE, indexVersion: 2,
+export const PersonDefinition: ResourceDefinition<Person, PersonStatus> = {
+  fs: { catalog: "persons", open: r => profileNode(r) }, type: PERSON_TYPE, indexVersion: 2,
   schema: { spec: PersonSchema, status: z.object({ ...ContextFields, updatedAt: z.string(), updatedBy: z.enum(["user", "chief", "connector"]), participantSources: PersonRefsSchema().optional() }).strict() },
   retention: { releasedAt: () => undefined, references: () => [] },
   orderedIndexes: { summaryReview: r => !r.metadata.deletionTimestamp ? [{ value: "owner", order: r.status.summaryReviewedAt ?? "0" }] : [] },

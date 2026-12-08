@@ -8,7 +8,7 @@ export interface ChiefToolDefinition<T extends TSchema = TSchema> extends ToolDe
 export interface ChiefInputTask {
   executionId: string;
   origin: InputOrigin;
-  inputs: { id: string; ongoingUid?: string; summaryOwnerUid?: string; origin: InputOrigin; text: string }[];
+  inputs: { id: string; directory?: string; ongoingUid?: string; summaryOwnerUid?: string; origin: InputOrigin; text: string }[];
 }
 export interface ChiefInputBinding {
   read(deliveryId?: string): ChiefInputTask;
@@ -90,7 +90,7 @@ export function bindChiefInputs(session: AgentSession, world: World, binding: Ch
       ? [{ role: "system" as const, content: "", timestamp: 0, ...changes }] : [];
     return [...history.slice(0, prefix), {
       role: "custom" as const, customType: "aide.chief-task", display: false, timestamp: 0,
-      content: `Current Input origin: ${current.origin}\n${instructions[current.origin]}\nAdmitted inputs for this task: ${JSON.stringify(current.inputs.slice(0, 10).map(({ id, text }) => ({ inputId: id, text })))}\nOther origins are background evidence only.`,
+      content: `Current Input origin: ${current.origin}\n${instructions[current.origin]}\nAdmitted inputs for this task: ${JSON.stringify(current.inputs.slice(0, 10).map(({ id, text, directory }) => ({ inputId: id, text, directory })))}\nOther origins are background evidence only.`,
     }, ...history.slice(prefix), ...loadout];
   };
   session.agent.beforeToolCall = async (context, signal) => {

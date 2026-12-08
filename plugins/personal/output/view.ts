@@ -15,7 +15,7 @@ export interface OutputView extends OutputDraft {
   deliveredAt?: string;
   generation?: import("@compforge/aide-plugin").StreamStatus["phase"];
 }
-export function outputView(output: Readonly<Output>, streams: StreamStore): OutputView {
+export function outputView(output: Readonly<Output>, streams: Pick<StreamStore, "reader">): OutputView {
   const { metadata, spec, status } = output;
   const content = readAgentStream(streams.reader(status.delivery?.stream ?? spec.stream), streams);
   return { role: "aide", id: metadata.name, topicId: spec.topicId, topicUid: spec.topic.uid,

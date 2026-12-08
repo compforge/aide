@@ -1,3 +1,4 @@
+import { outputNode } from "../node/model.ts";
 import { StreamRefSchema, StreamStatusSchema } from "../../../src/host/stream/definition.ts";
 import { AddressRefSchema } from "../address/model.ts";
 import { canEvictOutput } from "./frequency.ts";
@@ -38,6 +39,7 @@ export const OutputStatusSchema = z.object({
 
 
 export const OutputDefinition: ResourceDefinition<OutputSpec, OutputStatus> = {
+  fs: { catalog: "outputs", open: r => outputNode(r) },
   indexVersion: 4,
   indexes: { work: r => r.spec.work ? [r.spec.work.uid] : [], activeAddress: r => ["pending", "sending", "uncertain"].includes(r.status.phase) ? [...new Set([r.spec.target.uid, r.status.delivery?.address.uid, r.status.waitingAddress?.uid].filter((uid): uid is string => !!uid))] : [], reply: r => r.spec.replyTo ? [r.spec.replyTo.key] : [], address: r => [r.spec.target.uid], pendingAddress: r => ["pending", "sending"].includes(r.status.phase) ? [...new Set([r.spec.target.uid, r.status.delivery?.address.uid, r.status.waitingAddress?.uid].filter((uid): uid is string => !!uid))] : [], pendingReceiver: r => ["pending", "sending"].includes(r.status.phase) ? [...r.status.delivery?.receivers ?? []].map(p => p.uid) : [], topic: r => [r.spec.topic.uid], webEndpoint: r => r.status.delivery && r.status.phase === "delivered" && isChannelAddress(r.status.delivery.target) && r.status.delivery.target.channelId === "web" ? [r.status.delivery.target.endpoint] : [] },
   orderedIndexes: {

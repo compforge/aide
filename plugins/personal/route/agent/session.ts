@@ -1,3 +1,4 @@
+import { directoryTools } from "../../node/tools.ts";
 import { isDomainTopic } from "../../topic/boundary.ts";
 import { identityBackground } from "../../execution/agent/identity.ts";
 import { topicCandidatePage } from "../../background.ts";
@@ -33,7 +34,7 @@ export function routeSession(scope: ExecutionScope, config: PiConfig, store: Sto
       plugins.executionVerbs(route.status.execution.id, {});
       return route;
     };
-    return createRouteAgent({ ...options, config, owner: { ...ref, uid: ref.uid! }, background: identityBackground(persons, () => { active(); return new RouteBackground(store); }), port: {
+    return createRouteAgent({ ...options, config, directory: directoryTools(store, "route", () => { active(); }), owner: { ...ref, uid: ref.uid! }, background: identityBackground(persons, () => { active(); return new RouteBackground(store); }), port: {
       topics: (offset, query, parentUid) => {
         active();
         const page = topicCandidatePage(store, offset, query, parentUid);

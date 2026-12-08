@@ -93,6 +93,7 @@ export type {
   SourceSignal,
 } from "./source.ts";
 
+export type { FSNode, FSReadContext, ResourceFSDefinition } from "./fs.ts";
 export type { Watch } from "./watch.ts";
 
 export type {
