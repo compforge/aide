@@ -20,7 +20,6 @@ import { upsertTopicNote } from "../plugins/personal/topic/state.ts";
 import { TOPIC_TYPE, type TopicResource } from "../plugins/personal/topic/model.ts";
 import { SOURCES } from "../plugins/personal/source/definition.ts";
 import { topicCandidatePage, topicParts, understanding } from "../plugins/personal/background.ts";
-import { searchRootTopics } from "../plugins/personal/weave/candidates.ts";
 import { topicTools } from "../plugins/personal/chief/agent/topic-tools.ts";
 
 function fixture(t: TestContext) {
@@ -101,28 +100,6 @@ test("Topic people use only its own recent Notes and project names without Input
   assert.match(topicParts(f.store, noted, root.spec.id).topic, /recentNotes/);
   const read = await topicTools(f.store, () => noted).find(t => t.name === "read_topic")!.execute("read", {}, undefined, undefined, {} as never);
   assert.match(JSON.stringify(read), /recentNotes/);
-});
-
-test("Weave enriches only page candidates, preserves offsets and separates directory and page fingerprints", async t => {
-  const f = fixture(t), base = await f.aide.topics.ensure("base");
-  const roots = Array.from({ length: 100 }, (_, i) => ({ ...base, metadata: { ...base.metadata, uid: String(i) }, spec: { id: String(i) } }));
-  let calls = 0;
-  const project = () => { calls++; return { items: [], source: "recentNotes" as const, noteCount: 0, omittedPersons: 0 }; };
-  const first = searchRootTopics(roots, undefined, 0, 12, project);
-  assert.equal(calls, 12); assert.equal(first.items.length, 12); assert.equal(first.matchingRootCount, 100);
-  calls = 0;
-  const next = searchRootTopics(roots, undefined, first.nextOffset!, 12, project);
-  assert.equal(calls, 12); assert.equal(next.items[0]!.uid, "12");
-  assert.equal(first.catalogFingerprint, next.catalogFingerprint); assert.notEqual(first.fingerprint, next.fingerprint);
-  const changed = searchRootTopics(roots, undefined, 0, 12, () => ({ ...project(), omittedPersons: 1 }));
-  assert.equal(first.catalogFingerprint, changed.catalogFingerprint); assert.notEqual(first.fingerprint, changed.fingerprint);
-  calls = 0;
-  assert.equal(searchRootTopics(roots, undefined, 100, 12, project).items.length, 0); assert.equal(calls, 0);
-  const large = roots.map(r => ({ ...r, status: { ...r.status, summary: "s".repeat(1200) } }));
-  calls = 0;
-  const bounded = searchRootTopics(large, undefined, 0, 20, project, () => "s".repeat(1200));
-  assert.ok(bounded.items.length < 20); assert.equal(calls, bounded.items.length + 1);
-  assert.equal(bounded.nextOffset, bounded.items.length);
 });
 
 test("Route and Chief query people and recent activity only for the current page", async t => {

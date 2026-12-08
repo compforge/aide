@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import type { FSReadContext, ResourceDefinition } from "@compforge/aide-plugin";
+import { fsUidSegment, type FSReadContext, type ResourceDefinition } from "@compforge/aide-plugin";
 import { ResourceFilesystem } from "../src/host/resource/fs.ts";
 import { ResourceStorage } from "../src/host/resource/storage.ts";
 
@@ -19,7 +19,7 @@ test("FS registration backfills a projection over existing CRDs and dispatches t
   old.register("example", [definition, hidden]);
   for (let i = 0; i < 23; i++) {
     const name = "project-" + i.toString().padStart(2, "0");
-    old.write(name, "example", { object: { ...type, metadata: { uid: name, name, namespace: "v1", creationTimestamp: new Date(0).toISOString(),
+    old.write(name, "example", { object: { ...type, metadata: { uid: i === 0 ? "a/b%2F" : name, name, namespace: "v1", creationTimestamp: new Date(0).toISOString(),
       resourceVersion: "7", generation: 1 }, spec: { label: i <= 1 ? "duplicate" : name }, status: {} } });
   }
   const before = old.db.prepare("SELECT key,data FROM resources ORDER BY key").all();
@@ -37,7 +37,10 @@ test("FS registration backfills a projection over existing CRDs and dispatches t
   assert.equal(second.next, null);
   assert.equal(reads, 0);
   assert.throws(() => fs.read("/projects/duplicate"), /Ambiguous/);
-  assert.equal(JSON.parse(fs.read("/projects/" + first.items[0]!.segment).text).text, first.items[0]!.uid);
+  const segment = fsUidSegment("a/b%2F");
+  assert.equal(segment, "@a%2Fb%252F");
+  assert.equal(first.items[0]!.segment, segment);
+  assert.equal(JSON.parse(fs.read("/projects/" + segment).text).text, "project-00");
   assert.equal(reads, 1);
   assert.throws(() => fs.write("/projects/duplicate", {}), /writer/);
 });

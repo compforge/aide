@@ -459,7 +459,7 @@ test("Replay SDK groups roots and routes subsequent source input to the new root
     const messages = request.messages as Array<{ role: string; content: unknown }>;
     const last = messages.at(-1)!;
     if (JSON.stringify(messages).includes("You are Weave")) {
-      if (last.role !== "tool") return { tool: "list_topics", args: {} };
+      if (last.role !== "tool") return { tool: "ls_nodes", args: { path: "/topics" } };
       const value = JSON.parse(messageText(last.content));
       if (value.items?.length >= 2) {
         assert.ok(value.items.every((item: object) => !("version" in item)));
@@ -1015,44 +1015,79 @@ test("Route exposes only routing, catalog and Input retrieval tools", async t =>
   assert.ok(!JSON.stringify(turn).includes('"unmatched"'), "Routing content must stay out of timing logs");
 });
 
-test("Weave uses a dedicated native session and commits grouping through its restricted tools", { timeout: 20_000 }, async t => {
-  const { ConfigSchema } = await import("../src/config.ts");
-  const { WEAVE_TYPE } = await import("../plugins/personal/weave/model.ts");
-  const { understandingVersion } = await import("../plugins/personal/topic/tree.ts");
-  let selected: { uid: string; version: string }[] = [];
-  const fixture = await setup(t, (request, index) => {
-    assert.match(JSON.stringify(request.messages), /You are Weave/);
-    const names = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name).sort();
-    assert.deepEqual(names, ["group_topics", "list_topics", "ls_nodes", "read_node", "read_topic"]);
-    if (index === 0) return { tool: "ls_nodes", args: { path: "/topics" } };
-    if (index === 1) {
-      assert.match(JSON.stringify((request.messages as unknown[]).at(-1)), /restart/);
-      return { tool: "ls_nodes", args: { path: "/topics/@" + selected[0]!.uid } };
-    }
-    if (index === 2) return { tool: "group_topics", args: { topics: selected, name: "Deployment investigation", summary: "Related deployment findings" } };
-    return { text: "Grouping proposed" };
+for (const related of [true, false]) {
+  test(`Weave explores a reviewed peer outside the batch and ${related ? "groups related" : "keeps independent"} responsibilities`, { timeout: 20_000 }, async t => {
+    const { ConfigSchema } = await import("../src/config.ts");
+    const { WEAVE_TYPE } = await import("../plugins/personal/weave/model.ts");
+    const { candidateVersion } = await import("../plugins/personal/weave/candidates.ts");
+    let candidateUid = "", peerUid = "", peerPath = "";
+    let candidateRead: { uid: string; version: string };
+    const fixture = await setup(t, (request, index) => {
+      const messages = request.messages as Array<{ role: string; content: unknown }>;
+      const last = messages.at(-1)!;
+      if (index === 0) {
+        const names = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name).sort();
+        assert.deepEqual(names, ["group_topics", "ls_nodes", "read_node", "read_topic", "search_topics"]);
+        const activation = JSON.parse(messageText(last.content).split("\n").at(-1)!);
+        assert.deepEqual(activation.candidates.map((c: { path: string }) => c.path), ["/topics/@" + candidateUid]);
+        return { tool: "ls_nodes", args: { path: "/topics" } };
+      }
+      const view = JSON.parse(messageText(last.content));
+      switch (index) {
+        case 1: {
+          const peer = view.items.find((item: { name: string }) => item.name === "Startup investigation");
+          peerUid = peer.uid;
+          peerPath = "/topics/" + peer.segment;
+          return { tool: "ls_nodes", args: { path: peerPath } };
+        }
+        case 2:
+          assert.equal(view.items.length, 1);
+          return { tool: "read_node", args: { path: peerPath + "/" + view.items[0].segment } };
+        case 3: {
+          const summary = JSON.parse(view.text).summary;
+          if (summary === "Company formation and incorporation filings") return { text: "These domains have distinct responsibilities" };
+          assert.equal(summary, "Model loading and first request latency");
+          return { tool: "read_topic", args: { uid: candidateUid } };
+        }
+        case 4:
+          assert.equal(view.uid, candidateUid);
+          candidateRead = { uid: view.uid, version: view.version };
+          return { tool: "read_topic", args: { uid: peerUid } };
+        case 5:
+          assert.equal(view.uid, peerUid);
+          return { tool: "group_topics", args: { topics: [candidateRead], parent: { uid: view.uid, version: view.version } } };
+        default:
+          assert.equal(view.state, "grouped");
+          return { text: "Reviewed the domain boundary" };
+      }
+    });
+    const home = join(fixture.config.cwd, "weave-home");
+    const aide: Aide = new Aide(home, { cwd: fixture.config.cwd, timezone: "UTC",
+      config: ConfigSchema.parse({ plugins: { personal: { weave: { intervalMs: 1000 } } } }),
+      defaultHarnessConfig: { id: "default", harness: "pi" },
+      createAdapter: (target, ports) => createHarnessAdapter(target, { ...ports, targetConfig: { harness: target.harness },
+        weaveSession: aide.weaveSession(ports.scope, fixture.config.config) }),
+    }, pino({ level: "silent" }));
+    t.after(() => aide.close());
+    const client = aide.runtime.plugins.resourceClient("personal");
+    const candidate = await aide.topics.ensure("candidate", undefined, "Model startup latency");
+    candidateUid = candidate.metadata.uid;
+    const peer = await aide.topics.ensure("peer", undefined, "Startup investigation");
+    const child = await aide.topics.ensure("detail", undefined, "Startup evidence");
+    const nested = await client.replace(child, { ...child.spec, parentRef: resourceRef(peer) }, child.status);
+    await patchSummary(client, nested, { summary: related ? "Model loading and first request latency" : "Company formation and incorporation filings" });
+    const current = aide.topics.resource("peer")!;
+    await client.patchStatus(current, { weaveReview: { version: candidateVersion(current), at: new Date().toISOString() } });
+    await aide.start(); await aide.settled();
+    assert.equal(aide.topics.resource("candidate")!.spec.parentRef!.uid, related ? peer.metadata.uid : candidate.spec.parentRef!.uid);
+    assert.equal(fixture.requests.length, related ? 7 : 4);
+    const weave = (await client.list<Record<string, never>, import("../plugins/personal/weave/model.ts").WeaveStatus>(WEAVE_TYPE))[0]!;
+    assert.equal(weave.status.agent?.harness, "weave");
+    assert.ok(weave.status.agent?.sessionId);
+    assert.equal(weave.status.execution, null);
+    assert.equal(aide.outputs().length, 0);
   });
-  const home = join(fixture.config.cwd, "weave-home");
-  const aide: Aide = new Aide(home, { cwd: fixture.config.cwd, timezone: "UTC",
-    config: ConfigSchema.parse({ plugins: { personal: { weave: { intervalMs: 1000 } } } }),
-    defaultHarnessConfig: { id: "default", harness: "pi" },
-    createAdapter: (target, ports) => createHarnessAdapter(target, { ...ports, targetConfig: { harness: target.harness },
-      weaveSession: aide.weaveSession(ports.scope, fixture.config.config) }),
-  }, pino({ level: "silent" }));
-  t.after(() => aide.close());
-  for (const id of ["deployment", "restart"]) {
-    const topic = await aide.topics.ensure(id);
-    selected.push({ uid: topic.metadata.uid, version: understandingVersion(topic) });
-  }
-  await aide.start(); await aide.settled();
-  assert.equal(aide.topics.list().filter(t => !isDomainTopic({ spec: t })).length, 2);
-  const weave = (await aide.runtime.plugins.resourceClient("personal").list<Record<string, never>, import("../plugins/personal/weave/model.ts").WeaveStatus>(WEAVE_TYPE))[0]!;
-  assert.equal(weave.status.agent?.harness, "weave");
-  assert.ok(weave.status.agent?.sessionId);
-  assert.equal(weave.status.execution, null);
-  assert.equal(aide.outputs().length, 0);
-});
-
+}
 
 /** @case The Secretary seals a Deferred Batch while Chief is busy, then gives the next free turn to Immediate business. */
 test("Busy Chief accepts Immediate business directly while Secretary seals a Batch", { timeout: 20_000 }, async t => {

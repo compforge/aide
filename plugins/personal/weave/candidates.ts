@@ -1,21 +1,21 @@
-import { previewSummaryParts } from "../note/summary.ts";
-import { isDomainTopic } from "../topic/boundary.ts";
-import { previewNoteReference, type NoteReference } from "../note/model.ts";
-import type { TopicPersons } from "../topic/persons.ts";
 import { createHash } from "node:crypto";
-import type { TopicResource } from "../topic/model.ts";
+import { fsUidSegment, type ResourceValidationContext } from "@compforge/aide-plugin";
+import { previewNoteReference } from "../note/model.ts";
+import { previewSummaryParts, summaryText, type summaryContent } from "../note/summary.ts";
+import { TOPIC_TYPE, type TopicResource, type TopicSpec, type TopicStatus } from "../topic/model.ts";
 import { summaryVersion } from "../topic/tree.ts";
 import { topicPage } from "../background.ts";
 
-export function weaveCandidates(topics: readonly TopicResource[]) {
-  return topics.filter(t => !t.metadata.deletionTimestamp && isDomainTopic(t) && !t.spec.default)
-    .sort((a, b) => (a.status.lastInputAt ?? a.metadata.creationTimestamp).localeCompare(b.status.lastInputAt ?? b.metadata.creationTimestamp) || a.metadata.uid.localeCompare(b.metadata.uid));
+function domainEntry(topic: TopicResource) {
+  return { uid: topic.metadata.uid, name: (topic.spec.name ?? topic.spec.id).slice(0, 200),
+    path: "/topics/" + fsUidSegment(topic.metadata.uid) };
 }
+
 /** @why Review receipts depend on the candidate-view contract as well as Topic understanding.
  * Changing this contract invalidates old checks once, without repeatedly resetting scan progress.
  * @case tests/weave.test.ts
  */
-const REVIEW_CONTRACT = "root-catalog-v3";
+const REVIEW_CONTRACT = "topic-fs-v1";
 export function candidateVersion(topic: TopicResource) {
   return createHash("sha256").update(JSON.stringify([REVIEW_CONTRACT, topic.spec.name, summaryVersion(topic), topic.status.organization])).digest("hex");
 }
@@ -24,18 +24,25 @@ export function candidateVersion(topic: TopicResource) {
  * @spec Scan progress measures the actual bounded snapshot supplied to inference, never the requested page size.
  * @link docs/personal/weave.md
  */
-export function candidatePage(roots: readonly TopicResource[], offset: number, limit: number, persons?: (topic: TopicResource) => TopicPersons, summary: (topic: TopicResource) => string = () => "", references?: (topic: TopicResource) => readonly NoteReference[] | undefined) {
-  return topicPage(roots, t => { const parts = references?.(t);
-    const note = parts?.length === 1 ? parts[0] : undefined;
-    return { uid: t.metadata.uid, name: t.spec.name?.slice(0, 200), summary: summary(t).slice(0, 1200), summaryUid: note?.uid, summaryNote: previewNoteReference(note), summaryNotes: previewSummaryParts(parts, 1200),
-    ...(persons ? { persons: persons(t) } : {}), lastInputAt: t.status.lastInputAt, organization: t.status.organization }; }, offset, limit);
+export function candidatePage(topics: readonly TopicResource[], limit: number, summary: (topic: TopicResource) => ReturnType<typeof summaryContent> | undefined) {
+  return topicPage(topics, topic => {
+    const content = summary(topic);
+    return { ...domainEntry(topic), summary: content?.summary.slice(0, 1200) ?? "",
+      summaryUid: content?.summaryUid, summaryNote: previewNoteReference(content?.summaryNote), summaryNotes: previewSummaryParts(content?.summaryNotes, 1200),
+      lastInputAt: topic.status.lastInputAt, organization: topic.status.organization };
+  }, 0, limit);
 }
 
-/** @spec Search counts describe matching roots, independently of the global catalog and pending review batch.
+/** @spec Each search inspects one indexed page, including when it has no matches.
  * @case tests/weave.test.ts
  */
-export function searchRootTopics(roots: readonly TopicResource[], query: string | undefined, offset: number, limit: number, persons?: (topic: TopicResource) => TopicPersons, summary: (topic: TopicResource) => string = () => "", references?: (topic: TopicResource) => readonly NoteReference[] | undefined) {
-  const matching = roots.filter(t => !query || [t.spec.name, summary(t)].join(" ").toLowerCase().includes(query.toLowerCase()));
-  const { total: matchingRootCount, ...page } = candidatePage(matching, offset, limit, persons, summary, references);
-  return { rootCount: roots.length, matchingRootCount, query: query ?? null, ...page };
+export function searchDomains(resources: Pick<ResourceValidationContext, "page">, query: string, limit: number, after?: string) {
+  const term = query.trim().toLowerCase();
+  if (!term) throw new Error("Enter a keyword or browse /topics with ls_nodes");
+  const page = resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
+    matchIndex: { name: "weaveRoot", value: "root" }, limit, continue: after, consistency: "live",
+  });
+  const items = page.items.filter(topic => (topic.spec.name ?? topic.spec.id).toLowerCase().includes(term)
+    || summaryText(resources, topic).toLowerCase().includes(term)).map(domainEntry);
+  return { items, scanned: page.items.length, next: page.metadata.continue || null };
 }
