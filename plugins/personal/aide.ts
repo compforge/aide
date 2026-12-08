@@ -17,7 +17,6 @@ import { inputIdentity } from "./input/identity.ts";
 import { observeMentionedPeople, type LarkMention } from "./person/mentions.ts";
 import { workPhase } from "./work/status.ts";
 import { commitStatus, patchStatus } from "./status.ts";
-import { weavePolicy } from "./weave/config.ts";
 import { weaveSession } from "./weave/agent/session.ts";
 import { WEAVE_TYPE } from "./weave/model.ts";
 import { inputPreview } from "./input/prompt.ts";
@@ -93,7 +92,7 @@ export class Personal {
   }
 
   weaveSession(scope: ExecutionScope, config: PiConfig): PiSessionFactory {
-    return weaveSession(scope, config, this.store, this.plugins, topicPolicy(this.options.topic).maxChars, weavePolicy(this.options.weave).batchSize, this.options.persons);
+    return weaveSession(scope, config, this.store, this.plugins, topicPolicy(this.options.topic).maxChars, this.options.persons);
   }
 
   routineSession(scope: ExecutionScope, config: PiConfig): PiSessionFactory {

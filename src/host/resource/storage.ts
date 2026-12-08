@@ -126,7 +126,8 @@ export class ResourceStorage {
         throw new Error(`Invalid resource definition: ${key}`);
       }
       if (definition.fs) {
-        if (typeof definition.fs.open !== "function" || (definition.fs.mountRoot && !definition.fs.catalog)
+        if (typeof definition.fs.open !== "function" || (definition.fs.entryType !== undefined && !["directory", "file"].includes(definition.fs.entryType))
+          || (definition.fs.mountRoot && (!definition.fs.catalog || definition.fs.entryType === "file"))
           || (definition.fs.catalog !== undefined && !/^[a-z][a-z0-9_-]*$/.test(definition.fs.catalog)))
           throw new Error(`Invalid resource FS declaration: ${key}`);
       }

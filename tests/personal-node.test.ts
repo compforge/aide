@@ -37,6 +37,12 @@ test("Peer catalogs, Note links, and Output links resolve one original record in
   assert.equal(link.kind, "Symlink");
   assert.equal(items.filter(e => e.name === "person summary").length, 1);
   assert.equal(items.find(e => e.name === "person summary")!.kind, "Note");
+  const alias = profile + "/" + link.segment;
+  assert.equal(dir.stat(alias).entryType, "symlink");
+  assert.equal(dir.stat(alias, true).ref?.uid, link.uid);
+  assert.equal(dir.stat(alias, true).entryType, "file");
+  assert.equal(dir.rg(alias, "evidence").items.length, 0);
+  assert.equal(dir.rg(alias, "evidence", { followLinks: true }).items[0]?.ref?.uid, link.uid);
   const original = dir.read("/topics/Example/" + link.segment);
   assert.deepEqual(dir.read("/topics/Example/first-hand evidence"), original);
   assert.equal(JSON.parse(original.text).citation.version, JSON.parse(original.text).version);
@@ -50,6 +56,8 @@ test("Peer catalogs, Note links, and Output links resolve one original record in
   assert.equal(dir.read(addressPath + "/" + viaAddress.segment).ref.uid, viaAddress.uid);
   const domain = new NodeDirectory(aide.personal.store, "domain", topic);
   assert.deepEqual(domain.ls("/topics").items.map(e => e.uid), [topic.metadata.uid]);
+  assert.ok(!domain.rg("/topics", "other evidence").items.length);
+  assert.ok(!domain.find(profile, { name: "other evidence" }).items.length);
   assert.ok(!domain.ls(profile).items.some(e => e.name === "other evidence"));
   const mail = composeMail(aide.topics.outputStore, "fixture", "report", {
     topic: resourceRef(topic), topicId: topic.spec.id, target: webAddress("example"), content: { kind: "text", text: "result" },

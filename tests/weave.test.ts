@@ -1,3 +1,4 @@
+import { NodeDirectory } from "../plugins/personal/node/directory.ts";
 import { topicTools } from "../plugins/personal/chief/agent/topic-tools.ts";
 import { reclamationVersion } from "../plugins/personal/topic/retention.ts";
 import { selectChiefIntake } from "../plugins/personal/secretary/intake.ts";
@@ -14,7 +15,7 @@ import { runInput } from "../plugins/personal/execution/loop.ts";
 import { preparedInputs as nextInputs } from "../plugins/personal/chief/queue.ts";
 import { InputAttention } from "../plugins/personal/input/model.ts";
 import { registerWeave } from "../plugins/personal/weave/reconcile.ts";
-import { candidatePage, candidateVersion, searchDomains } from "../plugins/personal/weave/candidates.ts";
+import { candidatePage, candidateVersion } from "../plugins/personal/weave/candidates.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
@@ -297,7 +298,7 @@ test("Weave retains independent child Notes without copying them into the parent
   const a = await f.aide.topics.ensure("noted-a"), b = await f.aide.topics.ensure("noted-b");
   await seedNotes(f.resources, a, [{ id: "evidence", text: "Child evidence" }]);
   const currentA = f.aide.topics.resource("noted-a")!;
-  for (const page of [candidatePage([currentA], 12, () => undefined), searchDomains(f.aide.topics.resources, "noted-a", 12)]) {
+  for (const page of [candidatePage([currentA], 12, () => undefined), new NodeDirectory(f.aide.personal.store, "weave", currentA).find("/topics", { name: "noted-a", depth: 1 })]) {
     assert.equal(page.items[0]!.uid, currentA.metadata.uid);
     assert.equal("version" in page.items[0]!, false, "Discovery cannot supply a version that omits unread Notes");
   }
@@ -315,7 +316,7 @@ test("Weave replaces legacy checks and sessions without repeatedly resetting cov
   const roots = await Promise.all(["one", "two", "three"].map(key => ensureSourceTopic(f.resources, key, key)));
   const at = "2000-01-01T00:00:00.000Z";
   const legacy = Object.fromEntries(roots.map(topic => [topic.metadata.uid, { at,
-    version: createHash("sha256").update(JSON.stringify(["root-catalog-v3", topic.spec.name, summaryVersion(topic), topic.status.organization])).digest("hex") }]));
+    version: createHash("sha256").update(JSON.stringify(["topic-fs-v1", topic.spec.name, summaryVersion(topic), topic.status.organization])).digest("hex") }]));
   await f.mark(legacy);
   await f.resources.patchStatus(await f.weave(), { agent: { harness: "weave", sessionId: "obsolete-rules" } });
   let reconcile!: (execution: any, owner: any) => Promise<unknown>;
@@ -366,8 +367,7 @@ test("Weave distinguishes a single candidate from its catalog and extends an exi
     assert.equal(batch.pendingCount, 1);
     assert.deepEqual(batch.candidates.map((c: any) => c.uid), [candidate.metadata.uid]);
     assert.equal(batch.candidates[0].path, "/topics/@" + candidate.metadata.uid);
-    const found = searchDomains(f.aide.topics.resources, "Shared subject", 12);
-    assert.equal(found.scanned, 3);
+    const found = new NodeDirectory(f.aide.personal.store, "weave", candidate).find("/topics", { name: "Shared subject", depth: 1 });
     assert.equal(found.next, null);
     assert.deepEqual(found.items.map(c => c.uid), [parent.metadata.uid]);
     await groupTopics(f.resources, await f.weave(), { topics: [{ uid: candidate.metadata.uid, version: understandingVersion(f.refresh(candidate)) }],
@@ -463,17 +463,31 @@ test("Weave keyword search advances across empty index pages and matches summary
   }).items;
   const last = roots.at(-1)!;
   await patchSummary(f.resources, last, { summary: "Model weights load on startup" });
-  assert.throws(() => searchDomains(store, "  ", 2), /keyword/);
-  const first = searchDomains(store, "weights", 2);
-  assert.equal(first.scanned, 2);
-  assert.deepEqual(first.items, []);
-  assert.ok(first.next);
-  const second = searchDomains(store, "weights", 2, first.next);
-  assert.equal(second.scanned, 2);
-  assert.deepEqual(second.items, []);
-  assert.ok(second.next);
-  const final = searchDomains(store, "weights", 2, second.next);
-  assert.equal(final.scanned, 1);
-  assert.deepEqual(final.items.map(item => item.path), ["/topics/@" + last.metadata.uid]);
-  assert.equal(final.next, null);
+  const dir = new NodeDirectory(f.aide.personal.store, "weave", last);
+  assert.throws(() => dir.rg("/topics", "  "), /nonempty/);
+  let page = dir.rg("/topics", "weights", { limit: 2, depth: 1 });
+  assert.deepEqual(page.items, []);
+  const paths: string[] = [];
+  while (page.next) {
+    page = dir.rg("/topics", "weights", { limit: 2, depth: 1, after: page.next });
+    assert.ok(page.scanned <= 2);
+    paths.push(...page.items.map(item => item.path));
+  }
+  assert.deepEqual(paths, ["/topics/@" + last.metadata.uid]);
+});
+
+test("Weave FS evidence fences changed Notes at read continuation and grouping", async t => {
+  const f = fixture(t); await f.initialize();
+  const a = await ensureSourceTopic(f.resources, "evidence-a", "A");
+  const b = await ensureSourceTopic(f.resources, "evidence-b", "B");
+  const dir = new NodeDirectory(f.aide.personal.store, "weave", a);
+  const first = dir.read("/topics/A"), parent = dir.read("/topics/B");
+  await seedNotes(f.resources, a, [{ id: "new", text: "Changed since inspection" }]);
+  assert.throws(() => dir.read("/topics/A", 0, first.contentVersion), /version changed/);
+  assert.ok(dir.read("/topics/A").text.includes("Changed since inspection"));
+  await assert.rejects(groupTopics(f.resources, await f.weave(), {
+    topics: [{ uid: a.metadata.uid, version: first.contentVersion }],
+    parent: { uid: b.metadata.uid, version: parent.contentVersion },
+  }, 4000), /understanding changed/);
+  assert.equal(f.refresh(a).spec.parentRef?.uid, a.spec.parentRef?.uid);
 });
