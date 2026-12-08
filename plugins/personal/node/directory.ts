@@ -1,7 +1,12 @@
 import { fsUidSegment, type ResourceRef } from "@compforge/aide-plugin";
 import { ResourceFilesystem } from "../../../src/host/resource/fs.ts";
 import { resourceRef } from "../input/state.ts";
-import { type TopicResource } from "../topic/model.ts";
+import { notes } from "../note/query.ts";
+import { ownerSummary, summaryText } from "../note/summary.ts";
+import { topicPersons } from "../topic/persons.ts";
+import { understandingVersion } from "../topic/tree.ts";
+import { isDomainTopic } from "../topic/boundary.ts";
+import { TOPIC_TYPE, type TopicResource } from "../topic/model.ts";
 import type { Store } from "../work/store.ts";
 
 export type DirectoryRole = "route" | "weave" | "gate" | "domain";
@@ -27,7 +32,21 @@ export class NodeDirectory extends ResourceFilesystem {
   constructor(store: Store, role: DirectoryRole, cwd: TopicResource) {
     const topicsOnly = role === "route" || role === "weave";
     super(store.resources.storage, store.resources.scope, { resources: store.resources, streams: store.topics.outputStore.streams }, {
-      cwd: resourceRef(cwd),
+      cwd: resourceRef(cwd), view: role,
+      project(resource) {
+        if (role !== "weave" || resource.kind !== TOPIC_TYPE.kind || resource.apiVersion !== TOPIC_TYPE.apiVersion) return;
+        const topic = resource as TopicResource;
+        if (!isDomainTopic(topic) || topic.spec.default) return;
+        return {
+          searchText: () => summaryText(store.resources, topic),
+          read() {
+            const recent = notes(store.resources, topic.metadata.uid);
+            return { version: understandingVersion(topic, recent), content: {
+              name: topic.spec.name, ...ownerSummary(store.resources, topic), recent, persons: topicPersons(store, topic, recent), organization: topic.status.organization,
+            } };
+          },
+        };
+      },
       catalog: name => !topicsOnly || name === "topics",
       readable: entry => role === "gate" || entry.ref.kind !== "Topic" || entry.parent !== "/topics",
       visible(entry, fs) {

@@ -19,11 +19,15 @@ export interface FSNode<W = unknown> {
   readonly parentRef: ResourceOwnerReference | null;
   readonly links?: readonly ResourceOwnerReference[];
   read(context: FSReadContext): unknown;
+  /** Text available to content search in the current readable view. */
+  searchText?(context: FSReadContext): string;
   write?(client: ResourceClient, command: W): Promise<unknown>;
 }
 export interface ResourceFSDefinition<S, T> {
   /** Directory for resources without a parent. A singleton root can itself serve this directory. */
   readonly catalog?: string;
+  /** Resource nodes are browsable directories by default. Leaf kinds may declare file. */
+  readonly entryType?: "directory" | "file";
   readonly mountRoot?: boolean;
   open(resource: Readonly<Resource<S, T>>): FSNode | undefined;
 }

@@ -31,7 +31,7 @@ export const replayTools = new Set([
  */
 export function restrictSession(session: AgentSession, harness?: string) {
   session.setActiveToolsByName(session.getAllTools().map(t => t.name).filter(name => replayTools.has(name)
-    || (harness === "weave" && ["ls_nodes", "read_node", "search_topics"].includes(name))));
+    || (harness === "weave" && ["ls_nodes", "read_node", "stat_node", "tree_nodes", "find_nodes", "rg_nodes"].includes(name))));
   return session;
 }
 
