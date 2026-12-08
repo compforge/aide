@@ -99,3 +99,41 @@ test("Recursive FS queries respect link cycles, live visibility and a view's sea
   assert.throws(() => fs.tree("/groups", { after: first.next!, depth: 5 }), /unavailable/);
   assert.deepEqual(fs.tree("/groups").items.map(i => i.name), ["groups", "a"]);
 });
+
+test("Virtual files and grouped children use one traversal and defer explicit node stat", t => {
+  const home = mkdtempSync(join(tmpdir(), "aide-fs-layout-"));
+  const store = new ResourceStorage(home);
+  t.after(() => { store.db.close(); rmSync(home, { recursive: true, force: true }); });
+  const type = { apiVersion: "example.dev/v1", kind: "Folder" };
+  const parent = { ...type, uid: "root", name: "root", namespace: "v1" as const };
+  const schema = { spec: z.object({}), status: z.object({}) };
+  let stats = 0, bodies = 0;
+  const root: ResourceDefinition<{}, {}> = { type, schema, fs: { catalog: "folders", directories: { archive: [], "archive/records": ["Record"] },
+    open: () => ({ name: "root", parentRef: null, read: () => "root", stat: () => { stats++; return { label: "primary" }; },
+      files: { "index.txt": { searchable: true, version: "v1", read: () => { bodies++; return { text: "Overview" }; } } } }) } };
+  const record: ResourceDefinition<{}, {}> = { type: { ...type, kind: "Record" }, schema, fs: { entryType: "file",
+    open: r => ({ parentRef: parent, name: r.metadata.name, read: () => "record" }) } };
+  store.register("example", [root, record]);
+  for (const [definition, name] of [[root, "root"], [record, "record"]] as const) {
+    store.write(name, "example", { object: { ...definition.type, metadata: { name, uid: name, namespace: "v1", creationTimestamp: new Date(0).toISOString(),
+      resourceVersion: "1", generation: 1 }, spec: {}, status: {} } });
+  }
+  const fs = new ResourceFilesystem(store, "example", { resources: {} as FSReadContext["resources"], streams: { reader() { throw new Error("unused"); } } });
+  const rootPath = "/folders/@root";
+  const paths: string[] = [];
+  let next: string | null = null;
+  do {
+    const page = fs.tree(rootPath, { depth: 4, limit: 1, after: next ?? undefined });
+    paths.push(...page.items.map(e => e.path)); next = page.next;
+  } while (next);
+  assert.deepEqual(paths, [rootPath, rootPath + "/archive", rootPath + "/archive/records", rootPath + "/archive/records/@record", rootPath + "/index.txt"]);
+  assert.equal(fs.find(rootPath, { kind: "Record" }).items.length, 1);
+  assert.equal(stats, 0); assert.equal(bodies, 0);
+  const info = fs.stat(rootPath);
+  assert.deepEqual("metadata" in info && info.metadata, { label: "primary" });
+  assert.equal(stats, 1);
+  assert.equal(fs.rg(rootPath, "overview").items[0]?.path, rootPath + "/index.txt");
+  assert.equal(bodies, 1);
+  assert.equal(fs.read(rootPath + "/@record").text, fs.read(rootPath + "/archive/records/@record").text);
+  assert.throws(() => fs.read(rootPath + "/archive/@record"), /unavailable/);
+});

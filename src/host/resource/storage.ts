@@ -126,6 +126,13 @@ export class ResourceStorage {
         throw new Error(`Invalid resource definition: ${key}`);
       }
       if (definition.fs) {
+        const dirs = definition.fs.directories ?? {};
+        for (const [path, kinds] of Object.entries(dirs)) {
+          const parent = path.split("/").slice(0, -1).join("/");
+          if (definition.fs.entryType === "file" || !path.split("/").every(s => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(s))
+            || (parent && !Object.hasOwn(dirs, parent)) || !Array.isArray(kinds) || kinds.some(kind => typeof kind !== "string" || !kind))
+            throw new Error(`Invalid virtual directory declaration: ${path}`);
+        }
         if (typeof definition.fs.open !== "function" || (definition.fs.entryType !== undefined && !["directory", "file"].includes(definition.fs.entryType))
           || (definition.fs.mountRoot && (!definition.fs.catalog || definition.fs.entryType === "file"))
           || (definition.fs.catalog !== undefined && !/^[a-z][a-z0-9_-]*$/.test(definition.fs.catalog)))
@@ -148,7 +155,7 @@ export class ResourceStorage {
   }
   private indexVersion(definition: ResourceDefinition): string {
     return JSON.stringify([1, definition.indexVersion ?? 1, Object.keys(definition.indexes ?? {}).sort(), Object.keys(definition.orderedIndexes ?? {}).sort(),
-      ...(definition.fs ? [["fs/v1", definition.fs.catalog, !!definition.fs.mountRoot]] : [])]);
+      ...(definition.fs ? [["fs/v2", definition.fs.catalog, !!definition.fs.mountRoot]] : [])]);
   }
   private markPrepared(scope: string, definition: ResourceDefinition): void {
     this.db.prepare("INSERT INTO resource_index_versions VALUES (?,?,?,?) ON CONFLICT(scope,api_version,kind) DO UPDATE SET version=excluded.version")
@@ -326,6 +333,11 @@ export class ResourceStorage {
       const add = this.db.prepare("INSERT INTO resource_indexes VALUES (?,?,?)");
       add.run(key, "aide.fs.parent", parent);
       add.run(key, "aide.fs.name", node.name);
+      for (const name of Object.keys(node.files ?? {})) {
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || Object.hasOwn(definition!.fs!.directories ?? {}, name))
+          throw new Error(`Invalid virtual file name: ${name}`);
+        add.run(key, "aide.fs.file", name);
+      }
       for (const uid of new Set(node.links?.map(ref => ref.uid))) {
         if ("@" + uid !== parent) add.run(key, "aide.fs.link", "@" + uid);
       }

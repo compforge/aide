@@ -1,3 +1,5 @@
+import { recentActivity } from "../route/activity.ts";
+import { digest } from "../identity.ts";
 import { fsUidSegment, type ResourceRef } from "@compforge/aide-plugin";
 import { ResourceFilesystem } from "../../../src/host/resource/fs.ts";
 import { resourceRef } from "../input/state.ts";
@@ -34,8 +36,16 @@ export class NodeDirectory extends ResourceFilesystem {
     super(store.resources.storage, store.resources.scope, { resources: store.resources, streams: store.topics.outputStore.streams }, {
       cwd: resourceRef(cwd), view: role,
       project(resource) {
-        if (role !== "weave" || resource.kind !== TOPIC_TYPE.kind || resource.apiVersion !== TOPIC_TYPE.apiVersion) return;
+        if (!topicsOnly || resource.kind !== TOPIC_TYPE.kind || resource.apiVersion !== TOPIC_TYPE.apiVersion) return;
         const topic = resource as TopicResource;
+        if (role === "route") return {
+          searchText: () => summaryText(store.resources, topic),
+          read() {
+            const content = { name: topic.spec.name ?? topic.spec.id, routable: isDomainTopic(topic), default: !!topic.spec.default,
+              ...ownerSummary(store.resources, topic), persons: topicPersons(store, topic), recent: recentActivity(store, topic) };
+            return { content, version: digest(content) };
+          },
+        };
         if (!isDomainTopic(topic) || topic.spec.default) return;
         return {
           searchText: () => summaryText(store.resources, topic),
@@ -47,15 +57,24 @@ export class NodeDirectory extends ResourceFilesystem {
           },
         };
       },
-      catalog: name => !topicsOnly || name === "topics",
+      catalog: name => !topicsOnly || name === "topics" || (role === "route" && name === "inputs"),
+      virtual: (owner, path, type) => {
+        if ((topicsOnly || role === "domain") && owner.parent === "/topics") return false;
+        if (!topicsOnly || type === "file") return true;
+        return role === "route" && path === "inputs";
+      },
       readable: entry => role === "gate" || entry.ref.kind !== "Topic" || entry.parent !== "/topics",
       visible(entry, fs) {
+        if (role === "route" && entry.ref.kind === "Input") {
+          const input = store.topics.inputStore.get(entry.ref.name);
+          return !!input && input.metadata.uid === entry.ref.uid && !input.status.route?.completedAt;
+        }
         if (topicsOnly) {
           if (entry.ref.kind !== "Topic") return false;
           return role !== "weave" || !store.topics.byRef(entry.ref)?.spec.default;
         }
         if (role === "gate" || entry.ref.kind === "Person" || entry.ref.kind === "Address" || entry.parent === "/topics") return true;
-        if (entry.ref.kind === "Output") return fs.linkParents(entry).some(uid => {
+        if (entry.ref.kind === "Output" || entry.ref.kind === "Input") return fs.linkParents(entry).some(uid => {
           const topic = fs.entry(uid);
           return topic && fs.contains(topic, cwd.metadata.uid);
         });

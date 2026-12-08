@@ -1,3 +1,5 @@
+import { fsUidSegment } from "@compforge/aide-plugin";
+import { NodeDirectory } from "./node/directory.ts";
 import { noteDirectory, projectNoteDirectory } from "./note/directory.ts";
 import { isDomainTopic } from "./topic/boundary.ts";
 import { previewNoteReference } from "./note/model.ts";
@@ -8,7 +10,7 @@ import { recentActivity } from "./route/activity.ts";
 import { createHash } from "node:crypto";
 import type { Store } from "./work/store.ts";
 import type { TopicResource } from "./topic/model.ts";
-import { TOPIC_TYPE } from "./topic/model.ts";
+import { GATE_TOPIC_ID, TOPIC_TYPE } from "./topic/model.ts";
 import { toWork, type WorkResource } from "./work/resources.ts";
 import type { ContextView } from "./context.ts";
 
@@ -38,12 +40,14 @@ export function topicCandidates(store: Store, query?: string, parentUid?: string
 }
 
 export function topicCandidatePage(store: Store, offset = 0, query?: string, parentUid?: string) {
-  return topicPage(topicCandidates(store, query, parentUid), c => {
-    const recent = recentActivity(store, c);
-    const summary = ownerSummary(store.resources, c);
-    return { uid: c.metadata.uid, persons: topicPersons(store, c), ...(c.spec.name ? { name: preview(c.spec.name, 200) } : {}), default: !!c.spec.default,
-      ...(summary.summary ? { summary: preview(summary.summary, 2000), summaryUid: summary.summaryUid, summaryNotes: previewSummaryParts(summary.summaryNotes, 2000), summaryNote: previewNoteReference(summary.summaryNote) } : {}), ...(recent.length ? { recent } : {}) };
-  }, offset);
+  return topicPage(topicCandidates(store, query, parentUid), c => candidatePreview(store, c), offset);
+}
+
+function candidatePreview(store: Store, c: TopicResource) {
+  const recent = recentActivity(store, c);
+  const summary = ownerSummary(store.resources, c);
+  return { uid: c.metadata.uid, persons: topicPersons(store, c), ...(c.spec.name ? { name: preview(c.spec.name, 200) } : {}), default: !!c.spec.default,
+    ...(summary.summary ? { summary: preview(summary.summary, 2000), summaryUid: summary.summaryUid, summaryNotes: previewSummaryParts(summary.summaryNotes, 2000), summaryNote: previewNoteReference(summary.summaryNote) } : {}), ...(recent.length ? { recent } : {}) };
 }
 
 /** A page is bounded by both count and serialized size; nextOffset never silently drops candidates. */
@@ -71,7 +75,16 @@ export function topicPage<T>(topics: readonly TopicResource[], project: (topic: 
 }
 
 export function routeParts(store: Store) {
-  return { topics: part(topicCandidatePage(store), "list_topics(offset=nextOffset)") };
+  return store.resources.storage.transaction(() => {
+    const gate = store.topics.resource(GATE_TOPIC_ID);
+    const directory = gate && new NodeDirectory(store, "route", gate);
+    const candidates = directory?.ls("/topics").items.flatMap(entry => entry.ref?.kind === "Topic" ? [entry.ref] : []) ?? [];
+    const first = contextPage(candidates, 0, 20, ref => {
+      const topic = store.topics.byRef(ref)!;
+      return { ...candidatePreview(store, topic), path: "/topics/" + fsUidSegment(ref.uid) };
+    });
+    return { topics: "Candidate preview. Discover additional domains under /topics with find_nodes or rg_nodes.\n" + JSON.stringify({ items: first.items }) };
+  });
 }
 
 export function relatedWork(store: Store, topicId: string) {

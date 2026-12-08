@@ -1,4 +1,4 @@
-import { TopicNode } from "../node/model.ts";
+import { TopicNode, topicDirectories } from "../node/model.ts";
 import { ONGOING_TYPE } from "../ongoing/model.ts";
 import { ChiefWorkloadSchema } from "./workload.ts";
 import { isRootTopic, isDomainTopic, isProcessingRoot } from "./boundary.ts";
@@ -64,8 +64,8 @@ function validateDefault(resource: Readonly<TopicResource>, context: ResourceVal
   }
 }
 export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
-  fs: { catalog: "topics", mountRoot: true, open: r => new TopicNode(r) },
-  type: TOPIC_TYPE, indexVersion: 10,
+  fs: { directories: topicDirectories, catalog: "topics", mountRoot: true, open: r => new TopicNode(r) },
+  type: TOPIC_TYPE, indexVersion: 11,
   schema: { spec: z.object({ maxNotes: z.number().int().min(1).max(999).optional(), id: z.string(), address: AddressRefSchema.optional(), name: z.string().optional(), default: z.boolean().optional(),
     people: PersonRefsSchema(1000).optional(), review: TopicReviewSchema.optional(), topicKey: z.string().min(1).max(500).optional(), parentRef: ResourceRefSchema.optional() }).strict(),
     status: z.object({ conditions: ConditionsSchema, organization: OrganizationSchema.optional(), receipts: z.array(z.object({ key: z.string(), responseId: z.string() }).strict()).default([]),
@@ -120,7 +120,7 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
     if (!isDomainTopic(resource) && !knowledgeReleased(resource, context))
       throw new TopicDeletionBlocked("knowledge", "Release this Topic's current knowledge before deletion");
   } },
-  indexes: { domain: r => !r.metadata.deletionTimestamp && !isRootTopic(r) ? ["domain"] : [], address: r => !r.metadata.deletionTimestamp && r.spec.address ? [r.spec.address.uid] : [], uid: r => [r.metadata.uid], default: r => r.spec.default && !r.metadata.deletionTimestamp ? ["default"] : [],
+  indexes: { liveId: r => r.metadata.deletionTimestamp ? [] : [r.spec.id], domain: r => !r.metadata.deletionTimestamp && !isRootTopic(r) ? ["domain"] : [], address: r => !r.metadata.deletionTimestamp && r.spec.address ? [r.spec.address.uid] : [], uid: r => [r.metadata.uid], default: r => r.spec.default && !r.metadata.deletionTimestamp ? ["default"] : [],
     topicKey: r => r.metadata.deletionTimestamp || !r.spec.topicKey ? [] : [r.spec.topicKey],
     liveParent: r => !r.metadata.deletionTimestamp && r.spec.parentRef ? [r.spec.parentRef.uid] : [],
     parent: r => r.spec.parentRef ? [r.spec.parentRef.uid] : [], weaveRoot: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default ? ["root"] : [], root: r => !r.metadata.deletionTimestamp && isDomainTopic(r) ? ["root"] : [] },

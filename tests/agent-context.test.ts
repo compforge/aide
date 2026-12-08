@@ -45,13 +45,26 @@ test("resource context pages all live candidates and isolate related Work", asyn
   }
   assert.deepEqual(ids, candidates.map(c => c.metadata.uid));
   assert.ok(new RouteBackground(store).text().length < 16500);
-  const c = store.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE).find(c => c.metadata.uid === candidates.at(-1)!.metadata.uid)!;
+  const list = store.resources.list;
+  const byRef = store.topics.byRef.bind(store.topics);
+  let enumerations = 0, materialized = 0;
+  store.resources.list = function(type, options) {
+    if (type.kind === "Topic") enumerations++;
+    return list.call(this, type, options) as never;
+  };
+  store.topics.byRef = ref => { materialized++; return byRef(ref); };
+  let firstPage: string;
+  try { firstPage = new RouteBackground(store).text(); }
+  finally { store.resources.list = list; store.topics.byRef = byRef; }
+  assert.equal(enumerations, 0);
+  assert.ok(materialized > 0 && materialized < 20, "only candidates inside the preview budget plus one lookahead are enriched");
+  const c = candidates.find(c => !firstPage.includes(c.metadata.uid))!;
   const captured = new RouteBackground(store);
   const before = captured.text();
   await resources.patchStatus(c, { receipts: [{ key: "execution-bookkeeping", responseId: "response" }] });
   assert.deepEqual(new RouteBackground(store).text(), before);
   await patchSummary(resources, aide.topics.resource(c.spec.id)!, { summary: "changed-beyond-first-page" });
-  assert.notDeepEqual(new RouteBackground(store).text(), before, "An off-page change invalidates previously read pages");
+  assert.equal(new RouteBackground(store).text(), before, "Route only snapshots its visible first page");
   await patchSummary(resources, aide.topics.resource("topic-0")!, { summary: "current-topic-understanding" });
   const deleted = aide.topics.resource("topic-1")!;
   await resources.delete(deleted, deleted.metadata.name);

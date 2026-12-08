@@ -45,7 +45,7 @@ export async function reconcileRouteAgent(context: PluginContext, execution: Rec
   if (!input) return retryDelay(context.resources, route);
   if (routed(input)) return;
   if (await routeByRules(context, input)) return { requeueAfterMs: 1 };
-  const prompt = `Route this input. Use the current candidate Topic context; list_topics supplies remaining candidate pages; use route_input to commit its destinations. Earlier context may be stale.\n${JSON.stringify({ inputId: input.metadata.name })}\n${inputPreview(input, routePolicy(context.instance.config.route).contextChars)}\nUse read_input for complete evidence.${isGateInput(input.spec) ? " This is Me in Gate. For a follow-up, read this Input to see recent invitations and Chief replies. Choose the responsible domain, or [] for global requests including a cross-domain daily briefing." : ""}`;
+  const prompt = `Route this input. Use the current candidate Topic context; find_nodes and rg_nodes on /topics discover other candidates; use route_input to commit its destinations. Earlier context may be stale.\n${JSON.stringify({ inputId: input.metadata.name })}\n${inputPreview(input, routePolicy(context.instance.config.route).contextChars)}\nUse read_input for complete evidence.${isGateInput(input.spec) ? " This is Me in Gate. For a follow-up, read this Input to see recent invitations and Chief replies. Choose the responsible domain, or [] for global requests including a cross-domain daily briefing." : ""}`;
   await runInput(context, execution.withContext({ inputId: input.metadata.name }), route, ROUTE_HARNESS, prompt, input.metadata.name);
   return { requeueAfterMs: 1 };
 }
