@@ -1,7 +1,7 @@
 import type { InputOrigin } from "../input/model.ts";
 import { AddressRefsSchema, addressRefs } from "../address/model.ts";
 import { SensitivitySchema, VisibilitySchema } from "../disclosure.ts";
-import { publishSummaryRevision, writeSummary, type SummaryResource } from "./summary.ts";
+import { readSummaryNotes, summaryRevision, publishSummaryRevision, writeSummary, type SummaryResource } from "./summary.ts";
 import { equalResourceValue } from "../../../src/resource/value.ts";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -63,9 +63,8 @@ export async function upsertNote(resources: ResourceClient, actor: Resource<unkn
   if (previous?.spec.summaryOf) {
     const owner = await resources.get<SummaryResource["spec"], SummaryResource["status"]>(previous.spec.subject);
     if (owner) {
-      if (owner.status.summaryRevision !== args.version) throw new Error("Note content version conflict; read the Note again");
       const updated = await writeSummary(resources, owner, { name: args.name, text: args.text ?? previous?.spec.text ?? "", people: args.people, addresses: args.addresses, sensitivity: spec.sensitivity, visibility, nature: spec.nature, maxChars: spec.maxChars, pruned: pruning }, writer,
-        undefined, owner.kind === "Person" ? { updatedAt: new Date().toISOString(), updatedBy: "chief" } : {});
+        undefined, owner.kind === "Person" ? { updatedAt: new Date().toISOString(), updatedBy: "chief" } : {}, previous);
       const note = updated.summaryNote!;
       return { noteId: note.id, uid: note.uid, version: note.version,
         sensitivity: note.sensitivity, visibility: note.visibility, nature: note.nature, maxChars: note.maxChars, chars: spec.text.length, overBudget: spec.text.length > noteMaxChars(spec) };
@@ -142,9 +141,10 @@ export async function retireNote(resources: ResourceClient, actor: NoteActor, ra
     const owner = await resources.get<unknown, SummaryResource["status"]>(note.spec.summaryOf);
     if (!owner || owner.metadata.uid !== note.spec.summaryOf.uid)
       throw new Error("Summary owner changed; read the Note again");
-    writes.push(publishSummaryRevision(owner, args.version, "", writer, retired.at, note.metadata.uid));
+    const remaining = (await readSummaryNotes(resources, owner)).filter(n => n.metadata.uid !== note.metadata.uid);
+    writes.push(publishSummaryRevision(owner, owner.status.summaryRevision!, summaryRevision(remaining), writer, retired.at, note.metadata.uid));
   }
-  writes.push({ operation: "patchStatus", resource: note, patch: { retired, writer }, options: { resourceVersion: note.metadata.resourceVersion } });
+  writes.unshift({ operation: "patchStatus", resource: note, patch: { retired, writer }, options: { resourceVersion: note.metadata.resourceVersion } });
   const results = await resources.commit(writes);
-  return { ...noteReceipt(results.at(-1) as NoteResource), retired };
+  return { ...noteReceipt(results[0] as NoteResource), retired };
 }

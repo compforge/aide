@@ -17,13 +17,18 @@ import pino from "pino";
 import { Aide } from "../src/app.ts";
 import { fakeOptions } from "./fake-harness.ts";
 import { contentVersion } from "../plugins/personal/context-write.ts";
-import { writeSummary, readSummary, summaryText } from "../plugins/personal/note/summary.ts";
+import { writeSummary, readSummaryNotes, summaryText } from "../plugins/personal/note/summary.ts";
 import { NOTE_TYPE, NoteSpecSchema, noteVersion, type NoteSpec, type NoteStatus } from "../plugins/personal/note/model.ts";
 import { readNotes } from "../plugins/personal/note/query.ts";
 import { reconcileNote } from "../plugins/personal/note/reconcile.ts";
 import { TOPIC_TYPE } from "../plugins/personal/topic/model.ts";
 import type { ResourceClient } from "@compforge/aide-plugin";
 
+async function singleSummary(...args: Parameters<typeof readSummaryNotes>) {
+  const notes = await readSummaryNotes(...args);
+  assert.equal(notes.length, 1);
+  return notes[0]!;
+}
 async function fixture(t: { after(fn: () => Promise<void>): void }) {
   const home = mkdtempSync(join(tmpdir(), "aide-summary-notes-"));
   const aide = new Aide(home, fakeOptions({ async execute() { throw new Error("No inference"); } }, home), pino({ level: "silent" }));
@@ -36,7 +41,7 @@ test("summaryOf associates one Note, edits the same Note and does not enter rece
   const f = await fixture(t);
   const first = await writeSummary(f.client, f.topic, { text: "Stable understanding" });
   assert.equal("summary" in first.status, false);
-  const note = (await readSummary(f.client, first))!;
+  const note = (await singleSummary(f.client, first))!;
   assert.equal(note.spec.summaryOf!.uid, first.metadata.uid);
   assert.equal(summaryText(f.aide.topics.resources, first), "Stable understanding");
   assert.deepEqual(await readNotes(f.client, first.metadata.uid, "subject"), []);
@@ -57,12 +62,12 @@ test("summary commit preserves scheduling changes and rejects concurrent content
     return f.client.commit(writes);
   } };
   await assert.rejects(writeSummary(race, next, { text: "Stale replacement" }), /Test operation failed/);
-  assert.equal((await readSummary(f.client, f.aide.topics.resource("summary")!))!.spec.text, "Concurrent correction");
+  assert.equal((await singleSummary(f.client, f.aide.topics.resource("summary")!))!.spec.text, "Concurrent correction");
 });
 test("Person summary is a Person subject and user edits share the Chief content store", async t => {
   const f = await fixture(t), p = await f.aide.persons.observe({ provider: "test", scope: "summary", id: "one" });
   const edited = await f.aide.persons.edit(p.metadata.name, p.metadata.uid, p.metadata.resourceVersion, p.spec, "User correction");
-  const note = (await readSummary(f.client, edited))!;
+  const note = (await singleSummary(f.client, edited))!;
   assert.equal(note.spec.subject.kind, "Person");
   assert.equal(note.spec.subject.uid, p.metadata.uid);
   assert.equal(edited.summaryText, "User correction");
@@ -73,7 +78,7 @@ test("Person summary is a Person subject and user edits share the Chief content 
 });
 test("retiring a summary owner preserves the independent Note", async t => {
   const f = await fixture(t), current = await writeSummary(f.client, f.topic, { text: "Understanding" });
-  const note = (await readSummary(f.client, current))!;
+  const note = (await singleSummary(f.client, current))!;
   await f.client.delete(TOPIC_TYPE, current.metadata.name);
   await reconcileNote({ resources: f.client, logger: { info() {} } } as never, note);
   const deleted = await f.client.get({ ...NOTE_TYPE, namespace: "v1", name: note.metadata.name });
@@ -86,7 +91,7 @@ test("capacity evicts a Topic with cleared understanding, then its unreferenced 
   const first = await writeSummary(f.client, f.topic, { text: "Temporary understanding" });
   const cleared = await writeSummary(f.client, first, { text: "" });
   assert.equal(cleared.summaryNote!.uid, first.summaryNote!.uid);
-  const note = (await readSummary(f.client, cleared))!;
+  const note = (await singleSummary(f.client, cleared))!;
   assert.equal(note.spec.text, "");
   await f.client.patchStatus(cleared, { lastInputAt: "2000-01-01T00:00:00.000Z" });
   f.aide.topics.resources.storage.configure(ResourceStorageConfigSchema.parse({ lowWatermark: 0.95, highWatermark: 0.99,
@@ -118,18 +123,18 @@ test("an existing Note can be selected as summary and edited through the shared 
     { operation: "patchStatus", resource: actor, patch: { summaryRevision: noteVersion({ ...existing, spec }) } },
   ]);
   const selected = f.aide.topics.resource("summary")!;
-  assert.equal((await readSummary(f.client, selected))!.metadata.name, entry.noteId);
+  assert.equal((await singleSummary(f.client, selected))!.metadata.name, entry.noteId);
   await upsertTopicNote(f.client, selected, "chief", { summaryOf: resourceRef(selected), version: contentVersion(selected), text: note.text, people }, "summary", 16000, "aide:summary");
   const linked = f.aide.topics.resource("summary")!;
   assert.notEqual(summaryVersion(linked), summaryVersion(selected), "people changes invalidate dependent understanding");
-  const read = await readNote(f.client, (await readSummary(f.client, linked))!.metadata.uid);
+  const read = await readNote(f.client, (await singleSummary(f.client, linked))!.metadata.uid);
   assert.deepEqual(read.people, people);
   const result = await upsertNote(f.client, linked, { noteId: read.id, version: read.version, text: "Revised understanding" }, "edit");
   const latest = f.aide.topics.resource("summary")!;
-  assert.equal((await readSummary(f.client, latest))!.metadata.uid, note.uid);
+  assert.equal((await singleSummary(f.client, latest))!.metadata.uid, note.uid);
   assert.equal(latest.status.summaryRevision, result.version);
   assert.equal(result.uid, note.uid);
-  assert.deepEqual((await readSummary(f.client, latest))!.spec.people.toJSON(), people, "omitting people preserves associations");
+  assert.deepEqual((await singleSummary(f.client, latest))!.spec.people.toJSON(), people, "omitting people preserves associations");
   await writeSummary(f.client, latest, { text: "Revised understanding", people: [] });
   assert.deepEqual((await readNote(f.client, note.uid)).people, []);
 });
@@ -164,14 +169,14 @@ test("Note capacity preserves every referenced summary and evicts an older ordin
   await f.client.create(NOTE_TYPE, { name: "arrival", spec: { nature: "semantic", subject, people: [], text: "New detail" },
     status: { updatedAt: new Date().toISOString() } });
   assert.equal(await f.client.get({ ...NOTE_TYPE, namespace: "v1", name: "ordinary" }), undefined);
-  assert.equal((await readSummary(f.client, summary))!.spec.text, "Long-lived knowledge");
+  assert.equal((await singleSummary(f.client, summary))!.spec.text, "Long-lived knowledge");
 });
 
 // @case Protection follows the exact subject UID through deletion, never its reusable name.
 test("terminating subjects protect summaries but a same-name replacement does not", async t => {
   const f = await fixture(t);
   const owner = await writeSummary(f.client, f.topic, { text: "Historical knowledge" });
-  const note = (await readSummary(f.client, owner))!;
+  const note = (await singleSummary(f.client, owner))!;
   await f.client.delete(TOPIC_TYPE, owner.metadata.name);
   await assert.rejects(f.client.delete(NOTE_TYPE, note.metadata.name), /Summary subject still exists/);
   f.aide.topics.resources.storage.configure(ResourceStorageConfigSchema.parse({ lowWatermark: 0.95, highWatermark: 0.99,
@@ -195,16 +200,14 @@ test("terminating subjects protect summaries but a same-name replacement does no
   assert.equal(await f.client.get({ ...NOTE_TYPE, namespace: "v1", name: note.metadata.name }), undefined);
 });
 
-test("summaryOf uniqueness is transactional and cannot be cleared or redirected", async t => {
+test("multiple Topic summaries coexist and a raw patch cannot clear their role", async t => {
   const f = await fixture(t);
   const subject = resourceRef(f.topic);
   const results = await Promise.allSettled(["a", "b"].map(name => f.client.create(NOTE_TYPE, { name,
     spec: { subject, summaryOf: subject, people: [], text: "Summary" }, status: { updatedAt: new Date().toISOString() } })));
-  assert.equal(results.filter(r => r.status === "fulfilled").length, 1);
-  const rejected = results.find(r => r.status === "rejected") as PromiseRejectedResult;
-  assert.match(String(rejected.reason), /already has a summary/);
+  assert.equal(results.filter(r => r.status === "fulfilled").length, 2);
   const note = (await f.client.page<NoteSpec, NoteStatus>(NOTE_TYPE, { limit: 2, matchIndex: { name: "summaryOf", value: subject.uid } })).items[0]!;
-  await assert.rejects(f.client.patch(note, { type: "json", value: [{ op: "remove", path: "/spec/summaryOf" }] }), /target is immutable/);
+  await assert.rejects(f.client.patch(note, { type: "json", value: [{ op: "remove", path: "/spec/summaryOf" }] }), /move requires|organization reason/i);
 });
 
 test("Note reconciliation repairs a cleared summary after the historical writer has finished", async t => {
@@ -212,14 +215,14 @@ test("Note reconciliation repairs a cleared summary after the historical writer 
   const actor = await f.client.patchStatus(f.topic, { execution: { id: "chief", startedAt: new Date().toISOString() } });
   const writer = { resource: resourceRef(actor), executionId: "chief" } as NonNullable<NoteStatus["writer"]>;
   const owner = await writeSummary(f.client, actor, { text: "Original knowledge" }, writer);
-  const note = (await readSummary(f.client, owner))!;
+  const note = (await singleSummary(f.client, owner))!;
   await f.client.patchStatus(owner, { execution: null });
   const { writer: _writer, ...status } = note.status;
   const changed = await f.client.replace(note, { ...note.spec, text: "" }, { ...status, updatedAt: new Date().toISOString() });
   await reconcileNote({ resources: f.client, logger: { debug() {} } } as never, changed);
   const latest = f.aide.topics.resource("summary")!;
   assert.equal(latest.status.summaryRevision, noteVersion(changed));
-  assert.equal((await readSummary(f.client, latest))!.spec.text, "");
+  assert.equal((await singleSummary(f.client, latest))!.spec.text, "");
 });
 
 /** @case Ordinary and summary Notes support independent classification updates without erasing content. */
@@ -242,7 +245,7 @@ test("Note classification-only writes preserve body, associations and the summar
   const summary = owner.summaryNote!;
   const receipt = await upsertNote(f.client, actor, { noteId: summary.id, version: summary.version, sensitivity: "L2", visibility: "root" }, "summary-classification");
   const current = f.aide.topics.resource("summary")!;
-  const note = (await readSummary(f.client, current))!;
+  const note = (await singleSummary(f.client, current))!;
   assert.equal(note.spec.text, "Long-term understanding"); assert.deepEqual(note.spec.people.toJSON(), people);
   assert.equal(note.spec.visibility, "root"); assert.equal(note.spec.sensitivity, "L2");
   assert.equal(receipt.sensitivity, note.spec.sensitivity); assert.equal(receipt.visibility, note.spec.visibility);
@@ -258,7 +261,7 @@ test("Person summaries accept topic and root classifications", async t => {
   for (const visibility of ["topic", "root"] as const) {
     const current = (await f.aide.persons.read(p.metadata.name, p.metadata.uid))!;
     const updated = await f.aide.persons.summarize(p.metadata.name, p.metadata.uid, current.summaryVersion, "Stable understanding", undefined, undefined, { visibility });
-    assert.equal((await readSummary(f.client, updated))!.spec.visibility, visibility);
+    assert.equal((await singleSummary(f.client, updated))!.spec.visibility, visibility);
   }
 });
 
@@ -272,9 +275,9 @@ test("summary and Topic people are sets; a permutation does not change summary u
   const topic = await f.client.replace(f.topic, { ...f.topic.spec, people: personRefs([b, a, b]) }, f.topic.status);
   assert.deepEqual(topic.spec.people?.toJSON().map(p => p.uid), [a.uid, b.uid].sort());
   const first = await writeSummary(f.client, topic, { text: "Stable", people: [b, a, b] });
-  const before = (await readSummary(f.client, first))!;
+  const before = (await singleSummary(f.client, first))!;
   const next = await writeSummary(f.client, first, { people: [b, a, a] });
-  const after = (await readSummary(f.client, next))!;
+  const after = (await singleSummary(f.client, next))!;
   assert.equal(next.status.summaryRevision, first.status.summaryRevision);
   assert.equal(after.status.updatedAt, before.status.updatedAt);
   assert.deepEqual(after.spec.people.toJSON().map(p => p.uid), [a.uid, b.uid].sort());

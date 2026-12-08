@@ -34,11 +34,15 @@ export function validateReviewRequest(input: { metadata: { name: string }; spec:
   if (input.spec.origin === "aide:stow" && (!isDomainTopic(topic) || topic.status.execution
     || !topic.status.agent?.sessionId || topic.status.agent.sessionId !== input.spec.observation?.sessionId
     || topic.status.agent.promptTokens !== input.spec.observation?.promptTokens)) throw new ResourceVersionConflict("Stow observation has changed");
-  if (input.spec.origin === "aide:summary") {
+  const placement = input.spec.origin === "aide:organize" && input.spec.observation?.trigger === "multiple_summaries";
+  if (input.spec.origin === "aide:summary" || placement) {
     const ref = SummaryOwnerSchema.parse(input.spec.observation?.summaryOwner);
     const owner = context.get(ref, ref.uid);
     if (!owner || owner.metadata.name !== ref.name || owner.metadata.deletionTimestamp || !isDomainTopic(topic))
       throw new Error("Summary review owner or domain unavailable");
+    const revision = input.spec.observation?.summaryRevision;
+    if (revision !== undefined && ((owner.status as { summaryRevision?: string }).summaryRevision !== revision
+      || (String(revision).startsWith("group-") !== placement))) throw new ResourceVersionConflict("Summary demand changed");
     if (ref.kind === "Topic") {
       let root = requireTopic(ref, context);
       while (root.spec.parentRef && !isDomainTopic(root)) root = requireTopic(root.spec.parentRef, context);

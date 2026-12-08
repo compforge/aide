@@ -129,6 +129,100 @@ test("organize splits a mixed Note across Topics through its admitted tools", as
   assert.equal(remaining.subject.uid, f.root.metadata.uid);
 });
 
+test("a long Summary splits into three readable parts and organizes into an existing child Summary", async t => {
+  const f = await setup(t);
+  const { summaryDemands } = await import("../plugins/personal/secretary/summary-demand.ts");
+  const { ownerSummary, writeSummary } = await import("../plugins/personal/note/summary.ts");
+  const { NodeDirectory } = await import("../plugins/personal/node/directory.ts");
+  const child = await createWithSummary<TopicSpec, TopicStatus>(f.resources, TOPIC_TYPE, { name: "smoke", spec: { id: "smoke", parentRef: resourceRef(f.root) }, status: { summary: "Child context." } });
+  const getChild = async () => (await f.resources.get<TopicSpec, TopicStatus>(resourceRef(child)))!;
+  const original = await writeSummary(f.resources, f.read(), { text: "Long. ".repeat(60), maxChars: 256 });
+  const demand = async () => summaryDemands(f.context, f.read(), [f.read(), await getChild()]);
+  const tool = (origin: "aide:summary" | "aide:organize", name: string, args: Record<string, unknown>) =>
+    topicTools(f.aide.personal.store, f.read, log, () => origin).find(t => t.name === name)!.execute("call", args, undefined, undefined, {} as never);
+  await f.resources.patchStatus(f.read(), { execution: null });
+  const review = await (await demand())[0]!.dispatch();
+  assert.equal(review?.spec.origin, "aide:summary");
+  assert.equal(review?.spec.observation?.trigger, "oversized_summary");
+  assert.equal((await demand()).length, 0);
+  await f.resources.patchStatus(f.read(), { execution: { id: "live", startedAt: new Date().toISOString() } });
+  await deliverInput(f.resources, f.read(), "live", review!.metadata.name);
+  const args = { noteId: original.summaryNote!.id, version: original.summaryNote!.version, text: "Parent scope.", reason: "Distinct child responsibilities",
+    parts: [{ asSummary: true, text: "Smoke validates a release." }, { asSummary: true, text: "Inspect failed probes." }] };
+  await tool("aide:summary", "split_note", args);
+  await tool("aide:summary", "split_note", args);
+  const combined = ownerSummary(f.aide.topics.resources, f.read());
+  assert.equal(combined.summaryNotes.length, 3);
+  assert.equal(combined.summaryNote, undefined);
+  const dir = new NodeDirectory(f.aide.personal.store, "domain", f.read());
+  assert.equal(JSON.parse(dir.read(".").text).summary, combined.summary);
+  const entries = await Promise.all(combined.summaryNotes.map(n => readNote(f.resources, n.uid)));
+  assert.equal(combined.summary, entries.map(n => n.text).join("\n\n"));
+  for (const [index, ref] of combined.summaryNotes.entries()) {
+    assert.ok("start" in ref && "end" in ref);
+    assert.equal(combined.summary.slice(ref.start, ref.end), entries[index]!.text);
+  }
+  await f.resources.patchStatus(f.read(), { execution: null });
+  const placement = await (await demand())[0]!.dispatch();
+  assert.equal(placement?.spec.origin, "aide:organize");
+  assert.equal(placement?.spec.observation?.trigger, "multiple_summaries");
+  assert.equal((await demand()).length, 0);
+  await f.resources.patchStatus(f.read(), { execution: { id: "live", startedAt: new Date().toISOString() } });
+  for (const [text, asSummary] of [["Smoke validates a release.", true], ["Inspect failed probes.", false]] as const) {
+    const n = entries.find(n => n.text === text)!;
+    await tool("aide:organize", "move_note", { noteId: n.id, version: n.version, subject: resourceRef(child), reason: "Smoke-specific", asSummary, ...(!asSummary ? { nature: "procedural" } : {}) });
+    const moved = await readNote(f.resources, n.uid);
+    assert.equal(moved.subject.uid, child.metadata.uid);
+    assert.equal(!!moved.summaryOf, asSummary);
+  }
+  assert.equal(ownerSummary(f.aide.topics.resources, f.read()).summary, "Parent scope.");
+  const destination = ownerSummary(f.aide.topics.resources, await getChild());
+  assert.equal(destination.summaryNotes.length, 2);
+  assert.ok(destination.summary.includes("Smoke validates a release."));
+});
+
+test("shared profiles schedule placement by summaryOf, and concurrent part edits protect a whole-summary replacement", async t => {
+  const f = await setup(t);
+  const { ensureDefaultTopic } = await import("../plugins/personal/topic/default.ts");
+  const { summaryDemands } = await import("../plugins/personal/secretary/summary-demand.ts");
+  const { writeSummary, readSummaryNotes, summaryView } = await import("../plugins/personal/note/summary.ts");
+  const { splitNote } = await import("../plugins/personal/note/split.ts");
+  const { webAddress } = await import("../src/channel/address.ts");
+  const { addressRef } = await import("../plugins/personal/address/model.ts");
+  const { personRef } = await import("../plugins/personal/person/model.ts");
+  const home = await ensureDefaultTopic(f.resources);
+  const person = await f.aide.persons.observe({ provider: "test", scope: "knowledge", id: "peer" });
+  const address = f.aide.addresses.observe(webAddress("profile"));
+  for (const owner of [person, address]) {
+    const read = async () => (await f.resources.get<unknown, import("../plugins/personal/note/summary.ts").SummaryResource["status"]>(resourceRef(owner)))!;
+    const original = await writeSummary(f.resources, await read(), { text: "General observations. Separate concern.", people: [personRef(person)], addresses: [addressRef(address)] });
+    await splitNote(f.resources, f.read(), { noteId: original.summaryNote!.id, version: original.summaryNote!.version, text: "General observations.",
+      reason: "Independent concern", parts: [{ text: "Separate concern.", asSummary: true }] }, "aide:summary");
+    assert.equal((await summaryDemands(f.context, f.read(), [f.read()])).length, 0);
+    const defaultRoot = (await f.resources.get<TopicSpec, TopicStatus>(resourceRef(home)))!;
+    const demands = await summaryDemands(f.context, defaultRoot, [defaultRoot]);
+    assert.equal(demands.length, 1);
+    const request = await demands[0]!.dispatch();
+    assert.deepEqual(request?.spec.observation?.summaryOwner, resourceRef(owner));
+    const running = await f.resources.patchStatus(defaultRoot, { execution: { id: "reviewed", startedAt: new Date().toISOString() } });
+    await deliverInput(f.resources, running, "reviewed", request!.metadata.name);
+    await f.resources.patchStatus(running, { execution: null });
+    const snapshot = await read();
+    const [first, second] = await readSummaryNotes(f.resources, snapshot);
+    assert.ok(first && second);
+    await assert.rejects(f.resources.patchStatus(second, { retired: { at: new Date().toISOString(), reason: "missing replacement" } }), /active replacement/);
+    const revised = await writeSummary(f.resources, snapshot, { text: "Revised independently." }, undefined, undefined, {}, second);
+    await assert.rejects(writeSummary(f.resources, snapshot, { text: "stale" }), /changed/);
+    const view = await summaryView(f.resources, revised);
+    assert.equal(view.summaryNotes[0]?.version, noteVersion(first));
+    assert.ok(view.summaryText.includes("Revised independently."));
+    await writeSummary(f.resources, revised, { text: "User correction." });
+    assert.equal((await summaryView(f.resources, await read())).summaryText, "User correction.");
+    assert.equal((await readNote(f.resources, second.metadata.uid)).text, "Revised independently.");
+    assert.ok((await readNote(f.resources, second.metadata.uid)).retired);
+  }
+});
+
 test("splitting and retiring a Summary preserve role, historical citations and the replacement identity", async t => {
   const f = await setup(t);
   const create = (text: string) => upsertTopicNote(f.resources, f.read(), "live", { summaryOf: resourceRef(f.read()), text }, "summary", 4000, "aide:summary");
@@ -144,7 +238,7 @@ test("splitting and retiring a Summary preserve role, historical citations and t
   assert.deepEqual(await list(true), [active.id]);
   assert.equal((await list(false)).length, 1);
   const args = { noteId: active.id, version: active.version, reason: "Scope was superseded" };
-  await assert.rejects(run("move_note", { ...args, subject: resourceRef(f.read()) }), /stays with its owner/);
+  await assert.rejects(run("move_note", { ...args, subject: resourceRef(f.read()) }), /Only organize/);
   await run("retire_note", args);
   assert.deepEqual(await list(true), []);
   assert.equal(f.read().status.summaryRevision, "");
@@ -354,7 +448,7 @@ test("prune and retire enforce versions, active ownership and summary lifetime w
   assert.equal(after.spec.text, before.spec.text); assert.equal(after.status.updatedAt, before.status.updatedAt);
   assert.equal(noteVersion(after), noteVersion(before)); assert.equal(noteTextVersion(after), noteTextVersion(before));
   assert.equal(retired.retired?.reason, "No independent value");
-  assert.equal((await readNote(f.resources, source.noteId)).retired?.writer.executionId, "live");
+  assert.equal((await readNote(f.resources, source.noteId)).retired?.writer?.executionId, "live");
   assert.ok(!(await listNotes(f.resources, { subject: f.root.metadata.uid })).items.some(n => n.id === source.noteId));
   assert.ok(!notes(f.aide.topics.resources, f.root.metadata.uid).some(n => n.id === source.noteId));
   await assert.rejects(f.note({ noteId: source.noteId, version: retired.version, text: "revive" }, "revive"), /retired/);
@@ -368,7 +462,7 @@ test("prune and retire enforce versions, active ownership and summary lifetime w
   await assert.rejects(retireNote(f.resources, other, { ...destination, reason: "outside" }), /outside/);
 });
 
-test("Note pressure counts direct active Notes and includes oversized summaries", async t => {
+test("Note pressure counts direct ordinary Notes and delegates oversized summaries", async t => {
   const f = await setup(t);
   const { refreshNotePressure, dueNotePressure } = await import("../plugins/personal/note/pressure.ts");
   const { retireNote } = await import("../plugins/personal/note/service.ts");
@@ -388,8 +482,11 @@ test("Note pressure counts direct active Notes and includes oversized summaries"
   assert.equal(f.read().status.notePressure, undefined);
   await writeSummary(f.resources, f.read(), { text: "s".repeat(300), maxChars: 256 });
   await refreshNotePressure(f.context, f.read());
+  assert.equal((await dueNotePressure(f.resources, f.read())).length, 0);
+  await f.note({ nature: "semantic", text: "x".repeat(300), maxChars: 256 }, "too-long");
+  await refreshNotePressure(f.context, f.read());
   agenda = await dueNotePressure(f.resources, f.read());
-  assert.equal(agenda[0]!.pressure.count, 1); assert.equal(agenda[0]!.pressure.oversized.length, 1);
+  assert.equal(agenda[0]!.pressure.count, 2); assert.equal(agenda[0]!.pressure.oversized.length, 1);
   await completePressure(f, agenda);
   assert.equal((await dueNotePressure(f.resources, f.read())).length, 0, "failed or interrupted rounds respect retry delay");
   assert.equal((await dueNotePressure(f.resources, f.read(), Date.now() + 61_000)).length, 1);

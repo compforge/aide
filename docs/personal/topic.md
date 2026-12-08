@@ -28,7 +28,7 @@ Chief 可移动材料或调整子树，Weave 可组织 domain Topic。改变父�
 
 ## 主题认识与汇总
 
-普通 Note 保存事实和方法。每个 Topic 的 Summary Note 提炼下次处理这个主题时值得默认读到的认识，`status.summaryRevision` 保存其内容指纹。父主题可综合子主题的结论，保留来源与分歧。业务活动时间 `lastInputAt` 从子节点异步向上传播；阅读、梳理和修改摘要不刷新它。[Note](note.md) · [Secretary](secretary.md)
+普通 Note 保存事实和方法。Topic 的 Summary 提炼下次处理这个主题时值得默认读到的认识。它可由多篇 Note 组成，读取时合成一份正文，`status.summaryRevision` 随成员或内容变化。父主题可综合子主题的结论，保留来源与分歧。业务活动时间 `lastInputAt` 从子节点异步向上传播；阅读、梳理和修改摘要不刷新它。[Note](note.md) · [Secretary](secretary.md)
 
 例如，仓库 Topic 可以持续接收已合入 MR 的 Input。针对某个 MR 的决定或待办可归入已有的对应子 Topic。若几份 MR 的评审证据共同支持一条在该仓适用的兼容性约定，这条 Note 归仓库 Topic；跨这些 MR 的同一项迁移工作也归仓库。仓库摘要可据此提炼评审时值得默认了解的约定。重复的状态更新本身可以不产生新的 Note 或 Work。
 

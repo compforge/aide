@@ -9,7 +9,7 @@ import { isRootTopic } from "./boundary.ts";
 import type { Store } from "../work/store.ts";
 import { TOPIC_TYPE, type TopicSpec, type TopicStatus } from "./model.ts";
 import { topicCandidatePage } from "../background.ts";
-import { summaryText, summaryReference } from "../note/summary.ts";
+import { ownerSummary } from "../note/summary.ts";
 import { noteDirectory } from "../note/directory.ts";
 import { listNotes } from "../note/query.ts";
 import { readNote } from "../note/service.ts";
@@ -49,7 +49,7 @@ export function gateReadTools(store: Store, active: () => unknown): ToolDefiniti
       async execute(_id, { uid, offset = 0 }) {
         const value = topic(uid);
         return snapshotResult({ kind: "topic", uid, version: value.metadata.resourceVersion }, { uid, url: topicURL(value.spec.id), ...pageText({ ...value.spec, ...await readTopicMaterialCounts(store.client, value),
-          summary: summaryText(store.resources, value), summaryNote: summaryReference(store.resources, value),
+          ...ownerSummary(store.resources, value),
           notes: noteDirectory(store.resources.storage, uid), lastInputAt: value.status.lastInputAt }, offset) });
       } }),
     tool({ name: "list_notes", label: "Find Notes", description: "Find retained Notes across Topics, including summaries. Filter subject UID or name/body q; each request scans at most 20 records. Follow continue even on empty matching pages. Previews are incomplete.",

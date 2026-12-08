@@ -3,9 +3,9 @@ import { identityContactLocator } from "../../../src/channel/address.ts";
 import { ADDRESS_TYPE, addressRef, locatorKey, type AddressSpec, type AddressStatus } from "../address/model.ts";
 import { personRef, personRefs } from "./model.ts";
 import { sensitivityRank, type MaterialDisclosure } from "../disclosure.ts";
-import { prepareSummary, readSummary, summaryView, writeSummary } from "../note/summary.ts";
+import { prepareSummary, summaryContent, readSummaryNotes, summaryView, writeSummary } from "../note/summary.ts";
 import { contentVersion } from "../context-write.ts";
-import { noteReference, type NoteStatus, type NoteSpec, type NoteReference } from "../note/model.ts";
+import { type NoteStatus } from "../note/model.ts";
 import { createHash } from "node:crypto";
 import type { ResourceClient } from "@compforge/aide-plugin";
 import { pageNotes, readNotes } from "../note/query.ts";
@@ -66,17 +66,17 @@ export class Persons {
     const identities = [...new Map([...target.spec.identities, ...sources.flatMap(p => p.spec.identities), ...marks]
       .map(i => [identityKey(i), i])).values()];
     if (!sources.length && identities.length === target.spec.identities.length) return { merged: 0 };
-    const texts = await Promise.all([target, ...sources].map(p => readSummary(this.resources, p)));
-    const summary = texts.reduce((text, note) => mergePersonSummary(text, note?.spec.text ?? ""), "");
+    const texts = await Promise.all([target, ...sources].map(p => readSummaryNotes(this.resources, p)));
+    const summary = texts.reduce((text, note) => mergePersonSummary(text, summaryContent(note).summary), "");
     // Configuration must not silently discard understanding or prevent startup when consolidation needs user editing.
     if (summary.length > SUMMARY_CHARS || identities.length > 100) return { merged: 0, conflict: {
       personIds: people.map(p => p.metadata.name),
       reason: summary.length > SUMMARY_CHARS ? "Combined Me summary exceeds the Person budget; consolidate the summaries before merging" : "Combined Me identities exceed the Person budget",
     } };
-    const disclosure = mergeSummaryDisclosure(texts.flatMap(note => note?.spec.text ? [note.spec] : []));
+    const disclosure = mergeSummaryDisclosure(texts.flat().filter(n => n.spec.text).map(n => n.spec));
     if (!disclosure) return { merged: 0, conflict: { personIds: people.map(p => p.metadata.name), reason: "Summary disclosure scopes differ; classify the summaries before merging" } };
     const status = this.status("connector");
-    const prepared = await prepareSummary(this.resources, target, { text: summary, people: texts.flatMap(n => [...n?.spec.people ?? []]), ...disclosure });
+    const prepared = await prepareSummary(this.resources, target, { text: summary, people: texts.flat().flatMap(n => [...n.spec.people]), ...disclosure });
     await this.resources.commit([
       ...prepared.writes,
       ...sources.map(resource => ({ operation: "delete" as const, resource })),
@@ -128,13 +128,13 @@ export class Persons {
     const prepared = summary === undefined ? { note: undefined, writes: [], status: {} } : await prepareSummary(this.resources, current, { text: summary });
     const results = await this.resources.commit([...prepared.writes,
       { operation: "replace", resource: current, spec: PersonSchema.parse(spec), status: { ...status, ...prepared.status } }]);
-    return this.view(results.at(-1) as PersonResource, summary ?? current.summaryText, noteReference(prepared.note) ?? current.summaryNote);
+    return this.view(results.at(-1) as PersonResource);
   }
   async summarize(id: string, uid: string, version: string, summary: string, writer?: NoteStatus["writer"], people?: Iterable<import("./model.ts").PersonRef>, disclosure?: import("../disclosure.ts").MaterialDisclosure) {
     const current = await this.read(id, uid);
     if (contentVersion(current) !== version) throw new Error("Person summary version conflict; read it again");
     const committed = await writeSummary(this.resources, current, { text: summary, people, ...disclosure }, writer, version, this.status("chief"));
-    return this.view(committed, summary, committed.summaryNote);
+    return this.view(committed);
   }
 
   private participantSources(sources: PersonResource[], target: PersonResource) {
@@ -155,9 +155,10 @@ export class Persons {
     const identities = [...new Map([...into.spec.identities, ...from.spec.identities].map((i) => [identityKey(i), i])).values()];
     const status = this.status("user");
     const mergedText = summary ?? mergePersonSummary(into.summaryText, from.summaryText);
-    const disclosure = mergeSummaryDisclosure([into, from].flatMap(person => person.summaryText && person.summaryNote ? [person.summaryNote] : []));
+    const references = [...into.summaryNotes, ...from.summaryNotes];
+    const disclosure = mergeSummaryDisclosure(references);
     if (!disclosure) throw new Error("Summary disclosure scopes differ; classify the summaries before merging");
-    const prepared = await prepareSummary(this.resources, into, { text: mergedText, people: [...into.summaryNote?.people ?? [], ...from.summaryNote?.people ?? []], ...disclosure });
+    const prepared = await prepareSummary(this.resources, into, { text: mergedText, people: references.flatMap(n => n.people), ...disclosure });
     const writes = await this.resources.commit([
       ...prepared.writes,
       // Exclude the retiring identity owner before validating the target, within the same transaction.
@@ -167,7 +168,7 @@ export class Persons {
       } },
     ]);
     const person = writes.at(-1) as PersonResource;
-    return this.view(person, mergedText, noteReference(prepared.note));
+    return this.view(person);
   }
   /** @spec Contacts are a read-only UID-deduplicated projection of scoped identities and live direct locators. */
   private async contacts(person: Readonly<PersonResource>) {
@@ -182,9 +183,9 @@ export class Persons {
       ref: addressRef(address), name: address.spec.name, locators: [...address.spec.locators], muted: address.spec.muted, type: address.spec.type,
     }));
   }
-  private async view(person: PersonResource, summaryText: string, summaryNote?: NoteReference) {
+  private async view(person: PersonResource) {
     person = this.discover?.(person) ?? person;
-    return { ...person, summaryText, summaryNote, summaryVersion: contentVersion(person),
+    return { ...await summaryView(this.resources, person),
       contacts: await this.contacts(person), recent: await readNotes(this.resources, person.metadata.uid, "people"), isMe: isMe(person.spec, this.marks) };
   }
   async findIdentity(identity: PersonIdentity) {

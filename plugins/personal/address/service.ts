@@ -10,7 +10,7 @@ import { ResourceStorage } from "../../../src/host/resource/storage.ts";
 import { AddressSchema } from "../../../src/address.ts";
 import { isChannelAddress, larkEndpoint, larkAddress } from "../../../src/channel/address.ts";
 import { PERSON_TYPE, personRefs, type Person, type PersonStatus, type PersonRef } from "../person/model.ts";
-import { summaryReference, summaryText, writeSummary, summaryView } from "../note/summary.ts";
+import { ownerSummary, summaryText, writeSummary, summaryView } from "../note/summary.ts";
 import { contentVersion } from "../context-write.ts";
 import { notes, pageNotes } from "../note/query.ts";
 import { AddressDefinition } from "./definition.ts";
@@ -89,9 +89,10 @@ export class Addresses {
   }
   view(ref: AddressRef) {
     const r = this.read(ref);
-    return { ...r, status: { ...r.status, people: [...r.status.people] }, summaryText: summaryText(this.resources, r),
+    const { summary: summaryText, ...references } = ownerSummary(this.resources, r);
+    return { ...r, status: { ...r.status, people: [...r.status.people] }, summaryText, ...references,
       participants: [...r.status.people].map(ref => { const person = this.resources.find<Person, PersonStatus>(PERSON_TYPE, ref.name, ref.namespace); return { ref, name: person?.metadata.uid === ref.uid ? person.spec.name : ref.name, clearance: person?.metadata.uid === ref.uid ? person.spec.clearance ?? "L1" : undefined }; }),
-      summaryNote: summaryReference(this.resources, r), summaryVersion: contentVersion(r), recent: notes(this.resources, r.metadata.uid, "addresses") };
+      summaryVersion: contentVersion(r), recent: notes(this.resources, r.metadata.uid, "addresses") };
   }
   page(continuation?: string, person?: string) {
     const page = this.resources.page<AddressSpec, AddressStatus>(ADDRESS_TYPE, { namespace: "v1", limit: 20, continue: continuation,

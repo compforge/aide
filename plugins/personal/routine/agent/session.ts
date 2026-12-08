@@ -5,7 +5,7 @@ import { isRootTopic } from "../../topic/boundary.ts";
 import { gateReadTools } from "../../topic/global-read-tools.ts";
 import { Addresses } from "../../address/service.ts";
 import { addressReadTools } from "../../address/tools.ts";
-import { summaryText, summaryReference } from "../../note/summary.ts";
+import { ownerSummary, summaryText, summaryReference } from "../../note/summary.ts";
 import { contentVersion } from "../../context-write.ts";
 import { workContextTools } from "../../work/context.ts";
 import { sayTool } from "../../output/tool.ts";
@@ -49,7 +49,7 @@ export function routineSession(scope: ExecutionScope, config: PiConfig, store: S
       tool({ name: "read_routine", label: "Read routine", description: "Read this Routine's objective, state, latest handling report, long-lived summary and Note directory. Use read_note for complete bodies.", parameters: Type.Object({}),
         async execute() { const r = current(); return snapshotResult({ kind: "routine", uid: r.metadata.uid, version: contentVersion(r) }, { ...r, citation: delegatedCitation(r), summaryText: summaryText(store.resources, r), summaryNote: summaryReference(store.resources, r), version: contentVersion(r), notes: noteDirectory(store.resources.storage, r.metadata.uid) }); } }),
       tool({ name: "read_topic", label: "Read topic", description: "Read the owning Topic as context, not additional authority.", parameters: Type.Object({}),
-        async execute() { const c = store.topics.resource(store.topicId(current().status.topic)); return c ? snapshotResult({ kind: "topic", uid: c.metadata.uid }, { ...c.spec, summary: summaryText(store.resources, c), summaryUid: summaryReference(store.resources, c)?.uid, summaryNote: summaryReference(store.resources, c), notes: noteDirectory(store.resources.storage, c.metadata.uid) }) : result(null); } }),
+        async execute() { const c = store.topics.resource(store.topicId(current().status.topic)); return c ? snapshotResult({ kind: "topic", uid: c.metadata.uid }, { ...c.spec, ...ownerSummary(store.resources, c), notes: noteDirectory(store.resources.storage, c.metadata.uid) }) : result(null); } }),
       tool({ name: "read_input", label: "Read input", description: "List pending assigned inputs, or page through one assigned input. Failed attempts need effect inspection.",
         parameters: Type.Object({ inputId: Type.Optional(Type.String()), offset: Type.Optional(Type.Integer({ minimum: 0 })) }),
         async execute(_id, { inputId, offset = 0 }) {
