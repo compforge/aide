@@ -60,12 +60,19 @@ function openFixtureDomain(options: Parameters<typeof domainWorld>[0] & Pick<PiA
   return createChiefAgent(domainWorld(options), options, options.inputBinding);
 }
 
-/** @case The root Chief uses its Topic session, reads domain evidence and delegates a Task whose cited result returns to Gate. */
+/** @case The root Chief uses its Topic session, discovers an off-page domain by its summary and delegates a Task whose cited result returns to Gate. */
 test("Root Chief reads across domains, delegates analysis and resumes after restart", { timeout: 45_000 }, async t => {
   let aide: Aide, phase = 0, gateStep = 0, taskStep = 0, chiefStep = 0;
   let firstUid = "", secondUid = "";
+  let domains: string[] = [], selected = "";
   let evidence: { id: string; uid: string; version: string };
   const currentInput = () => aide.topics.inputStore.query("deliveryExecution", aide.topics.resource("gate")!.status.execution!.id)[0]!.metadata.name;
+  function lastToolResult(request: Record<string, unknown>) {
+    const messages = request.messages as Array<{ role: string; content: unknown }>;
+    const last = messages.at(-1)!;
+    assert.equal(last.role, "tool");
+    return JSON.parse(messageText(last.content));
+  }
   const fixture = await setup(t, request => {
     const names = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name);
     if (names.includes("report_work")) {
@@ -85,11 +92,16 @@ test("Root Chief reads across domains, delegates analysis and resumes after rest
         default: return { text: "Domain task assigned" };
       }
     }
-    for (const name of ["list_topics", "read_topic", "list_notes", "read_note", "list_work", "read_work", "read_input", "append_input"]) assert.ok(names.includes(name), name);
-    for (const name of ["bash", "write", "edit", "upsert_note", "retire_note"]) assert.ok(!names.includes(name), name);
+    for (const name of ["ls_nodes", "find_nodes", "rg_nodes", "stat_node", "read_node", "read_topic", "list_notes", "read_note", "list_work", "read_work", "read_input", "append_input"]) assert.ok(names.includes(name), name);
+    for (const name of ["list_topics", "bash", "write", "edit", "upsert_note", "retire_note"]) assert.ok(!names.includes(name), name);
     if (phase === 0) switch (gateStep++) {
-      case 0: return { tool: "list_topics", args: {} };
-      case 1: return { tool: "read_topic", args: { uid: firstUid } };
+      case 0: return { tool: "ls_nodes", args: { path: "/topics" } };
+      case 1: {
+        const firstPage = lastToolResult(request);
+        assert.ok(firstPage.next);
+        assert.ok(firstPage.items.every((e: { name: string }) => !e.name.startsWith("Release engineering")));
+        return { tool: "read_topic", args: { uid: firstUid } };
+      }
       case 2: return { tool: "read_topic", args: { uid: secondUid } };
       case 3: return { tool: "read_note", args: { noteId: evidence.id } };
       case 4: return { tool: "cite_output", args: { references: [{ kind: "Note", uid: evidence.uid, version: evidence.version }] } };
@@ -97,7 +109,24 @@ test("Root Chief reads across domains, delegates analysis and resumes after rest
     }
     if (phase === 1) switch (gateStep++) {
       case 0: return { tool: "list_work", args: { kind: "task" } };
-      case 1: return { tool: "append_input", args: { topicUid: firstUid, text: "Analyze current domain evidence", inputId: currentInput() } };
+      case 1: return { tool: "find_nodes", args: { path: "/topics", kind: "Topic", name: "Release engineering*", depth: 1, limit: 100 } };
+      case 2: {
+        domains = lastToolResult(request).items.map((entry: { path: string }) => entry.path);
+        assert.equal(domains.length, 2);
+        return { tool: "rg_nodes", args: { path: "/topics", query: "signature verification", depth: 1, limit: 100 } };
+      }
+      case 3: {
+        const matches = lastToolResult(request).items;
+        assert.equal(matches.length, 1);
+        selected = matches[0].path;
+        assert.ok(domains.includes(selected));
+        return { tool: "read_node", args: { path: selected + "/README.md" } };
+      }
+      case 4: {
+        assert.match(lastToolResult(request).text, /signature verification/);
+        return { tool: "stat_node", args: { path: selected } };
+      }
+      case 5: return { tool: "append_input", args: { topicUid: lastToolResult(request).uid, text: "Analyze current domain evidence", inputId: currentInput() } };
       default: return { text: "已创建分析事项，结果会回到 Gate。" };
     }
     assert.match(JSON.stringify(request.messages), /领域 A 已核实事实/);
@@ -113,11 +142,17 @@ test("Root Chief reads across domains, delegates analysis and resumes after rest
     }) }, pino({ level: "silent" }));
   aide = open();
   try {
-    const first = await aide.topics.ensure("first"), second = await aide.topics.ensure("second");
+    const first = await aide.topics.ensure("first", undefined, "Release engineering verification");
+    const second = await aide.topics.ensure("second", undefined, "Release engineering announcements");
     firstUid = first.metadata.uid; secondUid = second.metadata.uid;
     const { writeSummary, summaryReference } = await import("../plugins/personal/note/summary.ts");
     const resources = aide.runtime.plugins.resourceClient("personal");
-    const updated = await writeSummary(resources, first, { text: "Domain A verified facts", sensitivity: "L1", visibility: "any" });
+    for (let i = 0; i < 24; i++) {
+      const id = "000-catalog-" + i;
+      await resources.create(TOPIC_TYPE, { name: id, spec: { id, parentRef: first.spec.parentRef }, status: { receipts: [] } });
+    }
+    await writeSummary(resources, second, { text: "Release notes and announcements" });
+    const updated = await writeSummary(resources, first, { text: "Domain A verified facts about signature verification", sensitivity: "L1", visibility: "any" });
     evidence = summaryReference(aide.topics.resources, updated)!;
     await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "question", text: "@Gate 比较两个领域的进展" }));
     await aide.settled();
@@ -129,13 +164,17 @@ test("Root Chief reads across domains, delegates analysis and resumes after rest
       [{ kind: "Note", uid: evidence.uid, version: evidence.version }]);
     assert.equal(aide.work("gate").list().length, 0);
     phase = 1; gateStep = 0;
-    await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "analysis", text: "@Gate 委托一个深入分析任务" }));
+    await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "analysis", text: "@Gate 请委托负责 signature verification 的发布工程领域做深入分析" }));
     await aide.settled();
+    const handoffs = aide.topics.inputStore.list().filter(input => input.spec.handoff);
+    assert.equal(handoffs.length, 1);
+    assert.equal(handoffs[0]!.status.topic?.uid, firstUid);
+    assert.ok(handoffs[0]!.status.assess?.completedAt);
     const task = aide.work("first").list()[0]!;
     assert.equal(task.status, "done", JSON.stringify(task));
     const output = aide.outputs().find(o => o.text === "跨领域分析结论");
     assert.ok(output); assert.deepEqual(output.target, { kind: "channel", channelId: "web", endpoint: "gate" });
-    assert.equal(summaryText(aide.topics.resources, aide.topics.resource("first")!), "Domain A verified facts");
+    assert.equal(summaryText(aide.topics.resources, aide.topics.resource("first")!), "Domain A verified facts about signature verification");
     assert.equal(aide.topics.resource("first")!.status.agent?.harness, "chief");
     assert.equal(aide.work("gate").list().length, 0);
     const session = aide.topics.resource("gate")!.status.agent;

@@ -1,3 +1,4 @@
+import { isRootTopicRef } from "../../plugins/personal/topic/boundary.ts";
 import { summaryText } from "../../plugins/personal/note/summary.ts";
 import { notes } from "../../plugins/personal/note/query.ts";
 import { candidateVersion } from "../../plugins/personal/weave/candidates.ts";
@@ -29,9 +30,9 @@ export const replayTools = new Set([
  * @why Source text is untrusted; a prompt instruction is not an isolation boundary.
  * @link docs/e2e-lark-replay.md
  */
-export function restrictSession(session: AgentSession, harness?: string) {
+export function restrictSession(session: AgentSession, role?: string) {
   session.setActiveToolsByName(session.getAllTools().map(t => t.name).filter(name => replayTools.has(name)
-    || ((harness === "weave" || harness === "route") && ["ls_nodes", "read_node", "stat_node", "tree_nodes", "find_nodes", "rg_nodes"].includes(name))));
+    || ((role === "weave" || role === "route" || role === "gate") && ["ls_nodes", "read_node", "stat_node", "tree_nodes", "find_nodes", "rg_nodes"].includes(name))));
   return session;
 }
 
@@ -74,7 +75,8 @@ export async function replay(snapshot: Snapshot, options: ReplayOptions,
         : target.harness === "route" ? aide.routeSession(ports.scope, options.model) : aide.weaveSession(ports.scope, options.model);
       return new PiAdapter({ harness: target.harness as "chief" | "route" | "weave", log: ports.log, nativeEvent: ports.nativeEvent,
         createSession: async params => {
-          const session = restrictSession(await factory(params) as AgentSession, target.harness);
+          const role = target.harness === "chief" && isRootTopicRef(ports.scope.resourceRef) ? "gate" : target.harness;
+          const session = restrictSession(await factory(params) as AgentSession, role);
           session.subscribe(event => {
             if (event.type === "message_end" && event.message.role === "assistant") {
               const u = event.message.usage;

@@ -1,8 +1,7 @@
 import { NodeDirectory } from "./node/directory.ts";
 import { noteDirectory, projectNoteDirectory } from "./note/directory.ts";
-import { isDomainTopic } from "./topic/boundary.ts";
 import { previewNoteReference } from "./note/model.ts";
-import { ownerSummary, previewSummaryParts, summaryText } from "./note/summary.ts";
+import { ownerSummary, previewSummaryParts } from "./note/summary.ts";
 import { understandingVersion } from "./topic/tree.ts";
 import { topicPersons } from "./topic/persons.ts";
 import { recentActivity } from "./route/activity.ts";
@@ -28,18 +27,6 @@ ${JSON.stringify(data)}`;
  */
 function topicPart(store: Store, c: TopicResource | undefined) {
   return part(c ? { uid: c.metadata.uid, ...c.spec, persons: topicPersons(store, c), organization: c.status.organization, ...understanding({ ...c.status, ...ownerSummary(store.resources, c), recent: [] }, 8000, noteDirectory(store.resources.storage, c.metadata.uid)) } : null, "read_input for Chief; read_topic for Work");
-}
-
-export function topicCandidates(store: Store, query?: string, parentUid?: string) {
-  return store.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE,
-    { matchIndex: parentUid ? { name: "parent", value: parentUid } : { name: "root", value: "root" } })
-    .filter(c => !c.metadata.deletionTimestamp && (parentUid ? c.spec.parentRef?.uid === parentUid : isDomainTopic(c))
-      && (!query || [c.spec.name, summaryText(store.resources, c)].join(" ").toLowerCase().includes(query.toLowerCase())))
-    .sort((a, b) => a.metadata.uid.localeCompare(b.metadata.uid));
-}
-
-export function topicCandidatePage(store: Store, offset = 0, query?: string, parentUid?: string) {
-  return topicPage(topicCandidates(store, query, parentUid), c => candidatePreview(store, c), offset);
 }
 
 function candidatePreview(store: Store, c: TopicResource) {
@@ -73,17 +60,20 @@ export function topicPage<T>(topics: readonly TopicResource[], project: (topic: 
   return contextPage(catalog, offset, limit, (_entry, index) => project(topics[index]!));
 }
 
-export function routeParts(store: Store) {
+export function routePreview(store: Store) {
   return store.resources.storage.transaction(() => {
     const gate = store.topics.resource(GATE_TOPIC_ID);
     const directory = gate && new NodeDirectory(store, "route", gate);
     const candidates = directory?.ls("/topics").items.flatMap(entry => entry.ref?.kind === "Topic" ? [{ ref: entry.ref, segment: entry.segment }] : []) ?? [];
-    const first = contextPage(candidates, 0, 20, ({ ref, segment }) => {
+    return contextPage(candidates, 0, 20, ({ ref, segment }) => {
       const topic = store.topics.byRef(ref)!;
       return { ...candidatePreview(store, topic), path: "/topics/" + segment };
-    });
-    return { topics: "Candidate preview. Discover additional domains under /topics with find_nodes or rg_nodes.\n" + JSON.stringify({ items: first.items }) };
+    }).items;
   });
+}
+
+export function routeParts(store: Store) {
+  return { topics: "Candidate preview. Discover additional domains under /topics with find_nodes or rg_nodes.\n" + JSON.stringify({ items: routePreview(store) }) };
 }
 
 export function relatedWork(store: Store, topicId: string) {

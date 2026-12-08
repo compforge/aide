@@ -34,7 +34,7 @@ import { reconcileChief } from "../plugins/personal/chief/reconcile.ts";
 import { collectTopic } from "../plugins/personal/chief/session.ts";
 import { upsertTopicNote } from "../plugins/personal/topic/state.ts";
 import { routeByRules } from "../plugins/personal/route/rules.ts";
-import { topicCandidates } from "../plugins/personal/background.ts";
+import { routePreview } from "../plugins/personal/background.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
 function fixture(t: { after(fn: () => Promise<void>): void }) {
@@ -111,7 +111,7 @@ test("Weave reparents a running Chief immediately; materials and old Work stay w
     assert.equal(input.status.assess!.executionId, id === "first" ? "old-chief" : "root-chief");
   }
   assert.deepEqual(await nextInputs(f.resources, f.refresh(a), 8), [], "child cannot start a new Chief");
-  assert.deepEqual(topicCandidates(f.aide.personal.store).map(c => c.metadata.uid), [b.metadata.uid]);
+  assert.deepEqual(routePreview(f.aide.personal.store).map(c => c.uid), [b.metadata.uid]);
 });
 
 test("Weave rejects stale understanding and cycles but does not wait for uncertain Chief effects", async t => {

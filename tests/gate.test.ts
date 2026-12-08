@@ -21,9 +21,10 @@ import { ensureGateTopic } from "../plugins/personal/topic/root.ts";
 import { TOPIC_TYPE } from "../plugins/personal/topic/model.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
 import { browseTopics } from "../plugins/personal/topic/browse.ts";
+import { directoryTools } from "../plugins/personal/node/tools.ts";
 import { gateReadTools } from "../plugins/personal/topic/global-read-tools.ts";
 import { canReclaimTopic } from "../plugins/personal/topic/retention.ts";
-import { topicCandidates } from "../plugins/personal/background.ts";
+import { routePreview } from "../plugins/personal/background.ts";
 import { collectTopic } from "../plugins/personal/chief/session.ts";
 import { deliver } from "../plugins/personal/route/delivery.ts";
 
@@ -41,7 +42,7 @@ test("Gate is persistent, global root with isolated domain Chiefs, outside navig
   const domain = await aide.topics.ensure("domain");
   assert.deepEqual(browseTopics(aide.topics, { selectedId: "gate" }).items.map(t => t.id), ["domain"]);
   assert.equal(browseTopics(aide.topics, { selectedId: "gate" }).path.length, 0);
-  assert.ok(!topicCandidates(aide.personal.store).some(t => isRootTopic(t)));
+  assert.ok(!routePreview(aide.personal.store).some(t => t.uid === gate.metadata.uid));
   for (const index of ["root", "weaveRoot", "weavePending", "weaveReviewed"]) {
     assert.ok(!(await resources.page(TOPIC_TYPE, { limit: 20, matchIndex: { name: index, value: "root" } })).items.some(t => t.metadata.uid === gate.metadata.uid));
   }
@@ -176,13 +177,30 @@ test("Gate read tools discover multiple roots and enforce the active owner on ev
   await aide.topics.ensure("gate");
   const first = await aide.topics.ensure("first"), second = await aide.topics.ensure("second");
   let active = true;
-  const tools = gateReadTools(aide.personal.store, () => { if (!active) throw new Error("Inactive owner"); });
+  const current = () => { if (!active) throw new Error("Inactive owner"); return aide.topics.resource("gate")!; };
+  const tools = [...directoryTools(aide.personal.store, "gate", current), ...gateReadTools(aide.personal.store, current)];
   const execute = (name: string, args: unknown) => tools.find(tool => tool.name === name)!.execute("test", args, undefined, undefined, {} as never);
   const call = async (name: string, args: unknown) => {
     const value = await execute(name, args);
     return JSON.parse((value.content[0] as { text: string }).text);
   };
-  assert.deepEqual((await call("list_topics", {})).items.map((t: { uid: string }) => t.uid).sort(), [first.metadata.uid, second.metadata.uid].sort());
+  assert.ok(!tools.some(tool => tool.name === "list_topics"));
+  const domains = await call("find_nodes", { path: "/topics", kind: "Topic", depth: 1 });
+  const refs = await Promise.all(domains.items.filter((entry: { depth: number }) => entry.depth === 1)
+    .map((entry: { path: string }) => call("stat_node", { path: entry.path })));
+  assert.deepEqual(refs.map(ref => ref.uid).sort(), [first.metadata.uid, second.metadata.uid].sort());
+  const domainPath = domains.items.find((entry: { name: string }) => entry.name === "first").path;
+  const children = [];
+  for (let i = 0; i < 22; i++) {
+    const name = "child-" + i;
+    await aide.personal.store.client.create(TOPIC_TYPE, { name, spec: { id: name, parentRef: resourceRef(first) }, status: { receipts: [] } });
+    children.push(name);
+  }
+  const firstPage = await call("ls_nodes", { path: domainPath });
+  assert.ok(firstPage.next);
+  const secondPage = await call("ls_nodes", { path: domainPath, after: firstPage.next });
+  assert.equal(secondPage.next, null);
+  assert.deepEqual([...firstPage.items, ...secondPage.items].filter(entry => entry.kind === "Topic").map(entry => entry.name).sort(), children.sort());
   assert.equal((await call("read_topic", { uid: second.metadata.uid })).url, "/?topic=second");
   const work = await aide.work("first").create({ kind: "routine", title: "Existing domain work", instruction: "Domain responsibility", trigger: { cron: null, timezone: "UTC", event: "check" } });
   assert.equal((await call("read_work", { id: work.id })).id, work.id);
@@ -209,6 +227,7 @@ test("Gate read tools discover multiple roots and enforce the active owner on ev
   await assert.rejects(aide.work("gate").appendInput(work.id, { text: "change domain" }), /Unknown work/);
   assert.ok(!tools.some(t => /^(move|upsert|prune|retire|summarize|delete|create)_/.test(t.name)));
   active = false; await assert.rejects(call("read_topic", { uid: first.metadata.uid }), /Inactive owner/);
+  await assert.rejects(call("ls_nodes", { path: "/topics" }), /Inactive owner/);
 });
 
 test("Gate pages open Ongoings across domains by check time and clamps a disappearing last page", async t => {
