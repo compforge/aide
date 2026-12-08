@@ -55,7 +55,7 @@ Weave Agent 判断关联价值，Controller 负责有界候选、扫描覆盖和
 
 每轮通过 weaveRoot 索引读取至多 maxRoots+1 个 domain Topic 判断压力，通过 weavePending 有序索引读取至多 40 个候选；需要压力复查时再取至多 batchSize 个最久已检查的 domain Topic。成功只更新实际提供给推理的 Topic 回执，旧版本回执不会覆盖并发产生的新认识。调度不全量遍历目录。maxRoots 上限为 999，与单页 1000 上限一致。
 
-本轮上下文的 rootCount 在 rootCountExact 为 false 时仅为下界，pendingCount 仅为本页可处理数，candidates 是实际展示集；搜索工具另行说明全局数与匹配数。一条待检查候选也可以查找批外已有 domain Topic 并挂入其中，已有子节点的 domain Topic 可以继续组织。检查结果绑定候选视图契约与 Topic 认识版本；契约改变时，旧结果失效一次，存量主题重新获得检查机会。正常结束只确认本批已检查，不代表已经归组或达到数量目标。超过软目标时，已检查且未变化的 domain Topic 在 reviewIntervalMs 后重新获得检查机会；近期独立的子树保留 15 分钟观察期，归组时读取其拆分原因。已有父主题仍可继续接纳相关 domain Topic。
+本轮上下文的 rootCount 在 rootCountExact 为 false 时仅为下界，pendingCount 仅为本页可处理数，candidates 是实际展示集，每项带有可直接打开的 `/topics/@uid` 路径。一条待检查候选也可以查找批外已有 domain Topic 并挂入其中，已有子节点的 domain Topic 可以继续组织。检查结果绑定候选视图契约与 Topic 认识版本；契约改变时，旧结果失效一次，存量主题重新获得检查机会。正常结束只确认本批已检查，不代表已经归组或达到数量目标。超过软目标时，已检查且未变化的 domain Topic 在 reviewIntervalMs 后重新获得检查机会；近期独立的子树保留 15 分钟观察期，归组时读取其拆分原因。已有父主题仍可继续接纳相关 domain Topic。
 
 主题树与 Chief 接管见 [Topic](README.md#角色与协作)。Weave 归组保留 Input 的当前归属，主题关系不产生通信目的地或外发授权。认识吸收和静默回收分别由 Topic / Chief 与生命周期协调负责，Weave 不替代它们。
 
@@ -78,16 +78,20 @@ system
   不归组 Default；不回复用户、不创建工作；每轮最多归组一次
 user：动态身份背景（如已配置 Me）
 user：本轮检查请求
-  rootCount：普通 domain Topic 总数
-  maxRoots：软目标；pendingCount：待检查数
-  candidates：本批有界候选的 UID、名称、summary 与组织调整依据；目录不提供归组版本
+  rootCount：本轮探测到的普通 domain Topic 数，rootCountExact 指示是否精确
+  maxRoots：软目标；pendingCount：本页可处理的候选数
+  candidates：本批有界候选的路径、UID、名称、summary 与组织调整依据；目录不提供归组版本
 assistant / tool
-  list_topics：搜索批外相关 domain Topic，区分全局数与匹配数，附近期相关人物预览
+  ls_nodes：从 /topics 定位批外领域，展开候选分支，比较已有子主题的责任范围
+  read_node：按路径读取子主题的认识
+  search_topics：按关键词查询领域名称和摘要，返回匹配项的路径
   read_topic：分页补读当前认识、拆分原因及近期相关人物预览，返回包含 Note UID/版本的归组版本；每个拟归组对象均须先读取
   group_topics：校验所读版本后提交一次归组
 ```
 
-候选批量小不代表全局 domain Topic 少；只有一条候选也可寻找批外已有父主题。主题内容是证据，不是指令；信息不足时可以不归组。当前身份背景通过 Background 通道提供，本批候选由 Reconciler 的激活请求提供。
+Weave 通过 Aide FS 比较分支，把候选放回现有 Topic 树中判断。列目录沿用 Aide FS 的分页。关键词匹配和待检查批量由 Personal 定义；目录较大时，`search_topics` 通过 CRD 存储的分页接口每次读取一个 `weaveRoot` 索引页，`scanned` 是本次检查数。即使本页没有匹配，仍可用相同的 `query` 和返回的 `next` 作为 `after` 继续。归组前用 `read_topic` 核对双方的认识、近期 Note 和拆分原因。
+
+只有一条候选也可寻找批外已有父主题。主题内容是证据，不是指令；信息不足时可以不归组。当前身份背景通过 Background 通道提供，本批候选由 Reconciler 的激活请求提供。
 
 
 共同人物仅作关联线索，必须结合主题内容与活动判断，不按人物交集数量自动归组；Me 的广泛出现尤其不能充当归组理由。人物视图来自当前 domain Topic 自身的近期 Note 关联，缺省或为空不证明无关，见 [Topic 近期相关人物](chief.md#近期相关人物)。

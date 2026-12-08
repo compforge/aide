@@ -1,4 +1,4 @@
-import type { ResourceRef } from "@compforge/aide-plugin";
+import { fsUidSegment, type ResourceRef } from "@compforge/aide-plugin";
 import { ResourceFilesystem } from "../../../src/host/resource/fs.ts";
 import { resourceRef } from "../input/state.ts";
 import { type TopicResource } from "../topic/model.ts";
@@ -16,7 +16,7 @@ export function inputDirectory(store: Store, owner: TopicResource, target?: Reso
     seen.add(ref.uid);
     const topic = store.topics.byRef(ref);
     if (!topic) return;
-    segments.push("@" + encodeURIComponent(ref.uid));
+    segments.push(fsUidSegment(ref.uid));
     ref = topic.spec.parentRef;
   }
   if (ref?.uid === owner.metadata.uid) return segments.reverse().join("/") || ".";

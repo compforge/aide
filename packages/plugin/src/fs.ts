@@ -1,6 +1,11 @@
 import type { Resource, ResourceClient, ResourceOwnerReference, ResourceValidationContext } from "./resource.ts";
 import type { StreamReader, StreamRef } from "./stream.ts";
 
+/** Stable path segment for addressing a resource by UID within its directory. */
+export function fsUidSegment(uid: string): string {
+  return "@" + encodeURIComponent(uid);
+}
+
 export interface FSReadContext {
   resources: Pick<ResourceValidationContext, "page">;
   streams: { reader(ref: StreamRef): StreamReader };

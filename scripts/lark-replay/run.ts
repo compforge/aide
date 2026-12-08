@@ -29,8 +29,9 @@ export const replayTools = new Set([
  * @why Source text is untrusted; a prompt instruction is not an isolation boundary.
  * @link docs/e2e-lark-replay.md
  */
-export function restrictSession(session: AgentSession) {
-  session.setActiveToolsByName(session.getAllTools().map(t => t.name).filter(name => replayTools.has(name)));
+export function restrictSession(session: AgentSession, harness?: string) {
+  session.setActiveToolsByName(session.getAllTools().map(t => t.name).filter(name => replayTools.has(name)
+    || (harness === "weave" && ["ls_nodes", "read_node", "search_topics"].includes(name))));
   return session;
 }
 
@@ -73,7 +74,7 @@ export async function replay(snapshot: Snapshot, options: ReplayOptions,
         : target.harness === "route" ? aide.routeSession(ports.scope, options.model) : aide.weaveSession(ports.scope, options.model);
       return new PiAdapter({ harness: target.harness as "chief" | "route" | "weave", log: ports.log, nativeEvent: ports.nativeEvent,
         createSession: async params => {
-          const session = restrictSession(await factory(params) as AgentSession);
+          const session = restrictSession(await factory(params) as AgentSession, target.harness);
           session.subscribe(event => {
             if (event.type === "message_end" && event.message.role === "assistant") {
               const u = event.message.usage;

@@ -1,4 +1,4 @@
-import type { FSReadContext, ResourceClient, ResourceNamespace, ResourceOwnerReference } from "@compforge/aide-plugin";
+import { fsUidSegment, type FSReadContext, type ResourceClient, type ResourceNamespace, type ResourceOwnerReference } from "@compforge/aide-plugin";
 import type { ResourceStorage } from "./storage.ts";
 
 const missing = () => new Error("Node is unavailable in this directory");
@@ -129,7 +129,7 @@ export class ResourceFilesystem {
       const rows = this.children(parent, after);
       const items = rows.slice(0, pageSize).filter(({ entry }) => this.visible(entry)).map(({ entry }): Listed => ({
         name: entry.name, kind: entry.parent === parent ? entry.ref.kind : "Symlink", uid: entry.ref.uid,
-        segment: "@" + encodeURIComponent(entry.ref.uid), ...(entry.parent === parent ? {} : { target: entry.ref }),
+        segment: fsUidSegment(entry.ref.uid), ...(entry.parent === parent ? {} : { target: entry.ref }),
       }));
       return { items, next: rows.length > pageSize ? rows[pageSize - 1]!.key : null };
     });
