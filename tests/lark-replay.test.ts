@@ -107,9 +107,12 @@ test("Collection follows pages, keeps context separate and records gaps without 
 
 test("Replay allowlist excludes shell, tool discovery, work writes and delivery tools", () => {
   let active: string[] = [];
-  restrictSession({ getAllTools: () => ["bash", "read", "write", "upsert_work", "append_input", "tool_search", "say", "group_topics", "read_chat_messages"].map(name => ({ name })),
-    setActiveToolsByName(names: string[]) { active = names; } } as unknown as AgentSession);
+  const session = { getAllTools: () => ["bash", "read", "write", "upsert_work", "append_input", "tool_search", "say", "group_topics", "read_chat_messages", "ls_nodes", "read_node", "stat_node", "tree_nodes", "find_nodes", "rg_nodes"].map(name => ({ name })),
+    setActiveToolsByName(names: string[]) { active = names; } } as unknown as AgentSession;
+  restrictSession(session);
   assert.deepEqual(active, ["say", "group_topics", "read_chat_messages"]);
+  restrictSession(session, "weave");
+  assert.deepEqual(active, ["say", "group_topics", "read_chat_messages", "ls_nodes", "read_node", "stat_node", "tree_nodes", "find_nodes", "rg_nodes"]);
 });
 
 test("Malformed discovery references are rejected before replay", () => {

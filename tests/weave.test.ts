@@ -1,9 +1,10 @@
+import { NodeDirectory } from "../plugins/personal/node/directory.ts";
 import { topicTools } from "../plugins/personal/chief/agent/topic-tools.ts";
 import { reclamationVersion } from "../plugins/personal/topic/retention.ts";
 import { selectChiefIntake } from "../plugins/personal/secretary/intake.ts";
 import { isDomainTopic } from "../plugins/personal/topic/boundary.ts";
 import { newHarnessError } from "@compforge/aide-plugin";
-import { summaryText } from "../plugins/personal/note/summary.ts";
+import { ownerSummary, summaryText } from "../plugins/personal/note/summary.ts";
 import { patchSummary } from "./summary-fixture.ts";
 import { assignInput } from "../plugins/personal/input/assignment.ts";
 import { seedNotes } from "./fixtures/notes.ts";
@@ -14,7 +15,7 @@ import { runInput } from "../plugins/personal/execution/loop.ts";
 import { preparedInputs as nextInputs } from "../plugins/personal/chief/queue.ts";
 import { InputAttention } from "../plugins/personal/input/model.ts";
 import { registerWeave } from "../plugins/personal/weave/reconcile.ts";
-import { candidatePage, weaveCandidates, candidateVersion, searchRootTopics } from "../plugins/personal/weave/candidates.ts";
+import { candidatePage, candidateVersion } from "../plugins/personal/weave/candidates.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
@@ -28,7 +29,7 @@ import { fakeOptions } from "./fake-harness.ts";
 import { WEAVE_TYPE, type WeaveStatus } from "../plugins/personal/weave/model.ts";
 import { groupTopics } from "../plugins/personal/weave/service.ts";
 import { TOPIC_TYPE, type TopicResource } from "../plugins/personal/topic/model.ts";
-import { ensureSourceTopic, topicPath, understandingVersion } from "../plugins/personal/topic/tree.ts";
+import { ensureSourceTopic, summaryVersion, topicPath, understandingVersion } from "../plugins/personal/topic/tree.ts";
 import { reconcileChief } from "../plugins/personal/chief/reconcile.ts";
 import { collectTopic } from "../plugins/personal/chief/session.ts";
 import { upsertTopicNote } from "../plugins/personal/topic/state.ts";
@@ -197,8 +198,8 @@ test("Weave advances only the bounded snapshot and retries interrupted analysis"
     const renamed = await f.resources.replace(topic, { ...topic.spec, name: "n".repeat(200) }, topic.status);
     await patchSummary(f.resources, renamed, { summary: "s".repeat(1200) });
   }
-  const roots = weaveCandidates(await f.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE));
-  assert.ok(candidatePage(roots, 0, 12, undefined, t => summaryText(f.aide.topics.resources, t)).items.length < 12);
+  const roots = (await f.resources.page<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE, { limit: 40, matchIndex: { name: "weaveRoot", value: "root" } })).items;
+  assert.ok(candidatePage(roots, 12, t => ownerSummary(f.aide.topics.resources, t)).items.length < 12);
   let reconcile!: (execution: any, owner: any) => Promise<unknown>;
   const context = { ...f.context, instance: { config: { weave: { intervalMs: 1000 } } }, controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext;
   registerWeave(context);
@@ -297,7 +298,7 @@ test("Weave retains independent child Notes without copying them into the parent
   const a = await f.aide.topics.ensure("noted-a"), b = await f.aide.topics.ensure("noted-b");
   await seedNotes(f.resources, a, [{ id: "evidence", text: "Child evidence" }]);
   const currentA = f.aide.topics.resource("noted-a")!;
-  for (const page of [candidatePage([currentA], 0, 12), searchRootTopics([currentA], undefined, 0, 12)]) {
+  for (const page of [candidatePage([currentA], 12, () => undefined), new NodeDirectory(f.aide.personal.store, "weave", currentA).find("/topics", { name: "noted-a", depth: 1 })]) {
     assert.equal(page.items[0]!.uid, currentA.metadata.uid);
     assert.equal("version" in page.items[0]!, false, "Discovery cannot supply a version that omits unread Notes");
   }
@@ -315,7 +316,7 @@ test("Weave replaces legacy checks and sessions without repeatedly resetting cov
   const roots = await Promise.all(["one", "two", "three"].map(key => ensureSourceTopic(f.resources, key, key)));
   const at = "2000-01-01T00:00:00.000Z";
   const legacy = Object.fromEntries(roots.map(topic => [topic.metadata.uid, { at,
-    version: createHash("sha256").update(JSON.stringify([topic.spec.name, createHash("sha256").update("").digest("hex")])).digest("hex") }]));
+    version: createHash("sha256").update(JSON.stringify(["topic-fs-v1", topic.spec.name, summaryVersion(topic), topic.status.organization])).digest("hex") }]));
   await f.mark(legacy);
   await f.resources.patchStatus(await f.weave(), { agent: { harness: "weave", sessionId: "obsolete-rules" } });
   let reconcile!: (execution: any, owner: any) => Promise<unknown>;
@@ -365,15 +366,10 @@ test("Weave distinguishes a single candidate from its catalog and extends an exi
     assert.equal(batch.rootCount, 3);
     assert.equal(batch.pendingCount, 1);
     assert.deepEqual(batch.candidates.map((c: any) => c.uid), [candidate.metadata.uid]);
-    const roots = weaveCandidates(await f.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE));
-    const found = searchRootTopics(roots, "Shared subject", 0, 12);
-    assert.equal(found.rootCount, 3);
-    assert.equal(found.matchingRootCount, 1);
-    assert.equal(found.query, "Shared subject");
+    assert.equal(batch.candidates[0].path, "/topics/@" + candidate.metadata.uid);
+    const found = new NodeDirectory(f.aide.personal.store, "weave", candidate).find("/topics", { name: "Shared subject", depth: 1 });
+    assert.equal(found.next, null);
     assert.deepEqual(found.items.map(c => c.uid), [parent.metadata.uid]);
-    const noMatch = searchRootTopics(roots, "missing subject", 0, 12);
-    assert.equal(noMatch.rootCount, 3);
-    assert.equal(noMatch.matchingRootCount, 0);
     await groupTopics(f.resources, await f.weave(), { topics: [{ uid: candidate.metadata.uid, version: understandingVersion(f.refresh(candidate)) }],
       parent: { uid: parent.metadata.uid, version: understandingVersion(f.refresh(parent), notes(f.aide.topics.resources, parent.metadata.uid, "subject")) } }, 4000);
     return { state: "success", value: { result: { stopReason: "end_turn" } } };
@@ -382,7 +378,7 @@ test("Weave distinguishes a single candidate from its catalog and extends an exi
   assert.equal(f.refresh(candidate).spec.parentRef?.uid, parent.metadata.uid);
   assert.equal(f.refresh(a).spec.parentRef?.uid, parent.metadata.uid);
   assert.equal(f.refresh(b).spec.parentRef?.uid, parent.metadata.uid);
-  assert.equal(weaveCandidates(await f.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE)).length, 2);
+  assert.equal((await f.resources.page(TOPIC_TYPE, { limit: 3, matchIndex: { name: "weaveRoot", value: "root" } })).items.length, 2);
   assert.equal(f.reviewed()?.[candidate.metadata.uid], undefined, "grouped children leave the root scan");
 });
 
@@ -456,4 +452,42 @@ test("Weave does not list the full Topic catalog before or after a review", asyn
   await reconcile(execution, await f.weave());
   assert.deepEqual(pages, [{ index: "weaveRoot", count: 21 }, { index: "weavePending", count: 40 }]);
   assert.equal(Object.keys(f.reviewed()).length, 12);
+});
+
+test("Weave keyword search advances across empty index pages and matches summary text", async t => {
+  const f = fixture(t);
+  for (let i = 0; i < 5; i++) await ensureSourceTopic(f.resources, "search-" + i, "Domain " + i);
+  const store = f.aide.topics.resources;
+  const roots = store.page<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE, {
+    limit: 5, matchIndex: { name: "weaveRoot", value: "root" },
+  }).items;
+  const last = roots.at(-1)!;
+  await patchSummary(f.resources, last, { summary: "Model weights load on startup" });
+  const dir = new NodeDirectory(f.aide.personal.store, "weave", last);
+  assert.throws(() => dir.rg("/topics", "  "), /nonempty/);
+  let page = dir.rg("/topics", "weights", { limit: 2, depth: 1 });
+  assert.deepEqual(page.items, []);
+  const paths: string[] = [];
+  while (page.next) {
+    page = dir.rg("/topics", "weights", { limit: 2, depth: 1, after: page.next });
+    assert.ok(page.scanned <= 2);
+    paths.push(...page.items.map(item => item.path));
+  }
+  assert.deepEqual(paths, ["/topics/@" + last.metadata.uid]);
+});
+
+test("Weave FS evidence fences changed Notes at read continuation and grouping", async t => {
+  const f = fixture(t); await f.initialize();
+  const a = await ensureSourceTopic(f.resources, "evidence-a", "A");
+  const b = await ensureSourceTopic(f.resources, "evidence-b", "B");
+  const dir = new NodeDirectory(f.aide.personal.store, "weave", a);
+  const first = dir.read("/topics/A"), parent = dir.read("/topics/B");
+  await seedNotes(f.resources, a, [{ id: "new", text: "Changed since inspection" }]);
+  assert.throws(() => dir.read("/topics/A", 0, first.contentVersion), /version changed/);
+  assert.ok(dir.read("/topics/A").text.includes("Changed since inspection"));
+  await assert.rejects(groupTopics(f.resources, await f.weave(), {
+    topics: [{ uid: a.metadata.uid, version: first.contentVersion }],
+    parent: { uid: b.metadata.uid, version: parent.contentVersion },
+  }, 4000), /understanding changed/);
+  assert.equal(f.refresh(a).spec.parentRef?.uid, a.spec.parentRef?.uid);
 });

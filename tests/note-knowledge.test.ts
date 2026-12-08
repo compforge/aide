@@ -1,3 +1,6 @@
+import { groupTopics } from "../plugins/personal/weave/service.ts";
+import { WEAVE_TYPE, type WeaveStatus } from "../plugins/personal/weave/model.ts";
+import { candidatePage } from "../plugins/personal/weave/candidates.ts";
 import { confirmCuratedNotes } from "../plugins/personal/note/confirm.ts";
 import { deliverInput, routeTo } from "./input-state-fixture.ts";
 import { upsertOngoing, readOngoing } from "../plugins/personal/ongoing/service.ts";
@@ -156,6 +159,14 @@ test("a long Summary splits into three readable parts and organizes into an exis
   assert.equal(combined.summaryNote, undefined);
   const dir = new NodeDirectory(f.aide.personal.store, "domain", f.read());
   assert.equal(JSON.parse(dir.read(".").text).summary, combined.summary);
+  const weaveDir = new NodeDirectory(f.aide.personal.store, "weave", f.read());
+  const snapshot = weaveDir.read(".");
+  assert.deepEqual(JSON.parse(snapshot.text).summaryNotes, combined.summaryNotes);
+  const candidate = candidatePage([f.read()], 1, () => combined).items[0]!;
+  assert.deepEqual(candidate.summaryNotes?.map(n => n?.uid), combined.summaryNotes.map(n => n.uid));
+  for (const directory of [dir, weaveDir]) {
+    assert.equal(directory.rg(".", "failed probes", { depth: 0 }).items[0]?.ref?.uid, f.root.metadata.uid);
+  }
   const entries = await Promise.all(combined.summaryNotes.map(n => readNote(f.resources, n.uid)));
   assert.equal(combined.summary, entries.map(n => n.text).join("\n\n"));
   for (const [index, ref] of combined.summaryNotes.entries()) {
@@ -163,6 +174,15 @@ test("a long Summary splits into three readable parts and organizes into an exis
     assert.equal(combined.summary.slice(ref.start, ref.end), entries[index]!.text);
   }
   await f.resources.patchStatus(f.read(), { execution: null });
+  const part = entries.find(n => n.text === "Parent scope.")!;
+  await writeSummary(f.resources, f.read(), { text: "Revised parent scope." }, undefined, undefined, {}, await f.get(part.id));
+  assert.throws(() => weaveDir.read(".", 0, snapshot.contentVersion), /version changed/);
+  const peer = await f.aide.topics.ensure("independent");
+  const weave = await f.resources.create<Record<string, never>, WeaveStatus>(WEAVE_TYPE, { name: "global", spec: {}, status: {} });
+  await assert.rejects(groupTopics(f.resources, weave, {
+    topics: [{ uid: f.root.metadata.uid, version: snapshot.contentVersion }],
+    parent: { uid: peer.metadata.uid, version: weaveDir.read("/topics/@" + peer.metadata.uid).contentVersion },
+  }, 4000), /understanding changed/);
   const placement = await (await demand())[0]!.dispatch();
   assert.equal(placement?.spec.origin, "aide:organize");
   assert.equal(placement?.spec.observation?.trigger, "multiple_summaries");
@@ -175,7 +195,7 @@ test("a long Summary splits into three readable parts and organizes into an exis
     assert.equal(moved.subject.uid, child.metadata.uid);
     assert.equal(!!moved.summaryOf, asSummary);
   }
-  assert.equal(ownerSummary(f.aide.topics.resources, f.read()).summary, "Parent scope.");
+  assert.equal(ownerSummary(f.aide.topics.resources, f.read()).summary, "Revised parent scope.");
   const destination = ownerSummary(f.aide.topics.resources, await getChild());
   assert.equal(destination.summaryNotes.length, 2);
   assert.ok(destination.summary.includes("Smoke validates a release."));

@@ -17,7 +17,7 @@ function validateMatter(matter: OngoingResource, context: ResourceValidationCont
  * @link docs/personal/work.md#ongoing
  */
 export const OngoingDefinition: ResourceDefinition<OngoingSpec, OngoingStatus> = {
-  fs: { open: r => new OngoingNode(r) },
+  fs: { entryType: "file", open: r => new OngoingNode(r) },
   type: ONGOING_TYPE, schema: { spec: OngoingSpecSchema, status: OngoingStatusSchema },
   validator: {
     create(matter, context) {

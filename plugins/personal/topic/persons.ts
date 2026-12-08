@@ -11,9 +11,9 @@ const PERSON_LIMIT = 8;
  * @case tests/topic-persons.test.ts
  * @link docs/personal/chief.md#近期相关人物
  */
-export function topicPersons(store: Store, topic: TopicResource) {
+export function topicPersons(store: Store, topic: TopicResource, recent = notes(store.resources, topic.metadata.uid, "subject")) {
   const people = new Map<string, PersonRef>();
-  for (const note of [...notes(store.resources, topic.metadata.uid, "subject")].reverse()) for (const ref of note.people ?? []) {
+  for (const note of [...recent].reverse()) for (const ref of note.people ?? []) {
     if (!people.has(ref.uid)) people.set(ref.uid, ref);
   }
   const refs = [...people.values()].slice(0, PERSON_LIMIT);
@@ -30,7 +30,7 @@ export function topicPersons(store: Store, topic: TopicResource) {
     return { ref, ...(ref.apiVersion === PERSON_TYPE.apiVersion && person?.id === ref.name
       ? { name: String(person.name).slice(0, 200) } : { unavailable: true }) };
   });
-  return { items, source: "recentNotes" as const, noteCount: notes(store.resources, topic.metadata.uid, "subject").length,
+  return { items, source: "recentNotes" as const, noteCount: recent.length,
     omittedPersons: Math.max(0, people.size - items.length) };
 }
 
