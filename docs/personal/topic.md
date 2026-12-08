@@ -50,4 +50,6 @@ Personal 将可浏览资源投影到 [Aide FS](../plugin/resource.md#resource-fs
 
 Topic、Person、Address、Task 和 Routine 有活跃摘要时，其目录出现只读的 `README.md`。读取返回组合正文、版本和来源 Note 引用，多份摘要的引用包含正文区间。编辑通过原有领域工具完成。`notes/` 列出普通 Note 和组成摘要的 Note。人物和场合的关联 Note 仍以软链接出现。
 
+同一父 Topic 下的活动子 Topic 按 FS 显示名精确匹配，创建、改名和归组时在写入事务中检查唯一性。显式写入遇到冲突后由调用方换名，自动来源的同名标题从 `标题 (2)` 起顺延。不同父目录可以各有同名 Topic。历史同名项仍可按 FS 返回的限定路径访问，更新状态时保留原名。
+
 Input 的主路径为 `/inputs/<name>`。其 `status.topic` 确定哪一个 Topic 的 `inputs/` 显示链接。换归属后主路径稳定，旧链接消失。首次接收方和历史回执仅作为历史证据。Output 仍可从 `/outputs` 和所属 Topic 的链接读取。领域 Chief 的当前目录是自己的 Topic，本轮 Input 可携带材料所在的相对路径。Gate、领域 Chief、Route 和 Weave 按自身视图访问这些路径。

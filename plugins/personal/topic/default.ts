@@ -1,3 +1,4 @@
+import { createInferredTopic } from "./names.ts";
 import { ensureGateTopic } from "./root.ts";
 import { resourceRef } from "../input/state.ts";
 import type { ResourceClient } from "@compforge/aide-plugin";
@@ -15,7 +16,7 @@ export async function ensureDefaultTopic(resources: ResourceClient): Promise<Top
   const current = await resources.get<TopicSpec, TopicStatus>(key);
   if (current) return current;
   try {
-    return await resources.create<TopicSpec, TopicStatus>(TOPIC_TYPE, {
+    return await createInferredTopic(resources, {
       name, spec: { parentRef: resourceRef(await ensureGateTopic(resources)), id: DEFAULT_TOPIC_ID, name: "Default", default: true }, status: { receipts: [] },
     });
   } catch (error) {

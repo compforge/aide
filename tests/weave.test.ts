@@ -161,7 +161,10 @@ test("Nested Weave preserves the full path and propagates Input activity through
   await f.group(a, b);
   const parent = f.aide.topics.list().find(t => isDomainTopic({ spec: t }))!;
   const c = await ensureSourceTopic(f.resources, "c", "C");
-  await f.group(f.aide.topics.resource(parent.id)!, c);
+  const grouped = f.aide.topics.resource(parent.id)!;
+  await assert.rejects(f.group(grouped, c), /Topic name already exists under this parent/);
+  await groupTopics(f.resources, await f.weave(), { name: "Combined subject", summary: "Combined evidence",
+    topics: [grouped, c].map(t => ({ uid: t.metadata.uid, version: understandingVersion(t) })) }, 4000);
   const input = await f.input("fresh", "a");
   const all = await f.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE);
   const path = topicPath(all, f.refresh(a));
@@ -195,7 +198,7 @@ test("Weave advances only the bounded snapshot and retries interrupted analysis"
   const f = fixture(t); await f.initialize();
   for (let i = 0; i < 24; i++) {
     const topic = await ensureSourceTopic(f.resources, `page:${i}`, "name");
-    const renamed = await f.resources.replace(topic, { ...topic.spec, name: "n".repeat(200) }, topic.status);
+    const renamed = await f.resources.replace(topic, { ...topic.spec, name: String(i).padStart(200, "n") }, topic.status);
     await patchSummary(f.resources, renamed, { summary: "s".repeat(1200) });
   }
   const roots = (await f.resources.page<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE, { limit: 40, matchIndex: { name: "weaveRoot", value: "root" } })).items;
@@ -427,16 +430,32 @@ test("Weave revisits unchanged roots above its soft target without spinning betw
   assert.equal(f.aide.topics.list().filter(t => isDomainTopic({ spec: t })).length, 2, "soft pressure does not force a grouping");
 });
 
-/** @case Reconciliation reads bounded indexed sets even when the catalog exceeds its soft target. */
+/** @case Weave resolves a candidate whose same-name sibling lies beyond the bounded root page. */
 test("Weave does not list the full Topic catalog before or after a review", async t => {
   const f = fixture(t); await f.initialize();
   for (let i = 0; i < 65; i++) await ensureSourceTopic(f.resources, `bounded:${i}`, String(i));
+  const firstPending = await f.resources.page<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE, {
+    matchIndex: { name: "weavePending", value: "root" }, limit: 1 });
+  const lastRoot = await f.resources.page<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE, {
+    matchIndex: { name: "weaveRoot", value: "root" }, direction: "desc", limit: 1 });
+  const candidate = firstPending.items[0]!, sibling = lastRoot.items[0]!;
+  assert.notEqual(candidate.metadata.uid, sibling.metadata.uid);
+  // Seed the persisted name as written before sibling uniqueness, then refresh through the normal update path.
+  const store = f.aide.personal.store.resources;
+  store.storage.db.prepare("UPDATE resources SET data=json_set(data, '$.object.spec.name', ?) WHERE key=?")
+    .run(candidate.spec.name!, store.key(TOPIC_TYPE, sibling.metadata.name));
+  await f.resources.replace(f.refresh(sibling), { ...sibling.spec, name: candidate.spec.name }, sibling.status);
+  const directory = new NodeDirectory(f.aide.personal.store, "weave", candidate);
   const pages: Array<{ index?: string; count: number }> = [];
   const resources: typeof f.resources = { ...f.resources,
     async list(type, options) { assert.notEqual(type.kind, "Topic", "no full catalog lookup"); return f.resources.list(type, options); },
     async page(type, options) {
       const result = await f.resources.page(type, options);
       if (type.kind === "Topic") pages.push({ index: options.matchIndex?.name, count: result.items.length });
+      if (options.matchIndex?.name === "weaveRoot") {
+        assert.ok(result.items.some(t => t.metadata.uid === candidate.metadata.uid));
+        assert.ok(result.items.every(t => t.metadata.uid !== sibling.metadata.uid));
+      }
       return result as any;
     },
   };
@@ -447,11 +466,15 @@ test("Weave does not list the full Topic catalog before or after a review", asyn
     const batch = JSON.parse(args.prompt.split("\n").at(-1));
     assert.equal(batch.rootCount, 21); assert.equal(batch.rootCountExact, false);
     assert.ok(batch.candidates.length <= 12);
+    const offered = batch.candidates.find((t: { uid: string }) => t.uid === candidate.metadata.uid);
+    assert.ok(offered, "the colliding candidate must reach the agent");
+    const listed = directory.ls("/topics").items.find(t => t.uid === candidate.metadata.uid)!;
+    assert.equal(offered.path, "/topics/" + listed.segment);
+    assert.equal(directory.stat(offered.path).uid, candidate.metadata.uid);
     return { state: "success", value: { result: { stopReason: "end_turn" } } };
   } } };
   await reconcile(execution, await f.weave());
-  assert.deepEqual(pages.slice(0, 2), [{ index: "weaveRoot", count: 21 }, { index: "weavePending", count: 40 }]);
-  assert.ok(pages.length <= 14 && pages.slice(2).every(p => p.index === "aide.fs.childName" && p.count <= 2));
+  assert.deepEqual(pages, [{ index: "weaveRoot", count: 21 }, { index: "weavePending", count: 40 }]);
   assert.equal(Object.keys(f.reviewed()).length, 12);
 });
 

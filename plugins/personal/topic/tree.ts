@@ -1,3 +1,4 @@
+import { createInferredTopic } from "./names.ts";
 import { createHash, randomUUID } from "node:crypto";
 import type { ResourceClient, ResourceReader, ResourceRef } from "@compforge/aide-plugin";
 import { TOPIC_TYPE, initialTopicName, type TopicResource, type TopicSpec, type TopicStatus } from "./model.ts";
@@ -78,7 +79,7 @@ export async function ensureSourceTopic(resources: ResourceClient, key: string, 
   if (current) return current;
   const id = randomUUID();
   try {
-    return await resources.create(TOPIC_TYPE, { name: digest(id), spec: { id, topicKey: key, name: initialTopicName(name?.trim() || text) },
+    return await createInferredTopic(resources, { name: digest(id), spec: { id, topicKey: key, name: initialTopicName(name?.trim() || text) },
       status: { receipts: [] } });
   } catch (error) {
     if (!String(error).includes("Topic key already exists")) throw error;

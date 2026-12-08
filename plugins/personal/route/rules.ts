@@ -1,3 +1,4 @@
+import { createInferredTopic } from "../topic/names.ts";
 import { resourceRef } from "../input/state.ts";
 import { patchStatus } from "../status.ts";
 import { routeGateMention } from "./mentions.ts";
@@ -46,7 +47,7 @@ export async function routeByRules(context: RoutingContext, original: RoutingInp
     let topic = input.spec.topicId === DEFAULT_TOPIC_ID ? await ensureDefaultTopic(context.resources) : (await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: 1, matchIndex: { name: "liveId", value: input.spec.topicId } })).items[0];
     if (!topic && input.spec.origin === "channel") {
       try {
-        topic = await context.resources.create(TOPIC_TYPE, { name: digest(input.spec.topicId),
+        topic = await createInferredTopic(context.resources, { name: digest(input.spec.topicId),
           spec: { id: input.spec.topicId, name: initialTopicName(input.spec.topicName || input.spec.text), ...(address && address.metadata.uid === input.spec.source?.uid ? { address: input.spec.source } : {}) },
           status: { receipts: [] } });
       } catch (error) {

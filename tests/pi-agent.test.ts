@@ -1015,7 +1015,7 @@ test("Route exposes only routing, catalog and Input retrieval tools", async t =>
   assert.ok(!JSON.stringify(turn).includes('"unmatched"'), "Routing content must stay out of timing logs");
 });
 
-/** @case Route compares two off-page domains with the same name and files the Input under the one whose child has matching activity. */
+/** @case Route compares two off-page domains with similar names and files the Input under the one whose child has matching activity. */
 test("Route follows FS paths outside its preview and commits the domain supported by child activity", { timeout: 30_000 }, async t => {
   const { ConfigSchema } = await import("../src/config.ts");
   const { NodeDirectory } = await import("../plugins/personal/node/directory.ts");
@@ -1032,7 +1032,7 @@ test("Route follows FS paths outside its preview and commits the domain supporte
     if (step === 0) {
       assert.ok(!names.includes("list_topics"));
       assert.ok(!JSON.stringify(messages).includes(targetUid), "target is outside the automatic preview");
-      return { tool: "find_nodes", args: { path: "/topics", kind: "Topic", name: "Release engineering", depth: 1, limit: 100 } };
+      return { tool: "find_nodes", args: { path: "/topics", kind: "Topic", name: "Release engineering*", depth: 1, limit: 100 } };
     }
     const view = JSON.parse(messageText(last.content));
     if (step === 1) { domains = view.items; assert.equal(domains.length, 2); }
@@ -1070,7 +1070,7 @@ test("Route follows FS paths outside its preview and commits the domain supporte
   const outside = roots.filter(root => !front.has(root.metadata.uid)).slice(0, 2);
   assert.equal(outside.length, 2);
   for (const [i, root] of outside.entries()) {
-    await client.replace(root, { ...root.spec, name: "Release engineering" }, root.status);
+    await client.replace(root, { ...root.spec, name: i ? "Release engineering verification" : "Release engineering announcements" }, root.status);
     const child = await aide.topics.ensure("child-" + i);
     const nested = await client.replace(child, { ...child.spec, parentRef: resourceRef(root) }, child.status);
     await seedNotes(client, nested, [{ id: "activity", text: i ? "Investigating signature verification" : "Preparing release announcements" }]);
