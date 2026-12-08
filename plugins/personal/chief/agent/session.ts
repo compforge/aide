@@ -1,3 +1,4 @@
+import { inputDirectory } from "../../node/directory.ts";
 import { inWorkWindow } from "../../topic/activity.ts";
 import { bindInputDelivery, recordDelivery } from "../delivery.ts";
 import { readOngoing } from "../../ongoing/service.ts";
@@ -63,15 +64,17 @@ export function chiefSession(scope: ExecutionScope, config: PiConfig, dependenci
           .filter(i => (i.status.assess?.deliveryId ?? execution.id) === (deliveryId ?? execution.id));
         return { executionId: execution.id, origin: inputs[0]?.spec.origin ?? execution.inputOrigin ?? "chief",
           inputs: [...inputs.map(i => ({
-            id: i.metadata.name,
+            id: i.metadata.name, directory: inputDirectory(store, c, i.status.topic),
             ongoingUid: typeof i.spec.observation?.ongoingUid === "string" ? i.spec.observation.ongoingUid : undefined,
             summaryOwnerUid: i.spec.origin === "aide:summary" ? SummaryOwnerSchema.parse(i.spec.observation?.summaryOwner).uid : undefined,
             origin: i.spec.origin, text: inputPreview(i, Math.floor(policy.contextChars / 8)),
           })), ...store.resources.list<BatchSpec, BatchStatus>(BATCH_TYPE, { matchIndex: { name: "deliveryExecution", value: execution.id } }).filter(batch =>
             (batch.status.assess?.deliveryId ?? execution.id) === (deliveryId ?? execution.id)).flatMap(batch => {
             const members = store.topics.inputStore.query("batch", batch.metadata.uid);
+            const owners = new Set(members.map(i => i.status.topic?.uid));
+            const directory = owners.size === 1 ? inputDirectory(store, c, members[0]?.status.topic) : undefined;
             return chiefPreviews(members, Math.floor(policy.contextChars / 8)).map(item => ({
-              id: item.inputId,
+              id: item.inputId, directory,
               origin: members[0]!.spec.origin, text: item.description,
             }));
           }) ] };

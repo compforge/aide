@@ -1,3 +1,4 @@
+import { TopicNode } from "../node/model.ts";
 import { ONGOING_TYPE } from "../ongoing/model.ts";
 import { ChiefWorkloadSchema } from "./workload.ts";
 import { isRootTopic, isDomainTopic, isProcessingRoot } from "./boundary.ts";
@@ -63,6 +64,7 @@ function validateDefault(resource: Readonly<TopicResource>, context: ResourceVal
   }
 }
 export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
+  fs: { catalog: "topics", mountRoot: true, open: r => new TopicNode(r) },
   type: TOPIC_TYPE, indexVersion: 8,
   schema: { spec: z.object({ maxNotes: z.number().int().min(1).max(999).optional(), id: z.string(), address: AddressRefSchema.optional(), name: z.string().optional(), default: z.boolean().optional(),
     people: PersonRefsSchema(1000).optional(), review: TopicReviewSchema.optional(), topicKey: z.string().min(1).max(500).optional(), parentRef: ResourceRefSchema.optional() }).strict(),

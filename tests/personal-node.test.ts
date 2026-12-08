@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import pino from "pino";
+import { Aide } from "../src/app.ts";
+import { webAddress } from "../src/channel/address.ts";
+import { ResourceFilesystem } from "../src/host/resource/fs.ts";
+import { NodeDirectory } from "../plugins/personal/node/directory.ts";
+import { resourceRef } from "../plugins/personal/input/state.ts";
+import { personRef } from "../plugins/personal/person/model.ts";
+import { composeMail } from "../plugins/personal/stream/writer.ts";
+import { writeSummary } from "../plugins/personal/note/summary.ts";
+import { fakeOptions } from "./fake-harness.ts";
+import { seedNotes } from "./fixtures/notes.ts";
+
+async function fixture(t: TestContext) {
+  const home = mkdtempSync(join(tmpdir(), "aide-personal-fs-"));
+  const aide = new Aide(home, fakeOptions({ async execute() { throw new Error("Unexpected inference"); } }, home), pino({ level: "silent" }));
+  t.after(async () => { await aide.close(); rmSync(home, { recursive: true, force: true }); });
+  const topic = await aide.topics.ensure("example", webAddress("example"), "Example");
+  const person = await aide.persons.observe({ provider: "test", scope: "dir", id: "lee" }, "Lee");
+  const client = aide.personal.store.client, gate = aide.topics.resource("gate")!;
+  return { home, aide, client, topic, person, gate, dir: new NodeDirectory(aide.personal.store, "gate", gate) };
+}
+
+test("Peer catalogs, Note links, and Output links resolve one original record inside the role's scope", async t => {
+  const { aide, client, topic, person, dir } = await fixture(t);
+  const other = await aide.topics.ensure("other", webAddress("other"), "Other");
+  await seedNotes(client, topic, [{ id: "fact", text: "first-hand evidence", people: [personRef(person)] }]);
+  await seedNotes(client, other, [{ id: "other", text: "other evidence", people: [personRef(person)] }]);
+  await writeSummary(client, person, { text: "person summary", people: [personRef(person)] });
+  assert.deepEqual(dir.ls("/").items.map(e => e.name), ["addresses", "outputs", "persons", "topics"]);
+  const profile = "/persons/Lee", items = dir.ls(profile).items;
+  const link = items.find(e => e.name === "first-hand evidence")!;
+  assert.equal(link.kind, "Symlink");
+  assert.equal(items.filter(e => e.name === "person summary").length, 1);
+  assert.equal(items.find(e => e.name === "person summary")!.kind, "Note");
+  const original = dir.read("/topics/Example/" + link.segment);
+  assert.deepEqual(dir.read("/topics/Example/first-hand evidence"), original);
+  assert.equal(JSON.parse(original.text).citation.version, JSON.parse(original.text).version);
+  assert.deepEqual(dir.read(profile + "/" + link.segment), original);
+  assert.equal(original.parentRef?.uid, topic.metadata.uid);
+  const address = aide.addresses.observe(webAddress("example"));
+  await seedNotes(client, address, [{ id: "context", text: "address evidence" }]);
+  const addressPath = "/addresses/@" + encodeURIComponent(address.metadata.uid);
+  const viaAddress = dir.ls(addressPath).items.find(e => e.name === "address evidence")!;
+  assert.equal(viaAddress.kind, "Symlink");
+  assert.equal(dir.read(addressPath + "/" + viaAddress.segment).ref.uid, viaAddress.uid);
+  const domain = new NodeDirectory(aide.personal.store, "domain", topic);
+  assert.deepEqual(domain.ls("/topics").items.map(e => e.uid), [topic.metadata.uid]);
+  assert.ok(!domain.ls(profile).items.some(e => e.name === "other evidence"));
+  const mail = composeMail(aide.topics.outputStore, "fixture", "report", {
+    topic: resourceRef(topic), topicId: topic.spec.id, target: webAddress("example"), content: { kind: "text", text: "result" },
+  });
+  const output = dir.read("/outputs/report");
+  assert.equal(JSON.parse(output.text).text, "result");
+  assert.deepEqual(dir.read("/topics/Example/report"), output);
+  assert.equal(dir.ls("/topics/Example").items.find(e => e.uid === mail.metadata.uid)?.kind, "Symlink");
+  assert.equal(aide.topics.outputStore.get("report")?.status.phase, mail.status.phase);
+  assert.ok(!new NodeDirectory(aide.personal.store, "domain", other).ls("/outputs").items.length);
+  assert.throws(() => new NodeDirectory(aide.personal.store, "route", topic).ls("/persons"), /unavailable/);
+});
+
+test("Writing a Note through a Person link uses its primary identity and content version", async t => {
+  const { aide, client, topic, person, dir } = await fixture(t);
+  await seedNotes(client, topic, [{ id: "fact", text: "old text", people: [personRef(person)] }]);
+  const note = dir.read("/persons/Lee/old text");
+  const actor = await client.patchStatus(aide.topics.resource(topic.spec.id)!, {
+    execution: { id: "fs-write", startedAt: new Date().toISOString() },
+  });
+  const store = aide.personal.store;
+  const writable = new ResourceFilesystem(store.resources.storage, store.resources.scope, {
+    resources: store.resources, streams: store.topics.outputStore.streams,
+  }, { writer: { client, authorize(entry) { assert.equal(entry.ref.uid, note.ref.uid); } } });
+  const command = { actor, callId: "revise", update: { version: JSON.parse(note.text).version, text: "new text" } };
+  const segment = "@" + encodeURIComponent(note.ref.uid);
+  await writable.write("/persons/Lee/" + segment, command);
+  const updated = dir.read("/topics/Example/" + segment);
+  assert.deepEqual(updated.ref, note.ref);
+  assert.deepEqual(updated.parentRef, note.parentRef);
+  assert.equal(JSON.parse(updated.text).text, "new text");
+  assert.deepEqual(dir.read("/persons/Lee/new text"), updated);
+  await assert.rejects(writable.write("/persons/Lee/" + segment, command), /version conflict/);
+});

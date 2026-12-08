@@ -1,3 +1,4 @@
+import { NoteNode } from "../node/model.ts";
 import { summaryName, type SummaryResource } from "./summary.ts";
 import { INPUT_TYPE } from "../input/model.ts";
 import type { InputSpec, InputStatus } from "../input/model.ts";
@@ -59,6 +60,7 @@ function validateSplitPart(part: NoteResource, context: ResourceValidationContex
   requireOrganization({ actorUid: writer.resource.uid, executionId: writer.executionId, at: part.status.updatedAt, reason: "Split Note" }, context, topics);
 }
 export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
+  fs: { open: r => r.status.retired ? undefined : new NoteNode(r) },
   type: NOTE_TYPE, indexVersion: 11, schema: { spec: NoteSpecSchema, status: NoteStatusSchema },
   validator: { create: (note, context) => {
     const owner = validate(note, context);

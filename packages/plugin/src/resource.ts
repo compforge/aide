@@ -117,6 +117,7 @@ export interface ResourceDefinition<S = any, T = any> {
   readonly indexVersion?: number;
   readonly validator?: ResourceValidator<S, T>;
   readonly printer?: ResourcePrinter<S, T>;
+  readonly fs?: import("./fs.ts").ResourceFSDefinition<S, T>;
   readonly retention?: ResourceRetention<S, T>;
   /** Pure multi-value indexes, maintained atomically with the resource. */
   readonly indexes?: Readonly<Record<string, (resource: Readonly<Resource<S, T>>) => readonly string[]>>;

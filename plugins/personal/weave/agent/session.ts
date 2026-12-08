@@ -1,3 +1,4 @@
+import { directoryTools } from "../../node/tools.ts";
 import { snapshotResult } from "../../messages.ts";
 import { isDomainTopic } from "../../topic/boundary.ts";
 import { noteFields } from "../../execution/agent/context-tools.ts";
@@ -35,6 +36,7 @@ export function weaveSession(scope: ExecutionScope, config: PiConfig, store: Sto
       return weaveCandidates(store.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE, { matchIndex: { name: "root", value: "root" } }));
     };
     const tools: ToolDefinition[] = [
+      ...directoryTools(store, "weave", () => { active(); }),
       { name: "list_topics", label: "List domain Topics", description: "Search all available domains, including previously reviewed domains and domains with children. rootCount is the full catalog; matchingRootCount is this search. Read bounded pages with Persons associated with recent Notes; shared people are a contextual clue, never an automatic merge criterion. Read each proposed domain with read_topic to obtain its current grouping version. Do not expand the entire catalog.",
         parameters: Type.Object({ offset: Type.Optional(Type.Integer({ minimum: 0 })), query: Type.Optional(Type.String()) }),
         async execute(_id, { offset = 0, query }) {
