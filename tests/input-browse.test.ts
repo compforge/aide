@@ -207,6 +207,7 @@ test("Input observation HTTP exports JSON and escaped HTML with exact reference 
   const html = await (await fetch(`${base}/inputs/job?${query}&format=html`)).text();
   assert.ok(!html.includes("<script>alert(1)</script>")); assert.ok(html.includes("&lt;script&gt;"));
   const count = reads;
+  assert.equal(count, 0, "Admission alone never reads native history");
   assert.equal((await fetch(`${base}/inputs/session?${query}&harness=route&sessionId=unrelated`)).status, 404);
   assert.equal((await fetch(`${base}/inputs/session?${query}&harness=chief&sessionId=native`)).status, 404);
   assert.equal((await fetch(`${base}/inputs/job?id=observe&uid=wrong`)).status, 404);
@@ -222,7 +223,8 @@ test("Observation reader absence returns unavailable while Job export retains bu
   const { aide, store } = setup(t);
   assert.equal(aide.readSession, undefined);
   const input = store.submit("test", "optional-reader", observation(0), {
-    route: { ...finished().route, agent: { harness: "route", sessionId: "native" } },
+    route: { ...finished().route, agent: { harness: "route", sessionId: "native" },
+      completedBy: { agent: { harness: "route", sessionId: "native" }, executionId: "run", toolCallId: "route-call" } },
   });
   const server = httpChannel(aide, log); server.listen(0, "127.0.0.1"); await once(server, "listening");
   t.after(() => { server.closeAllConnections(); server.close(); });

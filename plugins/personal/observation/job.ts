@@ -90,16 +90,18 @@ export async function inputJob(input: Input, allOutputs: readonly Output[], read
   if (allOutputs.some(o => o.spec.inputIds?.includes(input.metadata.name) && !o.spec.inputUids?.[input.metadata.name]))
     view.issues!.push("Outputs without an Input UID were excluded: an input name alone does not prove this incarnation.");
   for (const agent of inputSessions(input, outputs)) {
+    const referenced = calls.filter(c => key(c.call.agent) === key(agent));
+    if (!referenced.length) continue;
     let session: SessionView;
     try {
       if (!read) throw new Error("Session reader unavailable");
-      session = await read(agent);
+      session = await read(agent, undefined, [...new Set(referenced.map(c => c.call.toolCallId))]);
       if (session.session.id !== agent.sessionId) throw new Error("Session identity mismatch");
       inspect(session);
     } catch (error) { view.issues!.push(`${agent.harness}/${agent.sessionId}: ${String(error)}`); continue; }
     view.issues!.push(...(session.issues ?? []).map(issue => `${agent.harness}/${agent.sessionId}: ${issue}`));
     const nodes = flatten(session.nodes), selected = new Set<string>();
-    for (const { operation, call } of calls.filter(c => key(c.call.agent) === key(agent))) {
+    for (const { operation, call } of referenced) {
       const matches = nodes.filter(n => n.kind === "tool_call" && (n as ToolCall).tool_call_id === call.toolCallId) as ToolCall[];
       if (matches.length !== 1) {
         view.issues!.push(`${operation}: tool ${call.toolCallId} has ${matches.length} native matches; no time/text inference used.`); continue;

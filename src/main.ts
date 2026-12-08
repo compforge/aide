@@ -59,11 +59,11 @@ await withAsyncFileLock(path, async () => {
     const transports = new Map(Object.values(config.channels).filter(c => c.enabled).map(c => [c.appId, larkTransport(c, log.child({ appId: c.appId }))]));
     const aide: Aide = new Aide(home, {
       usageStore, agentSession, config, connectors, connectorCatalog: await connectors.list(),
-      readSession: (agent, expectedScopeRole) => {
+      readSession: (agent, expectedScopeRole, toolCallIds) => {
         // Historical receipts can still reference the retired harness in the same native Pi directory.
         const selected = agent.harness === "gate" ? harnesses.chief : sessionConfigs[agent.harness];
         if (!selected) throw new Error("Session observation is not supported for this Harness");
-        return observation.read(cwd, selected, agent.sessionId, expectedScopeRole);
+        return observation.read(cwd, selected, agent.sessionId, expectedScopeRole, toolCallIds);
       },
       cwd, timezone, defaultHarnessConfig: harnesses.defaultHarnessConfig,
       createAdapter: (target, ports) => createHarnessAdapter(target, { ...ports, rootDir: home,

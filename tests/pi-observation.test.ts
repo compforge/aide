@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { randomBytes } from "node:crypto";
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, statSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { appendFileSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { SessionManager, type AgentSession } from "@earendil-works/pi-coding-agent";
+import type { ToolCall } from "@compforge/agent-observation";
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import { PiObservations, ObservationConfigSchema } from "../agents/pi/observation.ts";
-import { readObservation } from "@compforge/agent-pi/observation";
+import { observationWriter, readObservation } from "@compforge/agent-pi/observation";
 
 /** @case Concurrent sessions share a hard supplement budget; capture failures cannot fail agent events. */
 test("Pi supplement budgets reserve active capacity and retain a readable gap without unbounded files", t => {
@@ -65,4 +66,47 @@ test("Session observation parses native files without opening a writable manager
   assert.equal(readFileSync(file, "utf8"), raw);
   assert.deepEqual(readdirSync(join(directory, "sessions")), ["native.jsonl"]);
   await assert.rejects(observation.read(directory, { agentDir: directory }, "missing"), /missing/);
+});
+
+/** @case A call ID reused on sibling branches never links a result to the other branch's model. */
+test("Job evidence reads the original branch and refreshes after a native append", async t => {
+  const directory = mkdtempSync(join(tmpdir(), "aide-call-read-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  mkdirSync(join(directory, "sessions"));
+  const file = join(directory, "sessions", "native.jsonl");
+  const timestamp = "2026-12-08T00:00:00.000Z";
+  const header = { type: "session", version: 3, id: "native", cwd: directory, timestamp };
+  const scope = { type: "custom", id: "scope", parentId: null, customType: "aide.agent-scope", data: { scope: "chief:test" }, timestamp };
+  const user = (id: string, parentId: string, content: string) => ({ type: "message", id, parentId, timestamp, message: { role: "user", content } });
+  const model = (id: string) => ({ type: "message", id, parentId: "scope", timestamp, message: {
+    role: "assistant", model: "model", provider: "provider", stopReason: "toolUse",
+    content: [{ type: "toolCall", id: "ack", name: "ack_input", arguments: { branch: id } }],
+    usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2 },
+  } });
+  const tool = (id: string, parentId: string) => ({ type: "message", id, parentId, timestamp,
+    message: { role: "toolResult", toolCallId: "ack", toolName: "ack_input", content: [{ type: "text", text: "完成" }], isError: false } });
+  const records = [header, scope, model("left"), model("right"), user("intervening", "left", "中".repeat(400_000)), tool("first", "intervening")];
+  writeFileSync(file, records.map(record => JSON.stringify(record)).join("\n") + "\n");
+  const obs = new PiObservations(join(directory, "observations"), ObservationConfigSchema.parse({}), { warn() {} });
+  const read = (ids?: string[], role = "chief") => obs.read(directory, { agentDir: directory }, "native", role, ids);
+  const full = await read();
+  const [scoped, again] = await Promise.all([read(["ack"]), read(["ack"])]);
+  assert.deepEqual(scoped.nodes, full.nodes.filter(n => ["first", "left"].includes(n.id)));
+  assert.deepEqual(again, scoped);
+  assert.ok(!scoped.issues?.some(i => i.includes("right")));
+  assert.deepEqual((await read(["absent"])).nodes, []);
+  await assert.rejects(read(["ack"], "route"), /role mismatch/);
+  const supplementDir = join(directory, "observations");
+  mkdirSync(supplementDir);
+  const journal = observationWriter(join(supplementDir, createHash("sha256").update("native").digest("hex") + ".jsonl"));
+  journal({ version: 1, sessionId: "native", type: "node", node: { id: "runtime-model", kind: "model_call", finished_at: timestamp } });
+  journal({ version: 1, sessionId: "native", type: "link", nodeId: "runtime-model", entryId: "left" });
+  const pending: ToolCall = { id: "pending", kind: "tool_call", tool_call_id: "pending-call", model_call_id: "runtime-model" };
+  journal({ version: 1, sessionId: "native", type: "node", node: pending });
+  const captured = await read(["pending-call"]);
+  assert.deepEqual(captured.nodes, (await read()).nodes.filter(n => ["runtime-model", "pending"].includes(n.id)));
+  assert.deepEqual((await read(["ack"])).nodes, (await read()).nodes.filter(n => ["first", "runtime-model"].includes(n.id)));
+  appendFileSync(file, JSON.stringify(tool("second", "right")) + "\n");
+  const both = await read(["ack"]);
+  assert.deepEqual(both.nodes, (await read()).nodes.filter(n => ["runtime-model", "right", "first", "second"].includes(n.id)));
 });
