@@ -87,8 +87,8 @@ export class AddressCoordinator {
       addresses: addressRefs([...note.spec.addresses].map(ref => ref.uid === source.uid ? to : ref)) }, clearCurationSchedule(note.status));
     if (notes.length) return { requeueAfterMs: 100 };
     // The old summary remains an independently classified Note, discoverable at the survivor. Its authorship and body are untouched.
-    const summary = r.page<NoteSpec, NoteStatus>(NOTE_TYPE, { limit: 1, matchIndex: { name: "summaryOf", value: source.uid } }).items[0];
-    if (summary) r.replace(NOTE_TYPE, summary.metadata.name, { ...summary.spec, addresses: addressRefs([...summary.spec.addresses, to]) }, summary.status);
+    const summaries = r.list<NoteSpec, NoteStatus>(NOTE_TYPE, { matchIndex: { name: "summaryOf", value: source.uid } });
+    for (const summary of summaries) r.replace(NOTE_TYPE, summary.metadata.name, { ...summary.spec, addresses: addressRefs([...summary.spec.addresses, to]) }, summary.status);
     r.requestDeletion(ADDRESS_TYPE, source.name, new Date(), "v1", { uid: from.metadata.uid, resourceVersion: from.metadata.resourceVersion });
     r.replace(ADDRESS_TYPE, address.metadata.name, { ...address.spec,
       locators: locators([...address.spec.locators, ...from.spec.locators]), muted: address.spec.muted || from.spec.muted },

@@ -1,3 +1,4 @@
+import { summaryDemands } from "./summary-demand.ts";
 import { reviewAttention, type InternalCandidate } from "./candidate.ts";
 import { distributionCandidates } from "./distribution.ts";
 import { selectStow } from "./stow.ts";
@@ -42,6 +43,7 @@ export async function listInternalCandidates(context: PluginContext, initial: To
   const candidates: InternalCandidate[] = [];
   const now = Date.now();
   const topics = await readProcessingScope(context.resources, resourceRef(topic));
+  candidates.push(...await summaryDemands(context, topic, topics));
   const followup = await selectOngoing(context, topics, policy);
   candidates.push(...followup.candidates);
   next = Math.min(next, followup.requeueAfterMs);

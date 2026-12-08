@@ -28,6 +28,8 @@ export const NoteSpecSchema = z.object({ name: NoteNameSchema.optional(), subjec
   addresses: AddressRefsSchema.prefault([]), nature: NoteNatureSchema.optional(), maxChars: MaxCharsSchema.optional(), text: z.string().max(16000), ...DisclosureFields }).strict();
 export const NoteWriterSchema = z.object({ resource: WriterResourceSchema, executionId: z.string().min(1) }).strict();
 const ReductionReceiptSchema = z.object({ at: z.string().datetime(), reason: z.string().trim().min(1).max(2000), writer: NoteWriterSchema }).strict();
+const RetirementReceiptSchema = ReductionReceiptSchema.extend({ writer: NoteWriterSchema.optional(),
+  replacedBy: z.object({ uid: z.string(), version: z.string() }).strict().optional() });
 const CurationReceipt = z.object({ inputUid: z.string(), material: z.string() }).strict();
 export const NoteStatusSchema = z.object({ updatedAt: z.string().datetime(), writer: NoteWriterSchema.optional(),
   curationRoot: z.string().optional(), pendingSince: z.iso.datetime().optional(),
@@ -36,13 +38,13 @@ export const NoteStatusSchema = z.object({ updatedAt: z.string().datetime(), wri
   curationRetry: z.object({ inputUid: z.string(), material: z.string(), at: z.iso.datetime() }).strict().optional(),
   curated: CurationReceipt.optional(),
   splitFrom: z.object({ uid: z.string(), version: z.string() }).strict().optional(),
-  retired: ReductionReceiptSchema.optional(),
+  retired: RetirementReceiptSchema.optional(),
   pruned: ReductionReceiptSchema.optional(),
   // Retired scheduling fields are accepted only to normalize existing stored resources.
   reviewTopic: z.unknown().optional(), reviewed: z.unknown().optional(),
   organization: z.object({ at: z.string().datetime(), reason: z.string().min(1), from: SubjectSchema, to: SubjectSchema, writer: NoteWriterSchema.optional() }).strict().optional(),
 }).strict().transform(({ reviewTopic: _topic, reviewed: _reviewed, ...status }) => status);
-export const NoteViewSchema = NoteSpecSchema.extend({ nameMissing: z.boolean().optional(), retired: ReductionReceiptSchema.optional(), people: z.array(PersonRefSchema), addresses: z.array(AddressRefSchema), id: z.string(), uid: z.string(), version: z.string(), createdAt: z.string(), updatedAt: z.string() });
+export const NoteViewSchema = NoteSpecSchema.extend({ nameMissing: z.boolean().optional(), retired: RetirementReceiptSchema.optional(), people: z.array(PersonRefSchema), addresses: z.array(AddressRefSchema), id: z.string(), uid: z.string(), version: z.string(), createdAt: z.string(), updatedAt: z.string() });
 export type NoteSpec = Omit<z.infer<typeof NoteSpecSchema>, "sensitivity" | "visibility"> & import("../disclosure.ts").MaterialDisclosure;
 export type NoteStatus = z.infer<typeof NoteStatusSchema>;
 export function clearCurationSchedule(status: NoteStatus): NoteStatus {

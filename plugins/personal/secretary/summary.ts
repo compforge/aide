@@ -33,6 +33,7 @@ async function oldestWithNotes(reader: ResourceReader, type: typeof TOPIC_TYPE |
       matchIndex: { name: "summaryReview", value: "owner" }, direction: "asc" });
     for (const owner of page.items) {
       if (owner.kind === "Topic" && !inWorkWindow(await readProcessingOwner(reader, resourceRef(owner)), now)) continue;
+      if (owner.status.summaryRevision?.startsWith("group-") && owner.status.summaryDemandSeen !== owner.status.summaryRevision) continue;
       if (owner.status.summaryRevision) return owner;
       for (const name of new Set(["recentSubject", association])) {
         const notes = await reader.page(NOTE_TYPE, { matchIndex: { name, value: owner.metadata.uid }, limit: 1 });

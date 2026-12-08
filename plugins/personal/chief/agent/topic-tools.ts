@@ -4,7 +4,7 @@ import { snapshotResult } from "../../messages.ts";
 import { chiefInputs } from "../inputs.ts";
 import { batchForInput } from "../../batch/view.ts";
 import { noteDirectory } from "../../note/directory.ts";
-import { summaryText, summaryReference } from "../../note/summary.ts";
+import { ownerSummary } from "../../note/summary.ts";
 import { reclamationVersion } from "../../topic/retention.ts";
 import { WriterResourceSchema, SubjectSchema } from "../../note/model.ts";
 import { resourceRef } from "../../input/state.ts";
@@ -75,7 +75,7 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
         const root = active(), parent = parentUid ?? root.metadata.uid;
         if (!await readTopicInScope(store.client, root, parent)) throw new Error("Topic is outside this root");
         return result(topicPage(store.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE, { matchIndex: { name: "parent", value: parent } }), t => ({
-          uid: t.metadata.uid, name: t.spec.name, persons: topicPersons(store, t), ...understanding({ ...t.status, summary: summaryText(store.resources, t), summaryUid: summaryReference(store.resources, t)?.uid, summaryNote: summaryReference(store.resources, t), recent: notes(store.resources, t.metadata.uid, "subject") }, 1200, noteDirectory(store.resources.storage, t.metadata.uid)), version: understandingVersion(t, notes(store.resources, t.metadata.uid, "subject")), organization: t.status.organization,
+          uid: t.metadata.uid, name: t.spec.name, persons: topicPersons(store, t), ...understanding({ ...t.status, ...ownerSummary(store.resources, t), recent: notes(store.resources, t.metadata.uid, "subject") }, 1200, noteDirectory(store.resources.storage, t.metadata.uid)), version: understandingVersion(t, notes(store.resources, t.metadata.uid, "subject")), organization: t.status.organization,
         }), offset));
       } },
     { name: "read_topic", inputOrigins: INPUT_ORIGINS, label: "Read topic", description: "Read this root or a descendant's full summary and Note directory in text pages. Use read_note for Note bodies. A non-null nextOffset means more text remains: continue with offset=nextOffset; null marks the end. Read the summary Note by its ID before editing it.",
@@ -83,7 +83,7 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
       async execute(_id, { uid, offset = 0 }) {
         const root = active(), topic = await readTopicInScope(store.client, root, uid);
         if (!topic) throw new Error("Topic is outside this root");
-        const text = JSON.stringify({ ...topic.spec, ...await readTopicMaterialCounts(store.client, topic), persons: topicPersons(store, topic), conditions: topic.status.conditions, summary: summaryText(store.resources, topic), summaryUid: summaryReference(store.resources, topic)?.uid, summaryNote: summaryReference(store.resources, topic), notes: noteDirectory(store.resources.storage, topic.metadata.uid), organization: topic.status.organization });
+        const text = JSON.stringify({ ...topic.spec, ...await readTopicMaterialCounts(store.client, topic), persons: topicPersons(store, topic), conditions: topic.status.conditions, ...ownerSummary(store.resources, topic), notes: noteDirectory(store.resources.storage, topic.metadata.uid), organization: topic.status.organization });
         return snapshotResult({ kind: "topic", uid: topic.metadata.uid, version: contentVersion(topic) }, { ref: resourceRef(topic), uid: topic.metadata.uid, version: contentVersion(topic), reclamationVersion: reclamationVersion(topic, store.resources), understandingVersion: understandingVersion(topic, notes(store.resources, topic.metadata.uid, "subject")),
           text: text.slice(offset, offset + 8000), nextOffset: offset + 8000 < text.length ? offset + 8000 : null });
       } },

@@ -1,3 +1,4 @@
+import { readSummaryNotes, summaryRevision } from "./summary.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { Watch } from "@compforge/aide-plugin";
 import type { PluginContext } from "@compforge/aide-plugin";
@@ -26,8 +27,9 @@ export async function reconcileNote(context: PluginContext, note: NoteResource) 
   if (note.metadata.deletionTimestamp || note.status.retired) return;
   if (note.spec.summaryOf) {
     const subject = await context.resources.get<unknown, { summaryRevision?: string }>(note.spec.summaryOf);
-    if (subject && !subject.metadata.deletionTimestamp && subject.status.summaryRevision !== noteVersion(note)) {
-      await context.resources.patchStatus(subject, { summaryRevision: noteVersion(note) });
+    const revision = subject && summaryRevision(await readSummaryNotes(context.resources, subject));
+    if (subject && !subject.metadata.deletionTimestamp && subject.status.summaryRevision !== revision) {
+      await context.resources.patchStatus(subject, { summaryRevision: revision }, { resourceVersion: subject.metadata.resourceVersion });
       context.logger.debug("Summary content observation refreshed", { attributes: { noteUid: note.metadata.uid, subjectUid: subject.metadata.uid } });
     }
     return { requeueAfterMs: repairAfterMs };

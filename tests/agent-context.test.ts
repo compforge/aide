@@ -129,5 +129,5 @@ test("child directories expose Note identities without bodies; paged reads recov
     offset = read.nextOffset;
   }
   assert.ok(pages >= 1);
-  assert.deepEqual(JSON.parse(text), { ...child.spec, persons: preview.persons, conditions: child.status.conditions, summary: summaryText(aide.topics.resources, child), summaryUid: summaryReference(aide.topics.resources, child)?.uid, summaryNote: summaryReference(aide.topics.resources, child), notes: preview.notes });
+  assert.deepEqual(JSON.parse(text), { ...child.spec, uid: child.metadata.uid, directNoteCount: 4, subtreeNoteCount: 4, directInputCount: 0, subtreeInputCount: 0, directWorkCount: 0, subtreeWorkCount: 0, persons: preview.persons, conditions: child.status.conditions, summaryNotes: [summaryReference(aide.topics.resources, child)], summary: summaryText(aide.topics.resources, child), summaryUid: summaryReference(aide.topics.resources, child)?.uid, summaryNote: summaryReference(aide.topics.resources, child), notes: preview.notes });
 });

@@ -33,7 +33,7 @@ function validate(note: NoteResource, context: ResourceValidationContext) {
     if (!equalResourceValue(note.spec.subject, note.spec.summaryOf)) throw new Error("Summary Note subject must match summaryOf");
     const summaries = context.page<NoteSpec, NoteStatus>(NOTE_TYPE, { namespace: "v1", limit: 2,
       matchIndex: { name: "summaryOf", value: note.spec.summaryOf.uid } }).items;
-    if (summaries.some(n => n.metadata.uid !== note.metadata.uid)) throw new Error("Subject already has a summary Note");
+    if (!["Topic", "Person", "Address"].includes(subject.kind) && summaries.some(n => n.metadata.uid !== note.metadata.uid)) throw new Error("Subject already has a summary Note");
   }
   if (writer) requireContentWriter(subject, writer, context);
   return subject;
@@ -46,7 +46,7 @@ function validateSplitPart(part: NoteResource, context: ResourceValidationContex
   if (!source || source.metadata.deletionTimestamp || source.status.retired || noteVersion(source) !== from.version)
     throw new Error("Split source changed; read the Note again");
   const writer = part.status.writer;
-  if (!writer || part.spec.summaryOf || source.spec.sensitivity !== part.spec.sensitivity || source.spec.visibility !== part.spec.visibility
+  if (!writer || (part.spec.summaryOf && !equalResourceValue(source.spec.summaryOf, part.spec.summaryOf)) || source.spec.sensitivity !== part.spec.sensitivity || source.spec.visibility !== part.spec.visibility
     || !equalResourceValue(source.spec.people, part.spec.people) || !equalResourceValue(source.spec.addresses, part.spec.addresses))
     throw new Error("A split part requires a writer and the source Note's disclosure and associations");
   if (source.spec.subject.uid === part.spec.subject.uid) return;
@@ -61,7 +61,7 @@ function validateSplitPart(part: NoteResource, context: ResourceValidationContex
 }
 export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
   fs: { open: r => r.status.retired ? undefined : new NoteNode(r) },
-  type: NOTE_TYPE, indexVersion: 11, schema: { spec: NoteSpecSchema, status: NoteStatusSchema },
+  type: NOTE_TYPE, indexVersion: 12, schema: { spec: NoteSpecSchema, status: NoteStatusSchema },
   validator: { create: (note, context) => {
     const owner = validate(note, context);
     const chiefDraft = note.status.writer?.resource.kind === "Topic" && !note.status.splitFrom && !!note.spec.text;
@@ -128,14 +128,18 @@ export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
     if (!equalResourceValue(before.status.retired, after.status.retired)) {
       if (!after.status.retired || !equalResourceValue(before.spec, after.spec) || before.status.updatedAt !== after.status.updatedAt)
         throw new Error("Retirement must preserve Note content and age");
-      if (after.spec.summaryOf) {
-        const owner = context.get<unknown, import("../context.ts").ResourceContext>(after.spec.summaryOf, after.spec.summaryOf.uid);
-        if (owner && (owner.status.summaryRevision || owner.status.lastRetiredSummaryUid !== before.metadata.uid))
-          throw new Error("Retire the Summary and clear its owner revision together");
-      }
       const subject = context.get(after.spec.subject, after.spec.subject.uid);
       if (!subject) throw new Error("Note subject no longer exists");
-      requireContentWriter(subject, after.status.retired.writer, context);
+      if (after.status.retired.writer) requireContentWriter(subject, after.status.retired.writer, context);
+      else {
+        const ref = after.status.retired.replacedBy;
+        const replacement = ref && context.get<NoteSpec, NoteStatus>(NOTE_TYPE, ref.uid);
+        if (before.status.retired || !after.spec.summaryOf || !replacement || replacement.metadata.deletionTimestamp || replacement.status.retired
+            || replacement.metadata.uid === before.metadata.uid || replacement.spec.summaryOf?.uid !== after.spec.summaryOf.uid
+            || noteVersion(replacement) !== ref.version || !equalResourceValue({ ...before.status, retired: after.status.retired }, after.status))
+          throw new Error("Summary retirement without an execution requires its active replacement");
+        return;
+      }
     }
     if (!equalResourceValue(before.status.pruned, after.status.pruned)) {
       if (!after.status.pruned || !equalResourceValue(after.status.pruned.writer, after.status.writer) || !after.spec.text.trim() || after.spec.text.length >= before.spec.text.length)
@@ -162,9 +166,8 @@ export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
     if (before.status.retired && (!equalResourceValue(before.spec, after.spec) || !equalResourceValue(before.status, after.status)))
       throw new Error("Retired Note is immutable");
     if (!equalResourceValue(before.spec.subject, after.spec.subject) && (before.spec.sensitivity !== after.spec.sensitivity || before.spec.visibility !== after.spec.visibility)) throw new Error("Move Note separately from classification edits");
-    if (before.spec.summaryOf && (!equalResourceValue(before.spec.summaryOf, after.spec.summaryOf)
-      || !equalResourceValue(before.spec.subject, after.spec.subject))) throw new Error("Summary Note target is immutable");
-    if (!equalResourceValue(before.spec.subject, after.spec.subject)) {
+    const summaryMove = !!before.spec.summaryOf && !equalResourceValue(before.spec.summaryOf, after.spec.summaryOf);
+    if (summaryMove || !equalResourceValue(before.spec.subject, after.spec.subject)) {
       const writer = after.status.writer;
       if (!writer) throw new Error("Note move requires an execution writer");
       const actor = context.get(writer.resource, writer.resource.uid);
@@ -175,9 +178,17 @@ export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
       const target = context.get(after.spec.subject, after.spec.subject.uid);
       if (!source || !target) throw new Error("Note move subject no longer exists");
       requireContentWriter(source, writer, context);
+      const localSubject = (s: typeof source) => s.kind !== "Person" && s.kind !== "Address";
+      if (summaryMove && (!localSubject(source) || !localSubject(target)) && !requireTopic(writer.resource, context).spec.default)
+        throw new Error("Only the default Chief can organize shared profile Summaries");
+      if (summaryMove && before.spec.visibility === "topic" && source.metadata.uid !== target.metadata.uid)
+        throw new Error("Moving a Topic-visible Summary would change its disclosure audience");
+      if (summaryMove && before.spec.visibility === "root" && (!localSubject(source) || !localSubject(target)) && source.metadata.uid !== target.metadata.uid)
+        throw new Error("Moving this Summary would change its disclosure audience");
+      if (summaryMove) requireContentWriter(target, writer, context);
       requireOrganization({ actorUid: actor.metadata.uid, executionId: writer.executionId,
         at: after.status.organization.at, reason: after.status.organization.reason }, context,
-        [source, target].map(s => s.kind === "Topic" ? requireTopic({ ...s, ...s.metadata }, context)
+        [source, target].filter(s => !summaryMove || localSubject(s)).map(s => s.kind === "Topic" ? requireTopic({ ...s, ...s.metadata }, context)
           : requireTopic((s.status as { topic?: import("@compforge/aide-plugin").ResourceRef }).topic, context)));
       if (before.spec.text !== after.spec.text || !equalResourceValue(before.spec.people, after.spec.people) || before.status.updatedAt !== after.status.updatedAt)
         throw new Error("Move Note separately from content edits");
@@ -202,7 +213,9 @@ export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
     },
     offeredCuration: note => note.status.curationDelivery?.material === noteMaterial(note.spec) && pendingCuration(note) && note.status.curateAt
       ? [{ value: note.spec.subject.uid, order: note.status.curateAt }] : [],
-    oversizedSubject: r => !r.metadata.deletionTimestamp && !r.status.retired && r.spec.text.length > noteMaxChars(r.spec)
+    oversizedSummary: r => r.spec.summaryOf && ["Topic","Person","Address"].includes(r.spec.summaryOf.kind)
+      && !r.metadata.deletionTimestamp && !r.status.retired && r.spec.text.length > noteMaxChars(r.spec) ? [{ value: r.spec.summaryOf.kind === "Topic" ? r.spec.summaryOf.uid : r.spec.summaryOf.kind, order: r.status.updatedAt }] : [],
+    oversizedSubject: r => !(r.spec.summaryOf && ["Topic", "Person", "Address"].includes(r.spec.summaryOf.kind)) && !r.metadata.deletionTimestamp && !r.status.retired && r.spec.text.length > noteMaxChars(r.spec)
       ? [{ value: r.spec.subject.uid, order: r.metadata.uid }] : [],
     pressureSubject: r => r.spec.summaryOf || r.metadata.deletionTimestamp || r.status.retired ? [] : [{ value: r.spec.subject.uid, order: r.metadata.uid }],
     recentSubject: r => r.spec.summaryOf || r.metadata.deletionTimestamp || r.status.retired ? [] : [{ value: r.spec.subject.uid, order: r.status.updatedAt }],

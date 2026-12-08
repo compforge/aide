@@ -30,6 +30,7 @@ Chief 忙时，秘书仍可为它准备下一批材料。兼容的 Deferred Inpu
 | `aide:curate` | 8 条待整理 Note、10 次待回顾工作量、Weave 结构变化或 Note 容量压力均可触发 Normal | 零散 Note 或工作量等满 15 分钟也可触发 Normal。需求满对应时间阈值的两倍升 High，默认 30 分钟 |
 | `aide:organize` | Topic 的直属未归集 Input、受托 Work 或子 Topic 数量超限时为 Normal | 从首次观察到持续超限开始计时，默认满 30 分钟为 High |
 | `aide:summary` | 全局每 15 分钟检查有摘要或普通 Note 的 Topic、Person、Address | 到复核时刻为 Normal，从本轮复核计时起点满 30 分钟为 High |
+| `aide:summary` / `aide:organize` | Topic、Person 或 Address 的单篇摘要超过 maxChars 时派发 summary，同一对象存在多份摘要时派发 organize | Normal，同一对象的同一材料版本只派发一次此类请求 |
 | `aide:followup` | 开放的 Ongoing 收到补充材料，或到了 `nextCheckAt` | Normal，等待起点取到期时间与材料挂入时间中较早的一项 |
 | `aide:stow` | 当前 Chief 会话实测 prompt 严格超过 `stowPromptTokens` | Normal，以本轮首次超阈值为起点，与其他 Normal 按时间排序 |
 

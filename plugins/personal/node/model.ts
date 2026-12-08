@@ -1,8 +1,8 @@
 import type { Resource, FSNode, FSReadContext, ResourceClient, ResourceOwnerReference } from "@compforge/aide-plugin";
 import { resourceRef } from "../input/state.ts";
-import { WriterResourceSchema, noteReference, noteName, noteView, type NoteResource } from "../note/model.ts";
+import { WriterResourceSchema, noteName, noteView, type NoteResource } from "../note/model.ts";
 import { upsertNote, type NoteUpdate } from "../note/service.ts";
-import { summaryNote, writeSummary, type SummaryUpdate } from "../note/summary.ts";
+import { ownerSummary, writeSummary, type SummaryUpdate } from "../note/summary.ts";
 import { contentVersion } from "../context-write.ts";
 import type { TopicResource } from "../topic/model.ts";
 import type { InputOrigin } from "../input/model.ts";
@@ -44,9 +44,7 @@ function saveSummary(client: ResourceClient, resource: TopicResource | WorkResou
   }, input.version);
 }
 function summary(store: FSReadContext, resource: TopicResource | WorkResource | PersonResource | AddressResource) {
-  const note = summaryNote(store.resources, resource);
-  return { summary: note?.spec.text ?? "", summaryNote: noteReference(note),
-    summaryVersion: contentVersion(resource) };
+  return { ...ownerSummary(store.resources, resource), summaryVersion: contentVersion(resource) };
 }
 
 export class TopicNode extends Node<TopicResource, SummaryWrite, ReturnType<typeof summary>> {

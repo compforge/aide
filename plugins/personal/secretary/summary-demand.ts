@@ -1,0 +1,77 @@
+import { isResourceVersionConflict, type PluginContext } from "@compforge/aide-plugin";
+import { NOTE_TYPE, noteVersion, type NoteResource } from "../note/model.ts";
+import { readSummaryNotes, type SummaryResource } from "../note/summary.ts";
+import { ADDRESS_TYPE } from "../address/model.ts";
+import { PERSON_TYPE } from "../person/model.ts";
+import { INPUT_TYPE, InputAttention, type InputSpec, type InputStatus } from "../input/model.ts";
+import { inputRef, resourceRef } from "../input/state.ts";
+import { SummaryOwnerSchema } from "../input/review.ts";
+import type { TopicResource } from "../topic/model.ts";
+import { digest } from "../identity.ts";
+import type { InternalCandidate } from "./candidate.ts";
+
+/** @spec A long individual Summary goes to summary. Multiple parts go to organize under their actual owner.
+ * @why Dispatch and the observed revision commit together; a pending Input owns delivery retries.
+ */
+export async function summaryDemands(context: PluginContext, root: TopicResource, topics: readonly TopicResource[]): Promise<InternalCandidate[]> {
+  const owners = new Map<string, SummaryResource>();
+  const scope = new Map(topics.map(t => [t.metadata.uid, t]));
+  for (const t of topics) if (t.status.summaryRevision?.startsWith("group-")) owners.set(t.metadata.uid, t);
+  if (root.spec.default) for (const type of [PERSON_TYPE, ADDRESS_TYPE]) {
+    const { items } = await context.resources.page<unknown, SummaryResource["status"]>(type, {
+      matchIndex: { name: "multipleSummaries", value: "pending" }, limit: 8 });
+    for (const owner of items) owners.set(owner.metadata.uid, owner);
+  }
+  // Topic demand is scope-local. Only the default Chief scans shared profile pressure.
+  const keys = topics.filter(t => t.status.summaryRevision && !owners.has(t.metadata.uid) && t.status.summaryRevision !== t.status.summaryDemandSeen)
+    .map(t => t.metadata.uid);
+  if (root.spec.default) keys.push("Person", "Address");
+  for (const key of keys) {
+    let cursor = "";
+    do {
+      const page = await context.resources.page<NoteResource["spec"], NoteResource["status"]>(NOTE_TYPE, {
+        matchIndex: { name: "oversizedSummary", value: key }, limit: 32, continue: cursor });
+      for (const note of page.items) {
+        const ref = note.spec.summaryOf!;
+        const owner = scope.get(ref.uid) ?? await context.resources.get<unknown, SummaryResource["status"] & { retiring?: boolean }>(ref);
+        if (owner?.metadata.uid === ref.uid && !owner.metadata.deletionTimestamp && !("retiring" in owner.status && owner.status.retiring) && owner.status.summaryRevision === noteVersion(note))
+          owners.set(ref.uid, owner);
+      }
+      cursor = page.metadata.continue;
+    } while (cursor);
+  }
+  return [...owners.values()].filter(owner => !!owner.status.summaryRevision && owner.status.summaryDemandSeen !== owner.status.summaryRevision).map(owner => {
+    const revision = owner.status.summaryRevision!;
+    const multiple = revision.startsWith("group-");
+    const origin = multiple ? "aide:organize" : "aide:summary";
+    const target = SummaryOwnerSchema.parse(resourceRef(owner));
+    const topic = resourceRef(root);
+    const trigger = multiple ? "multiple_summaries" : "oversized_summary";
+    const observedAt = new Date().toISOString();
+    return { attention: InputAttention.Normal, createdAt: observedAt, dispatch: async () => {
+      const pending = await context.resources.page(INPUT_TYPE, { limit: 1, matchIndex: { name: "internalPending", value: JSON.stringify([topic.uid, origin]) } });
+      if (pending.items.length) return;
+      const notes = await readSummaryNotes(context.resources, owner);
+      const parts = notes.map(n => ({ noteId: n.metadata.name, version: noteVersion(n) }));
+      const at = new Date().toISOString();
+      const name = origin.slice(5) + "-" + digest([trigger, target.uid, revision, owner.metadata.resourceVersion]);
+      const instructions = multiple
+        ? "Read the Summary parts. Move each intact to the deepest Topic covering its entire meaning, when a better home exists. Keep correctly placed parts. Use move_note with asSummary=false and nature for an ordinary fact or procedure."
+        : "Read the whole oversized Summary. Use split_note with asSummary=true to extract independent Summary parts under this owner for organization. Shorten redundant prose; preserve evidence and keep indivisible material intact.";
+      try {
+        await context.resources.commit([
+          { operation: "create", type: INPUT_TYPE, name, spec: { origin, originId: "personal.topic", originRef: topic, topicId: root.spec.id, attention: InputAttention.Normal,
+            text: instructions + " Owner: " + JSON.stringify(target) + ". Parts: " + JSON.stringify(parts),
+            observation: { trigger, summaryOwner: target, summaryRevision: revision, notes: parts, checkedAt: at, candidateSince: observedAt } },
+            status: { topic, route: { completedAt: at, result: { topics: [topic], reason: trigger } }, assess: { topic } } },
+          { operation: "patchStatus", resource: owner, patch: { summaryDemandSeen: revision }, options: { resourceVersion: owner.metadata.resourceVersion } },
+        ]);
+      } catch (error) {
+        if (isResourceVersionConflict(error) || (error instanceof Error && (error.name === "ResourceAlreadyExists" || error.message.includes("Chief has queued work")))) return;
+        throw error;
+      }
+      context.logger.info("Secretary dispatched Summary maintenance", { attributes: { trigger, ownerUid: target.uid, revision, count: parts.length, inputId: name } });
+      return context.resources.get<InputSpec, InputStatus>(inputRef(name));
+    } };
+  });
+}

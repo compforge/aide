@@ -34,7 +34,7 @@ export function requireContentWriter(target: Resource<unknown, unknown>, writer:
   }
 }
 export function guardContext(previous: Resource<unknown, ResourceContext>, current: Resource<unknown, ResourceContext>, context: ResourceValidationContext) {
-  if (previous.status.summaryRevision !== current.status.summaryRevision) validateSummary(current, context);
+  if (previous.status.summaryRevision !== current.status.summaryRevision) validateSummary(current, context, previous);
   // The Note validates content authorization; repairing its derived fingerprint needs no live historical writer.
   if (current.status.contextWriter && (!isDeepStrictEqual(previous.status.contextWriter, current.status.contextWriter)))
     requireContentWriter(current, current.status.contextWriter, context);

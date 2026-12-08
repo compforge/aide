@@ -3,7 +3,7 @@ import { recentInvitations } from "../../input/invitations.ts";
 import type { ResourceRef } from "@compforge/aide-plugin";
 import { chiefInputs } from "../../chief/inputs.ts";
 import { batchForInput } from "../../batch/view.ts";
-import { summaryText, summaryReference } from "../../note/summary.ts";
+import { ownerSummary } from "../../note/summary.ts";
 import { contentVersion } from "../../context-write.ts";
 import { notes } from "../../note/query.ts";
 import { attemptOf, type Input } from "../../input/state.ts";
@@ -35,9 +35,8 @@ export function readChiefInput(store: Store, topic: TopicResource, id: string | 
       const first = materials[0]!, batch = batchForInput(store.resources, first);
       return { inputId, attention: batch?.spec.attention ?? inputAttention(first.spec), status: batch?.status.assess ?? first.status.assess };
     }).filter(item => !deliveryFinished(item.status));
-    const summaryNote = summaryReference(store.resources, topic);
-    return { context: { version: contentVersion(topic), summary: summaryText(store.resources, topic), summaryUid: summaryNote?.uid,
-      summaryNote, recent: notes(store.resources, topic.metadata.uid, "subject"), maxChars }, inputs: items.slice(offset, offset + 20),
+    const summary = ownerSummary(store.resources, topic);
+    return { context: { version: contentVersion(topic), ...summary, recent: notes(store.resources, topic.metadata.uid, "subject"), maxChars }, inputs: items.slice(offset, offset + 20),
       nextOffset: offset + 20 < items.length ? offset + 20 : null };
   }
   const scope = new Set(store.topics.scope(topic.metadata.uid).map(t => t.metadata.uid));
