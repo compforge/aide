@@ -102,7 +102,7 @@ test("Topic people use only its own recent Notes and project names without Input
   assert.match(JSON.stringify(read), /recentNotes/);
 });
 
-test("Route and Chief query people and recent activity only for the current page", async t => {
+test("Route enriches one preview page and domain Chief lists child paths without enrichment", async t => {
   const f = fixture(t), person = await f.person("participant"), at = new Date().toISOString();
   for (let i = 0; i < 25; i++) {
     const root = await f.aide.topics.ensure(`root-${i}`);
@@ -124,13 +124,18 @@ test("Route and Chief query people and recent activity only for the current page
   for (const child of f.store.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE).filter(t => !isRootTopic(t) && t.metadata.uid !== root.metadata.uid))
     await f.resources.replace(child, { ...child.spec, parentRef: resourceRef(root) }, child.status);
   people = 0;
-  const tools = topicTools(f.store, () => root);
-  const result = await tools.find(t => t.name === "list_topics")!.execute("page", {}, undefined, undefined, {} as never);
-  const content = result.content[0]!; assert.equal(content.type, "text");
-  if (content.type !== "text") throw new Error("Expected text");
-  const children = JSON.parse(content.text);
-  assert.equal(people, children.items.length + (children.items.length < 20 ? 1 : 0));
-  people = 0;
-  topicParts(f.store, root, root.spec.id);
-  assert.ok(people <= 21, "Automatic Chief background also bounds child projections");
+  // Related Work has its own subtree query. Hold its scope fixed while measuring child discovery.
+  const workScope = f.store.topics.scope(root.metadata.uid);
+  t.mock.method(f.store.topics, "scope", () => workScope);
+  const list = f.store.resources.list.bind(f.store.resources);
+  f.store.resources.list = (type, options) => {
+    assert.ok(type.kind !== "Topic" || options?.matchIndex?.name !== "parent", "child preview must use a bounded FS page");
+    return list(type, options) as never;
+  };
+  const background = topicParts(f.store, root, root.spec.id);
+  const preview = JSON.parse(background.children.split("\n").at(-1)!);
+  assert.ok(preview.items.length > 0 && preview.items.length <= 20);
+  assert.ok(preview.next);
+  assert.deepEqual(Object.keys(preview.items[0]).sort(), ["name", "path"]);
+  assert.equal(people, 0, "the child directory does not enrich people");
 });

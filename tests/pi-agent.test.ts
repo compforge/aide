@@ -1055,6 +1055,103 @@ test("Route exposes only routing, catalog and Input retrieval tools", async t =>
   assert.ok(!JSON.stringify(turn).includes('"unmatched"'), "Routing content must stay out of timing logs");
 });
 
+/** @case An organize Input files an intact Note in the matching off-page Topic using its live FS reference. */
+test("Domain Chief finds an off-page child through FS and moves the whole Note within its domain", { timeout: 30_000 }, async t => {
+  const { ConfigSchema } = await import("../src/config.ts");
+  const { createMaintenanceInput } = await import("../plugins/personal/secretary/input.ts");
+  const { maintenanceAgenda } = await import("../plugins/personal/secretary/maintenance.ts");
+  const { seedNotes } = await import("./fixtures/notes.ts");
+  const body = "Calibrate the pressure sensor before each reading.";
+  let step = 0, selected = "", candidates: string[] = [];
+  let source: { id: string; version: string; uid: string; text: string };
+  let foreign: ReturnType<typeof resourceRef>, privateUid: string;
+  const fixture = await setup(t, request => {
+    const tools = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name);
+    if (!tools.includes("move_note") || !JSON.stringify(request.messages).includes("Current Input origin: aide:organize")) return { text: "Done" };
+    assert.ok(!tools.includes("list_topics"));
+    const last = () => messageText((request.messages as Array<{ content: unknown }>).at(-1)!.content);
+    const view = () => JSON.parse(last());
+    switch (step++) {
+      case 0: return { tool: "ls_nodes", args: { path: "." } };
+      case 1:
+        assert.ok(view().next);
+        assert.ok(view().items.every((e: { name: string }) => !e.name.startsWith("Sensor")));
+        return { tool: "ls_nodes", args: { path: ".", after: view().next } };
+      case 2:
+        candidates = view().items.filter((e: { name: string }) => e.name.startsWith("Sensor")).map((e: { segment: string }) => "./" + e.segment);
+        assert.equal(candidates.length, 2);
+        return { tool: "rg_nodes", args: { path: ".", depth: 1, limit: 100, query: "pressure calibration" } };
+      case 3:
+        assert.equal(view().items.length, 1);
+        selected = view().items[0].path;
+        assert.ok(candidates.includes(selected));
+        return { tool: "read_node", args: { path: selected + "/README.md" } };
+      case 4:
+        assert.match(view().text, /pressure calibration/);
+        return { tool: "read_node", args: { path: "notes/" + body } };
+      case 5:
+        source = JSON.parse(view().text);
+        assert.equal(source.text, body);
+        return { tool: "read_node", args: { path: "/topics/Adjacent/notes/Private material" } };
+      case 6:
+        assert.match(last(), /unavailable/i);
+        return { tool: "move_note", args: { noteId: source.id, version: source.version, subject: foreign, reason: "Test domain boundary" } };
+      case 7:
+        assert.match(last(), /outside/i);
+        return { tool: "stat_node", args: { path: selected } };
+      case 8:
+        return { tool: "move_note", args: { noteId: source.id, version: source.version, subject: view().ref, reason: "The entire procedure concerns pressure calibration" } };
+      case 9:
+        assert.equal(view().noteId, source.id);
+        return { tool: "list_notes", args: { subject: foreign.uid, q: "Private material" } };
+      case 10:
+        assert.deepEqual(view().items, []);
+        return { tool: "read_note", args: { noteId: privateUid } };
+      case 11:
+        assert.match(last(), /no longer exists/i);
+        assert.ok(!last().includes("Private material"));
+        return { tool: "read_note", args: { noteId: source.uid } };
+      case 12: assert.equal(view().text, body);
+    }
+    return { text: "Filed" };
+  });
+  const cwd = fixture.config.cwd;
+  const aide: Aide = new Aide(join(cwd, "domain-organize"), { cwd, timezone: "UTC",
+    config: ConfigSchema.parse({ plugins: { personal: { weave: { enabled: false }, topic: { maxChildren: 64 } } } }),
+    defaultHarnessConfig: { id: "default", harness: "pi" }, createAdapter: (target, ports) => createHarnessAdapter(target, {
+      ...ports, targetConfig: { harness: target.harness }, chiefSession: aide.chiefSession(ports.scope, fixture.config.config),
+    }) }, pino({ level: "silent" }));
+  t.after(() => aide.close());
+  const client = aide.runtime.plugins.resourceClient("personal");
+  const root = await aide.topics.ensure("lab"), adjacent = await aide.topics.ensure("adjacent", undefined, "Adjacent");
+  foreign = resourceRef(adjacent);
+  for (let i = 0; i < 22; i++) {
+    const id = "catalog-" + i;
+    await client.create(TOPIC_TYPE, { name: id, spec: { id, parentRef: resourceRef(root) }, status: { receipts: [] } });
+  }
+  const sensor = async (id: string, name: string, summary: string) => {
+    const child = await client.create(TOPIC_TYPE, { name: id, spec: { id, name, parentRef: resourceRef(root) }, status: { receipts: [] } });
+    await patchSummary(client, child, { summary });
+    return child;
+  };
+  await sensor("sensor-a", "Sensor acceptance", "Delivery inspection and inventory");
+  const target = await sensor("sensor-b", "Sensor measurements", "Owns pressure calibration procedures");
+  await seedNotes(client, root, [{ id: "protocol", text: body }]);
+  await seedNotes(client, adjacent, [{ id: "private", text: "Private material" }]);
+  privateUid = notes(aide.topics.resources, adjacent.metadata.uid)[0]!.uid;
+  const actor = await client.patchStatus(aide.topics.resource("lab")!, { lastInputAt: new Date().toISOString() });
+  const agenda = await maintenanceAgenda(client, [actor]);
+  const input = await createMaintenanceInput({ resources: client, logger: pino({ level: "silent" }) }, actor, new Date().toISOString(), agenda, "aide:organize");
+  await aide.start(); await aide.settled();
+  const assessment = aide.topics.inputStore.get(input.metadata.name)?.status.assess;
+  assert.ok(assessment?.completedAt, JSON.stringify({ step, assessment }));
+  assert.ok(step >= 13);
+  const moved = notes(aide.topics.resources, target.metadata.uid, "subject").find(n => n.uid === source.uid);
+  assert.equal(moved?.text, body);
+  assert.ok(!notes(aide.topics.resources, root.metadata.uid, "subject").some(n => n.uid === source.uid));
+  assert.equal(notes(aide.topics.resources, adjacent.metadata.uid, "subject")[0]?.text, "Private material");
+});
+
 /** @case Route compares two off-page domains with similar names and files the Input under the one whose child has matching activity. */
 test("Route follows FS paths outside its preview and commits the domain supported by child activity", { timeout: 30_000 }, async t => {
   const { ConfigSchema } = await import("../src/config.ts");

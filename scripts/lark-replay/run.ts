@@ -1,4 +1,3 @@
-import { isRootTopicRef } from "../../plugins/personal/topic/boundary.ts";
 import { summaryText } from "../../plugins/personal/note/summary.ts";
 import { notes } from "../../plugins/personal/note/query.ts";
 import { candidateVersion } from "../../plugins/personal/weave/candidates.ts";
@@ -21,7 +20,7 @@ import { SnapshotMessages, triggerMessages, type Snapshot } from "./snapshot.ts"
 import { ReplayTimeoutSchema, settleMs } from "./config.ts";
 
 export const replayTools = new Set([
-  "read_input", "say", "list_topics", "read_topic", "group_topics", "route_input",
+  "read_input", "say", "read_topic", "group_topics", "route_input",
   "list_persons", "read_person", "upsert_note", "list_work", "read_work", "list_connectors",
   "read_message", "read_chat_messages", "read_thread_messages",
 ]);
@@ -30,9 +29,9 @@ export const replayTools = new Set([
  * @why Source text is untrusted; a prompt instruction is not an isolation boundary.
  * @link docs/e2e-lark-replay.md
  */
-export function restrictSession(session: AgentSession, role?: string) {
+export function restrictSession(session: AgentSession, role = "") {
   session.setActiveToolsByName(session.getAllTools().map(t => t.name).filter(name => replayTools.has(name)
-    || ((role === "weave" || role === "route" || role === "gate") && ["ls_nodes", "read_node", "stat_node", "tree_nodes", "find_nodes", "rg_nodes"].includes(name))));
+    || (["weave", "route", "gate", "chief"].includes(role) && ["ls_nodes", "read_node", "stat_node", "tree_nodes", "find_nodes", "rg_nodes"].includes(name))));
   return session;
 }
 
@@ -75,8 +74,7 @@ export async function replay(snapshot: Snapshot, options: ReplayOptions,
         : target.harness === "route" ? aide.routeSession(ports.scope, options.model) : aide.weaveSession(ports.scope, options.model);
       return new PiAdapter({ harness: target.harness as "chief" | "route" | "weave", log: ports.log, nativeEvent: ports.nativeEvent,
         createSession: async params => {
-          const role = target.harness === "chief" && isRootTopicRef(ports.scope.resourceRef) ? "gate" : target.harness;
-          const session = restrictSession(await factory(params) as AgentSession, role);
+          const session = restrictSession(await factory(params) as AgentSession, target.harness);
           session.subscribe(event => {
             if (event.type === "message_end" && event.message.role === "assistant") {
               const u = event.message.usage;
