@@ -9,8 +9,8 @@ export class Background implements AgentBackground {
   readonly messages;
   private readonly parts: Record<string, string>;
 
-  constructor(store: Store, topic: TopicResource | undefined, topicId: string) {
-    this.parts = topicParts(store, topic, topicId);
+  constructor(store: Store, topic: TopicResource | undefined) {
+    this.parts = topicParts(store, topic);
     this.messages = topic ? [snapshotMessage({ kind: "topic", uid: topic.metadata.uid }, this.text())] : undefined;
   }
 

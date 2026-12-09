@@ -62,7 +62,7 @@ export class Store {
     return DELEGATED_WORK_TYPES.flatMap((type) => this.resources.list<WorkSpec, WorkStatus>(type));
   }
 
-  private findResource(id: string): WorkResource | undefined {
+  findResource(id: string): WorkResource | undefined {
     for (const type of DELEGATED_WORK_TYPES) {
       const resource = this.resources.find<WorkSpec, WorkStatus>(type, id);
       if (resource) return resource;

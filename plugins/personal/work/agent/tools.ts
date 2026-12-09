@@ -20,9 +20,9 @@ const tool = <T extends TSchema>(definition: ToolDefinition<T>): ToolDefinition<
 export function workTools(work: WorkService): ToolDefinition[] {
   return [
     tool({ name: "list_work", label: "List work",
-      description: "Find tasks, routines and open ongoing matters in this Topic subtree. Check existing responsibilities before creating one. includeClosed also returns concluded Ongoing matters.",
-      parameters: Type.Object({ kind: Type.Optional(workKindField), includeClosed: Type.Optional(Type.Boolean()) }, { additionalProperties: false }),
-      async execute(_id, args, signal) { signal?.throwIfAborted(); return result(work.listItems(args)); },
+      description: "Find tasks, routines and open ongoing matters in this Topic subtree. Follow continue with the same filters to find existing responsibilities before creating one. Use read_work for details. includeClosed also returns concluded Ongoing matters.",
+      parameters: Type.Object({ kind: Type.Optional(workKindField), includeClosed: Type.Optional(Type.Boolean()), continue: Type.Optional(Type.String()) }, { additionalProperties: false }),
+      async execute(_id, args, signal) { signal?.throwIfAborted(); return result(work.listPage(args)); },
     }),
     tool({ name: "read_work", label: "Read work",
       description: "Read a Task, Routine or Ongoing by id, including its current state and pending question. Reading never resumes execution.",

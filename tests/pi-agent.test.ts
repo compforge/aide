@@ -407,7 +407,7 @@ async function setup(t: TestContext, respond: (request: Record<string, unknown>,
     targetConfig: { harness }, log: entry => logs.push(entry), openApproval: async () => { throw new Error("Unexpected interaction"); },
     piSession: async (input) => (native = await createPiAgent({ ...config, ...input, background })),
     routeSession: (input) => createRouteAgent({ ...config, ...input, owner: { ...owner, kind: "Route" }, background: () => ({ text: () => "" }), port: { async route(value) { return value; }, input() { return {}; } } }),
-    chiefSession: (input) => openFixtureDomain({ ...config, ...input, work, persons }),
+    chiefSession: (input) => openFixtureDomain({ ...config, ...input, work, persons, background }),
   });
   const eventsOf: import("../src/host/harness/adapter.ts").HarnessEventSink = (event) => {
     events.push(event);
@@ -441,7 +441,7 @@ async function setup(t: TestContext, respond: (request: Record<string, unknown>,
     await terminal;
     return session.summarizeInvocation(turnId);
   }
-  return { work, config, observation, session, adapter, events, logs, requests, requestHeaders, run, personFile, persons, native: () => native!, ref: () => ref, binding: () => binding!,
+  return { work, store, config, observation, session, adapter, events, logs, requests, requestHeaders, run, personFile, persons, native: () => native!, ref: () => ref, binding: () => binding!,
     reopen: async () => { await adapter.close(ref); ref = await open(); return ref; } };
 }
 
@@ -651,6 +651,101 @@ test("Chief loads declared skills and excludes ambient Pi skills and packages", 
   const empty = await openFixtureDomain({ ...fixture.config, work: fixture.work });
   try { assert.doesNotMatch(empty.systemPrompt, /ambient capability marker|as-ops capability marker/); }
   finally { await empty.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }); empty.dispose(); }
+});
+
+/** @case Domain Chief follows the Work preview into a child Topic and attaches evidence to its existing responsibility. */
+test("Domain Chief reuses off-page Work across child Topics", { timeout: 30_000 }, async t => {
+  const { Background } = await import("../plugins/personal/chief/agent/background.ts");
+  const { TASK_TYPE } = await import("../plugins/personal/task/model.ts");
+  const log = pino({ level: "silent" });
+  let background: ReadBackground, sought = "", inputId = "", selected = "";
+  const fixture = await setup(t, (request, round) => {
+    const messages = (request.messages as Array<{ content: unknown }>).map(m => messageText(m.content));
+    if (round === 0) {
+      const initial = messages.find(m => m.includes("<work>"))!;
+      const page = JSON.parse(initial.split("<work>")[1]!.split("</work>")[0]!.trim().split("\n").at(-1)!);
+      assert.equal(page.items.length, 20);
+      assert.ok(page.continue && page.items.every((w: { title: string }) => w.title !== sought));
+      return { tool: "list_work", args: { continue: page.continue } };
+    }
+    const result = JSON.parse(messages.at(-1)!);
+    if (round === 1) {
+      const matches = result.items.filter((w: { title: string }) => w.title === sought);
+      assert.equal(matches.length, 1);
+      assert.equal(result.continue, null);
+      selected = matches[0].id;
+      return { tool: "read_work", args: { id: selected } };
+    }
+    if (round === 2) {
+      assert.equal(result.id, selected);
+      return { tool: "append_input", args: { workId: selected, input: { id: inputId } } };
+    }
+    assert.equal(result.inputId, inputId);
+    return { text: "Evidence attached to existing work." };
+  }, "chief", undefined, undefined, () => background());
+  const { store } = fixture;
+  const root = await store.topics.ensure("me");
+  background = () => new Background(store, store.topics.resource("me"));
+  const services = [];
+  for (const id of ["alpha", "beta"]) {
+    const child = await store.topics.ensure(id);
+    await store.client.replace(child, { ...child.spec, parentRef: resourceRef(root) }, child.status);
+    services.push(new WorkService(store, id, log));
+  }
+  const seeded = [];
+  for (let i = 0; i < 25; i++) {
+    const title = "Inspect sensor " + i;
+    const work = await services[i % 2]!.create(i % 2
+      ? { kind: "task", title, instruction: title, trigger: null }
+      : { kind: "routine", title, instruction: title, trigger: { cron: null, timezone: "UTC", event: "inspection" } });
+    const resource = store.resources.get(work.kind === "task" ? TASK_TYPE : ROUTINE_TYPE, work.id);
+    await patchSummary(store.client, resource, { summary: "Responsibility for " + title });
+    seeded.push(work);
+  }
+  await store.client.patchStatus(root, { execution: { id: "fixture", startedAt: new Date().toISOString() } });
+  const matter = await fixture.work.create({ kind: "ongoing", title: "Await delivery" }, (await fixture.work.createInput("Track delivery")).inputId);
+  const target = seeded.sort((a, b) => a.uid!.localeCompare(b.uid!))[22]!;
+  sought = target.title;
+  await new WorkService(store, "adjacent", log).create({ kind: "task", title: sought, instruction: "Another domain", trigger: null });
+
+  // Observe storage reads, not just the number of entries rendered in the prompt.
+  const pageRead = store.resources.page.bind(store.resources), summaryReads: string[] = [], recentReads: string[] = [];
+  store.resources.page = (type, options) => {
+    const index = options?.matchIndex;
+    if (type.kind === "Note" && index?.name === "summaryOf") summaryReads.push(index.value);
+    if (type.kind === "Note" && index?.name === "recentSubject") recentReads.push(index.value);
+    return pageRead(type, options) as never;
+  };
+  const db = store.resources.storage.db, prepare = db.prepare.bind(db);
+  let noteDirectories = 0;
+  const queries = t.mock.method(db, "prepare", (sql: string) => {
+    if (sql.includes("FROM resource_ordered_indexes WHERE scope = 'personal'") && sql.includes("kind = 'Note'")) noteDirectories++;
+    return prepare(sql);
+  });
+  const first = fixture.work.listPage({});
+  queries.mock.restore();
+  store.resources.page = pageRead;
+  assert.equal(noteDirectories, 0);
+  const firstDelegated = first.items.filter(w => w.kind !== "ongoing").map(w => w.uid);
+  assert.deepEqual(summaryReads, firstDelegated);
+  assert.deepEqual(recentReads, []);
+  assert.ok(first.continue);
+  assert.throws(() => fixture.work.listPage({ kind: "task", continue: first.continue! }), /cursor/i);
+  assert.throws(() => new WorkService(store, "adjacent", log).listPage({ continue: first.continue! }), /cursor/i);
+  const remaining = fixture.work.listPage({ continue: first.continue });
+  assert.deepEqual([...first.items, ...remaining.items].map(w => w.uid).sort(), [...seeded.map(w => w.uid!), matter.uid].sort());
+  inputId = (await fixture.work.createInput("New evidence for " + sought)).inputId;
+  const run = await fixture.run("File this evidence under the existing responsibility for " + sought, "work-pagination");
+  assert.equal(run.finalText, "Evidence attached to existing work.");
+  assert.equal(selected, target.id);
+  assert.equal(store.topics.inputStore.get(inputId)?.status.handle?.[target.uid!]?.resource.uid, target.uid);
+  assert.equal(fixture.work.listItems().length, seeded.length + 1);
+
+  const child = store.topics.resource(target.topicId)!, adjacent = store.topics.resource("adjacent")!;
+  await store.client.replace(child, { ...child.spec, parentRef: resourceRef(adjacent) }, child.status);
+  const afterMove = fixture.work.listPage({ continue: first.continue });
+  assert.ok(afterMove.items.every(w => w.topicId !== child.spec.id));
+  await assert.rejects(fixture.work.readItem(target.id), /Unknown work/);
 });
 
 test("Chief executes Work and independent Input tools through the SDK and keeps commentary out of finalText", { timeout: 30_000 }, async (t) => {

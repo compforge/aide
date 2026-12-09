@@ -9,7 +9,7 @@ import { ROUTINE_TYPE, type RoutineSpec, type RoutineStatus } from "./model.ts";
 export const RoutineDefinition: ResourceDefinition<RoutineSpec, RoutineStatus> = {
   fs: { directories: noteDirectories, open: r => new WorkNode(r) },
   retention: { releasedAt: () => undefined, references: () => [] },
-  indexes: { active: r => r.status.execution ? [r.status.topic.uid] : [], topic: r => [r.status.topic.uid], maintenance: r => !r.metadata.deletionTimestamp ? [r.status.topic.uid] : [] },
+  indexes: { liveTopic: r => r.metadata.deletionTimestamp ? [] : [r.status.topic.uid], active: r => r.status.execution ? [r.status.topic.uid] : [], topic: r => [r.status.topic.uid], maintenance: r => !r.metadata.deletionTimestamp ? [r.status.topic.uid] : [] },
   type: ROUTINE_TYPE, schema: { spec: WorkSpecSchema.extend({ trigger: TriggerSchema }), status: RoutineStatusSchema },
   validator: { create: (r, c) => { validateSummary(r, c); guardWork(r, c); validateTrigger("routine", r.spec.trigger, new Date()); }, update: (p, r, c) => { guardContext(p, r, c); guardWork(r, c, p); validateTrigger("routine", r.spec.trigger, new Date()); } },
 };

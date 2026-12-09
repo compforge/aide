@@ -16,6 +16,7 @@ import { resourceRef } from "../input/state.ts";
 import { WorkInputRequestSchema } from "./model.ts";
 import { workObservation } from "./status.ts";
 import { workType } from "./resources.ts";
+import { domainWorkPage, type WorkPageQuery } from "./page.ts";
 import { digest } from "../identity.ts";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -71,6 +72,10 @@ export class WorkService {
     return this.store.workResources(this.scope()).map(r => this.store.toWork(r));
   }
 
+  listPage(query: WorkPageQuery) {
+    return domainWorkPage(this.store, this.store.topics.resource(this.topicId), query);
+  }
+
   listItems({ kind, includeClosed = false, scope = "subtree" }: {
     kind?: Work["kind"] | "ongoing"; includeClosed?: boolean; scope?: "topic" | "subtree";
   } = {}) {
@@ -95,9 +100,10 @@ export class WorkService {
   }
 
   read(id: string) {
-    const work = this.list().find((item) => item.id === id);
-    if (!work) throw new Error(`Unknown work in this topic: ${id}`);
-    return work;
+    const resource = this.store.findResource(id);
+    if (!resource || resource.metadata.deletionTimestamp || !this.scope().includes(resource.status.topic.uid))
+      throw new Error(`Unknown work in this topic: ${id}`);
+    return this.store.toWork(resource);
   }
 
   async createInput(text: string, key: string = randomUUID()): Promise<{ inputId: string }> {
