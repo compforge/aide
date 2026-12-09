@@ -89,7 +89,7 @@ test("resource context pages all live candidates and isolate related Work", asyn
   assert.match(context, /current-topic-understanding/);
   assert.match(context, /Related responsibility/);
   assert.doesNotMatch(context, /foreign-work-marker/);
-  const chief = new TopicBackground(store, aide.topics.resource("topic-0"), "topic-0");
+  const chief = new TopicBackground(store, aide.topics.resource("topic-0"));
   assert.match(chief.text(), /Related responsibility/);
   assert.equal(captured.text(), before, "A captured Background remains stable after resource changes");
   const task = await aide.work("topic-0").create({ kind: "task", title: "Finite goal", instruction: "task-objective-marker", trigger: null });

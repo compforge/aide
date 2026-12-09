@@ -618,7 +618,7 @@ test("Chief declares all responsibilities through Work tools and keeps Ongoing o
   const matter = await call("upsert_work", args);
   assert.equal((await call("upsert_work", args)).id, matter.id);
   assert.equal(matter.kind, "ongoing");
-  assert.equal((await call("list_work", {})).some((w: { id: string }) => w.id === matter.id), true);
+  assert.equal((await call("list_work", {})).items.some((w: { id: string }) => w.id === matter.id), true);
   assert.equal((await call("read_work", { id: matter.id })).version, matter.version);
   assert.equal(matter.initialInputId, initialInput.inputId);
   const sourced = await call("upsert_work", { kind: "ongoing", title: "Inspect supporting evidence", sourceId: initialInput.inputId });
@@ -637,8 +637,8 @@ test("Chief declares all responsibilities through Work tools and keeps Ongoing o
   assert.ok(followupTools.includes("upsert_work"));
   assert.ok(!followupTools.includes("append_input"));
   await call("upsert_work", { kind: "ongoing", workId: matter.id, version: (await call("read_work", { id: matter.id })).version, outcome: "Confirmed receipt of approval" });
-  assert.deepEqual(await call("list_work", { kind: "ongoing" }), []);
-  assert.equal((await call("list_work", { kind: "ongoing", includeClosed: true }))[0].status, "closed");
+  assert.deepEqual(await call("list_work", { kind: "ongoing" }), { items: [], continue: null });
+  assert.equal((await call("list_work", { kind: "ongoing", includeClosed: true })).items[0].status, "closed");
 });
 
 test("Ongoing checks have an independent identity, one durable request and one private question", async t => {

@@ -1,4 +1,5 @@
-import { decodeCursor, encodeCursor, entryId, walk, type DirectoryEntry, type DirectoryPage, type FindOptions, type FSQuery, type WalkOptions } from "./fs-query.ts";
+import { decodeCursor, encodeCursor } from "./cursor.ts";
+import { entryId, walk, type DirectoryEntry, type DirectoryPage, type FindOptions, type FSQuery, type WalkOptions } from "./fs-query.ts";
 import { fsChildNameIndex, fsNameSegment, type FSReadContext, type Resource, type ResourceClient, type ResourceNamespace, type ResourceOwnerReference } from "@compforge/aide-plugin";
 import type { ResourceStorage } from "./storage.ts";
 

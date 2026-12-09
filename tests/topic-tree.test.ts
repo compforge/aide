@@ -105,7 +105,7 @@ test("Chief reads its Topic tree and related Work through scoped indexes", async
   assert.deepEqual(f.aide.topics.pending(root.metadata.uid).map(input => input.metadata.name), ["fact-child"]);
   assert.deepEqual(f.aide.work(root.spec.id).list().map(work => work.title), ["child"]);
   assert.deepEqual(relatedWork(store, root.spec.id).map(work => work.title), ["child"]);
-  assert.ok(!JSON.stringify(topicParts(store, current, root.spec.id)).includes('"title":"other"'));
+  assert.ok(!JSON.stringify(topicParts(store, current)).includes('"title":"other"'));
   assert.deepEqual(f.aide.topics.inputs(root.spec.id).map(input => input.metadata.name), ["fact-child"]);
   const tools = topicTools(store, () => f.current(root));
   const list = tools.find(tool => tool.name === "ls_nodes")!;

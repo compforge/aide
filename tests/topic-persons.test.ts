@@ -97,7 +97,7 @@ test("Topic people use only its own recent Notes and project names without Input
   assert.ok(!("people" in preview), "Directory only contains discovery metadata");
   assert.equal(notes(f.store.resources, noted.metadata.uid, "subject")[0]!.people!.length, 10, "Only the preview is truncated");
   assert.deepEqual(routePreview(f.store).find(t => t.uid === root.metadata.uid)!.persons, expected);
-  assert.match(topicParts(f.store, noted, root.spec.id).topic, /recentNotes/);
+  assert.match(topicParts(f.store, noted).topic, /recentNotes/);
   const read = await topicTools(f.store, () => noted).find(t => t.name === "read_topic")!.execute("read", {}, undefined, undefined, {} as never);
   assert.match(JSON.stringify(read), /recentNotes/);
 });
@@ -124,15 +124,12 @@ test("Route enriches one preview page and domain Chief lists child paths without
   for (const child of f.store.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE).filter(t => !isRootTopic(t) && t.metadata.uid !== root.metadata.uid))
     await f.resources.replace(child, { ...child.spec, parentRef: resourceRef(root) }, child.status);
   people = 0;
-  // Related Work has its own subtree query. Hold its scope fixed while measuring child discovery.
-  const workScope = f.store.topics.scope(root.metadata.uid);
-  t.mock.method(f.store.topics, "scope", () => workScope);
   const list = f.store.resources.list.bind(f.store.resources);
   f.store.resources.list = (type, options) => {
     assert.ok(type.kind !== "Topic" || options?.matchIndex?.name !== "parent", "child preview must use a bounded FS page");
     return list(type, options) as never;
   };
-  const background = topicParts(f.store, root, root.spec.id);
+  const background = topicParts(f.store, root);
   const preview = JSON.parse(background.children.split("\n").at(-1)!);
   assert.ok(preview.items.length > 0 && preview.items.length <= 20);
   assert.ok(preview.next);

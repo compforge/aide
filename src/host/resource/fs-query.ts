@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { decodeCursor, encodeCursor } from "./cursor.ts";
 import { matchesGlob } from "node:path";
 import type { ResourceOwnerReference } from "@compforge/aide-plugin";
 
@@ -41,26 +41,6 @@ interface WalkSource {
   stat(path: string): DirectoryEntry;
   page(path: string, after: string, limit: number): DirectoryPage;
   text(entry: DirectoryEntry): string | undefined;
-}
-
-// A cursor may include the storage key of a role-filtered row. Keep the traversal
-// position opaque, bind it to its query and view, and expire it on Host restart.
-const cursorKey = randomBytes(32);
-export function encodeCursor(position: string | Frame[], binding: string) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", cursorKey, iv);
-  cipher.setAAD(Buffer.from(binding));
-  const body = Buffer.concat([cipher.update(JSON.stringify(position)), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
-}
-export function decodeCursor<T extends string | Frame[]>(token: string, binding: string): T {
-  try {
-    const data = Buffer.from(token, "base64url");
-    const decipher = createDecipheriv("aes-256-gcm", cursorKey, data.subarray(0, 12));
-    decipher.setAAD(Buffer.from(binding));
-    decipher.setAuthTag(data.subarray(12, 28));
-    return JSON.parse(Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString());
-  } catch { throw new Error("Invalid or expired FS cursor; restart the query"); }
 }
 
 export function entryId(item: DirectoryEntry) { return item.ownerRef ? JSON.stringify([item.ownerRef.uid, item.virtualPath]) : item.ref?.uid ?? "/" + item.segment; }

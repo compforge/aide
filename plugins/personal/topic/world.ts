@@ -64,7 +64,7 @@ export function topicWorld(topic: TopicResource, sessionId: string | undefined, 
         .map(tool => ({ ...tool, inputOrigins: INPUT_ORIGINS })),
       ...topicTools(store, active, log, inputOrigin),
     ],
-    background: () => new TopicBackground(store, active(), topicId),
+    background: () => new TopicBackground(store, active()),
     readNote: id => readNote(store.client, id, domainNoteFilter(store, active())),
     topicNote: async (input, callId) => {
       const c = active();

@@ -1,3 +1,4 @@
+import { domainWorkPage } from "./work/page.ts";
 import { NodeDirectory } from "./node/directory.ts";
 import { noteDirectory, projectNoteDirectory } from "./note/directory.ts";
 import { previewNoteReference } from "./note/model.ts";
@@ -92,19 +93,15 @@ export function relatedWork(store: Store, topicId: string) {
   return [...delegated, ...ongoing].sort((a, b) => (a.uid ?? "").localeCompare(b.uid ?? ""));
 }
 
-function topicContext(store: Store, topic: TopicResource | undefined, topicId: string) {
-  return { topic: topicPart(store, topic), work: part(contextPage(relatedWork(store, topicId)), "list_work for remaining summaries; read tools for this resource") };
-}
-
 /** @spec Chief previews one FS page of direct children. The cursor continues the same directory with ls_nodes.
  * @link docs/personal/chief.md#研判与上下文
  * @case tests/topic-persons.test.ts
  */
-export function topicParts(store: Store, topic: TopicResource | undefined, topicId: string) {
+export function topicParts(store: Store, topic: TopicResource | undefined) {
   const page = topic && new NodeDirectory(store, "domain", topic).ls(".");
   const items = page?.items.filter(entry => entry.kind === "Topic").map(entry => ({ name: entry.name, path: entry.segment })) ?? [];
   const children = "Direct child Topics. Continue with ls_nodes on . using after=next.\n" + JSON.stringify({ items, next: page?.next ?? null });
-  return { ...topicContext(store, topic, topicId), children };
+  return { topic: topicPart(store, topic), work: "Related Work. Pass continue to list_work for the next page; use read_work for details.\n" + JSON.stringify(domainWorkPage(store, topic)), children };
 }
 
 function workChildren(store: Store, c: TopicResource | undefined) {
@@ -122,7 +119,8 @@ function workChildren(store: Store, c: TopicResource | undefined) {
 export function workParts(store: Store, resource: WorkResource) {
   const work = store.toWork(resource);
   const topic = store.topics.resource(work.topicId);
-  return { ...topicContext(store, topic, work.topicId), children: workChildren(store, topic),
+  return { topic: topicPart(store, topic), children: workChildren(store, topic),
+    work: part(contextPage(relatedWork(store, work.topicId)), "list_work for remaining summaries; read tools for this resource"),
     objective: part({ id: work.id, uid: work.uid, kind: work.kind, title: preview(work.title, 200), instruction: preview(work.instruction, 8000),
       trigger: work.trigger, status: work.status, nextAt: work.nextAt, lastReport: work.lastReport ? { at: work.lastReport.at, text: preview(work.lastReport.text, 1000) } : undefined, question: preview(work.question ?? "", 1000), ...understanding(work, 8000, noteDirectory(store.resources.storage, resource.metadata.uid)) }, `read_${work.kind}`) };
 }
