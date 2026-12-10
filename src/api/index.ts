@@ -38,6 +38,7 @@ import { usageRoles } from "../../plugins/personal/observation/usage-store.ts";
 import { usageReport, sessionCalls } from "../../plugins/personal/observation/usage.ts";
 import { inputObservation, ObservationQuery } from "./observation.ts";
 import { outputList, outputFilters, outputDetail, outputSession } from "./outputs.ts";
+import { PushedInputSchema, acceptPushedInput } from "../../plugins/personal/source/push.ts";
 import { inputList, inputFilters, inputDetail } from "./inputs.ts";
 
 /** @spec Web callers submit message content and a Topic choice; adapter observations and reply coordinates are server-owned.
@@ -384,6 +385,17 @@ export function httpChannel(aide: WebService, log: Logger, settings?: ChannelSet
         response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
           "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" });
         response.end(renderHTML(view)); return;
+      }
+      if (request.method === "POST" && url.pathname === "/inputs") {
+        const parsed = PushedInputSchema.safeParse(await body(request));
+        if (!parsed.success) {
+          json(response, 400, { error: "Invalid pushed Input", fields: parsed.error.issues.map(issue => issue.path.join(".")) });
+          return;
+        }
+        await aide.start();
+        const receipt = await acceptPushedInput(aide.topics, parsed.data);
+        log.info({ inputId: receipt.inputId, producer: parsed.data.producer }, "Pushed Input acknowledged");
+        json(response, 200, receipt); return;
       }
       if (request.method === "GET" && url.pathname === "/inputs/list") {
         const query = InputListSchema.parse(Object.fromEntries(url.searchParams));
