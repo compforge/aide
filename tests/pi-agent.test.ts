@@ -40,7 +40,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from "node:http";
-import { tmpdir } from "node:os";
+import { hostname, platform, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test, type TestContext } from "node:test";
 import pino from "pino";
@@ -641,6 +641,9 @@ test("Chief loads declared skills and excludes ambient Pi skills and packages", 
   try {
     await agent.bindExtensions({ mode: "rpc" });
     assert.match(agent.systemPrompt, /You are Chief/);
+    const runtime = JSON.parse(agent.systemPrompt.match(/Aide runtime host: (.+)/)![1]!);
+    assert.equal(runtime.os, platform() === "darwin" ? "macos" : platform());
+    if (hostname()) assert.equal(runtime.hostname, hostname());
     assert.equal(agent.model?.provider, "fixture");
     assert.equal(agent.model?.id, "test-model");
     assert.match(agent.systemPrompt, /as-ops capability marker/);

@@ -11,7 +11,7 @@ import (
 	"strconv"
 )
 
-func connection(path string) (origin, token string, transport http.RoundTripper, err error) {
+func connection(requireToken bool) (origin, token string, transport http.RoundTripper, err error) {
 	config, err := loadClientConfig()
 	if err != nil {
 		return "", "", nil, err
@@ -37,13 +37,12 @@ func connection(path string) (origin, token string, transport http.RoundTripper,
 		origin = "https://" + parsed.Host
 	}
 
-	// @spec The HTTPS proxy authenticates both routes. Local Input keeps its
-	// original loopback contract, including when the FS token is also set.
+	// @spec Both HTTPS routes require credentials. Local callers opt in for authenticated operations.
 	// @link docs/channel/web.md#https-直连
-	if base != "" || path == "/fs/query" {
+	if base != "" || requireToken {
 		token = config.FSToken
 		if token == "" {
-			return "", "", nil, errors.New("set fsToken in cli.json or AIDE_FS_TOKEN to query FS or use the HTTPS proxy")
+			return "", "", nil, errors.New("set fsToken in cli.json or AIDE_FS_TOKEN for authenticated requests")
 		}
 	}
 	if base != "" && config.CAFile != "" {

@@ -38,7 +38,8 @@ import { usageRoles } from "../../plugins/personal/observation/usage-store.ts";
 import { usageReport, sessionCalls } from "../../plugins/personal/observation/usage.ts";
 import { inputObservation, ObservationQuery } from "./observation.ts";
 import { outputList, outputFilters, outputDetail, outputSession } from "./outputs.ts";
-import { canQueryFS, FSQuerySchema, queryFS } from "./fs.ts";
+import { hasLocalBearer } from "./access.ts";
+import { FSQuerySchema, queryFS } from "./fs.ts";
 import { FSQueryError } from "../host/resource/fs-error.ts";
 import { PushedInputSchema, acceptPushedInput } from "../../plugins/personal/source/push.ts";
 import { inputList, inputFilters, inputDetail } from "./inputs.ts";
@@ -389,7 +390,7 @@ export function httpChannel(aide: WebService, log: Logger, settings?: ChannelSet
         response.end(renderHTML(view)); return;
       }
       if (request.method === "POST" && url.pathname === "/fs/query") {
-        if (!canQueryFS(fsToken, request.socket.remoteAddress, request.headers.authorization)) {
+        if (!hasLocalBearer(fsToken, request.socket.remoteAddress, request.headers.authorization)) {
           json(response, 403, { error: "FS access denied" }); return;
         }
         const q = FSQuerySchema.safeParse(await body(request));
@@ -409,8 +410,11 @@ export function httpChannel(aide: WebService, log: Logger, settings?: ChannelSet
           json(response, 400, { error: "Invalid pushed Input", fields: parsed.error.issues.map(issue => issue.path.join(".")) });
           return;
         }
+        if (parsed.data.codexHost && !hasLocalBearer(fsToken, request.socket.remoteAddress, request.headers.authorization)) {
+          json(response, 403, { error: "Authenticated Codex Input requires local bearer access" }); return;
+        }
         await aide.start();
-        const receipt = await acceptPushedInput(aide.topics, parsed.data);
+        const receipt = await acceptPushedInput(aide.topics, aide.persons, parsed.data);
         log.info({ inputId: receipt.inputId, producer: parsed.data.producer }, "Pushed Input acknowledged");
         json(response, 200, receipt); return;
       }

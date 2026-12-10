@@ -9,7 +9,7 @@ import { BATCH_TYPE, type Batch, type BatchSpec, type BatchStatus } from "./mode
 /** Compatibility preserves provenance and authority without copying them into Batch. */
 export function batchKey(input: Input): string {
   const s = input.spec;
-  return JSON.stringify([s.origin, s.originId, inputAttention(s), input.status.topic?.uid, s.source, s.sender,
+  return JSON.stringify([s.origin, s.originId, inputAttention(s), input.status.topic?.uid, s.source, s.sender, s.receiver,
     s.originRef, s.relation, s.sensitivity, s.visibility, s.timezone, s.handoff]);
 }
 export const unclaimed = (input: Input) => !input.metadata.deletionTimestamp && !inputExpired(input)

@@ -23,6 +23,7 @@ Input 保存收到的内容及来源证据，各组件在同一资源上留下�
 | origin、originId、originRef | channel / source / chief / aide:handoff / aide:curate / aide:followup / aide:organize / aide:summary 分类、来源定义与可选产生资源引用 |
 | handoff | Gate 转交时保留 Gate 和原始用户 Input 的引用，沿用来源地址与回复坐标；按普通业务 Input 调度 |
 | sender、relation | 可选的发送 Person 引用，以及输入相对于 Me 的关系 |
+| receiver | 可选 PersonRef，记录来源已确认的单一接收者 |
 | source | 可选 AddressRef，固定资源 UID，表示事情发生或可以联络的场合 |
 | replyToMessageId | 可选原消息回复坐标，不参与 Address 身份 |
 | inputKey | 可选的 producer 事件身份字符串，用于跨入口去重 |
@@ -34,7 +35,7 @@ Input 保存收到的内容及来源证据，各组件在同一资源上留下�
 
 ### 人物与场合
 
-IM 消息由 sender 在 source 指向的 Address 中发出。单聊与群聊都以场合表达可见范围；Input 不保存 receivers。Address.people 积累当前聊天中已确认的参与者，不声明完整或实时成员名单，也不代表实际已读。
+IM 消息由 sender 在 source 指向的 Address 中发出。单聊与群聊都以场合表达可见范围；单一接收者由来源明确标识时，Input.receiver 可引用其 Person。Address.people 积累当前聊天中已确认的参与者，不声明完整或实时成员名单，也不代表实际已读。
 
 `sent / received / observed` 描述 Input 相对 Me 的关系。判断是否面向 Aide 时，要分别看作者和交流对象。Me 发给同事的请求是外部交流，群里有机器人也不能据此判定每条消息都在交办。模型预览按消息保留作者、关系、提及与回复线索，Channel 标出直接交流入口和已知机器人身份。原始正文、标题和完整证据可按需读取。
 
@@ -74,7 +75,7 @@ Batch 是 Personal 的独立 CRD，对 Chief 表现为一条特殊的输入：�
 
 Input 保存原始事实、origin、attention、权限依据与 Work 办理回执。成员关系的唯一事实是 `Input.status.batchId`，值为 Batch UID；`batchAt` 记录归组时间，两者一起写入，归组后不可修改。Batch 不保存 inputRefs、inputIds 或成员计数，成员通过 Input 的 batch 索引查询。
 
-[Secretary](secretary.md) 按 `topic.deferred.count` 和 `maxWaitSeconds` 检查数量与最早等待时间。同一来源、originId、材料 Topic、Address、sender、分类与授权上下文的 Deferred Input 可以组批，每批最多 10 条。Batch.spec 保存处理 Topic、attention 和 oldestAt，当前 attention 为 Normal。同级的 Batch 与独立 Normal Input 按各自的 metadata.creationTimestamp 排序。批次是 Normal 调度项，原 Input 仍为 Deferred；组批不会扩大权限，也不会获得 steer 资格。
+[Secretary](secretary.md) 按 `topic.deferred.count` 和 `maxWaitSeconds` 检查数量与最早等待时间。同一来源、originId、材料 Topic、Address、sender、receiver、分类与授权上下文的 Deferred Input 可以组批，每批最多 10 条。Batch.spec 保存处理 Topic、attention 和 oldestAt，当前 attention 为 Normal。同级的 Batch 与独立 Normal Input 按各自的 metadata.creationTimestamp 排序。批次是 Normal 调度项，原 Input 仍为 Deferred；组批不会扩大权限，也不会获得 steer 资格。
 
 创建并完成归组后成员固定：1、2、3 组成 Batch A 后，到来的 4 留在待办，不能追加进 A；A 排队、执行和终结都不改变成员身份。Immediate 优先进入；运行中最多有一个尚未完成的 Batch，其余 Batch 等待。批次配额不足时保留原始 Deferred 待办并定时重试，不走第二套提级机制。
 
@@ -169,7 +170,7 @@ Output 只在其 inputIds 显式包含当前 Input 时关联，不按相邻顺�
 
 ## 挂载、分派与执行
 
-Input v1alpha6 使用 AddressRef 保存来源位置，并将内容归属和处理分派分开，投递检查使用 Note 的最终分类，Input 分类提供来源依据。Input 通过 sender 表示发言人，通过 source 表示场合，不声明 receivers。
+Input v1alpha6 使用 AddressRef 保存来源位置，并将内容归属和处理分派分开，投递检查使用 Note 的最终分类，Input 分类提供来源依据。Input 通过 sender 表示发言人，通过 source 表示场合；已确认的单一接收者记录在可选的 receiver 中。
 
 1. 挂载：明确定位或 Route 分类写入 status.topic（topic1），保留首次 route 回执。
 2. 分派：沿 topic1 的 parent 链找到负责接单的 Topic，写入 status.assess.topic（topic2）。Route 完成后立即尝试确定性分派；独立 Input Reconcile 恢复中断、处理后续归属变化，不调用模型；直接交给 Routine 的订阅事件没有 assess 阶段，不因此额外触发 Chief。
