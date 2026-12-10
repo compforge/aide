@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pino from "pino";
 import { once } from "node:events";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
 import { canQueryFS } from "../src/api/fs.ts";
 import { httpChannel } from "../src/api/index.ts";
 import { Aide } from "../src/app.ts";
@@ -155,4 +158,37 @@ test("HTTP FS admits loopback readers with a token and searches only the externa
     after = page.next;
   } while (after);
   assert.deepEqual(paths, [path]);
+});
+
+test("aidecli reads the authenticated FS from a different cwd and preserves page and version handles", { timeout: 120_000 }, async t => {
+  const { aide, topic, client, home } = await fixture(t);
+  const token = "cli-fixture";
+  const server = httpChannel(aide, pino({ level: "silent" }), undefined, token);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  await seedNotes(client, topic, [{ id: "decision", text: "routing evidence" }]);
+  const binary = join(home, "aidecli");
+  const module = fileURLToPath(new URL("../cmd/aidecli/", import.meta.url));
+  await promisify(execFile)("go", ["build", "-o", binary, "."], { cwd: module });
+  const run = (args: string[], credential = token) => promisify(execFile)(binary, ["fs", ...args], {
+    cwd: home, env: { ...process.env, AIDE_PORT: String(address.port), AIDE_FS_TOKEN: credential },
+  });
+  const page = async (...args: string[]) => JSON.parse((await run(args)).stdout);
+  assert.ok((await page("ls")).items.some((item: { name: string }) => item.name === "Example"));
+  const first = await page("tree", "/topics", "--depth", "2", "--limit", "1");
+  assert.ok(first.next);
+  assert.ok((await page("tree", "/topics", "--depth", "2", "--limit", "1", "--after", first.next)).items.length);
+  const hits = await page("find", "/topics", "--name", "*evidence*", "--entry-type", "file", "--kind", "Note");
+  const path = hits.items[0].path;
+  assert.equal((await page("rg", "evidence", "/topics", "--follow-links")).items[0].path, path);
+  assert.equal((await page("stat", path)).entryType, "file");
+  const read = await page("read", path);
+  assert.equal(read.text, "routing evidence");
+  assert.equal((await page("read", path, "--offset", "8", "--expected-version", read.contentVersion)).text, "evidence");
+  await assert.rejects(run(["read", path, "--expected-version", "outdated"]), { code: 1, stdout: "", stderr: /HTTP 409/ });
+  await assert.rejects(run(["ls"], "wrong"), { code: 1, stdout: "", stderr: /HTTP 403/ });
+  await assert.rejects(run(["ls", "--limit", "0"]), { code: 1, stdout: "", stderr: /limit/ });
 });
