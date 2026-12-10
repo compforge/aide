@@ -14,7 +14,7 @@ import (
 func TestTextPages(t *testing.T) {
 	for _, tc := range []struct{ op, response, stdout, stderr string }{
 		{"ls", `{"items":[{"segment":"a%2Fb","entryType":"directory"},{"segment":"README.md","entryType":"file"}],"next":"cursor"}`, "a%2Fb/\nREADME.md\n", ""},
-		{"tree", `{"items":[{"segment":"/","entryType":"directory","depth":0},{"segment":"topics","entryType":"directory","depth":1}]}`, "/\n  topics/\n", ""},
+		{"tree", `{"items":[{"segment":"/","entryType":"directory","depth":0},{"segment":"topics","entryType":"directory","depth":1}],"next":"opaque"}`, "/\n  topics/\n", ""},
 		{"find", `{"items":[{"path":"/topics/a b"}]}`, "/topics/a b\n", ""},
 		{"rg", `{"items":[],"next":"cursor"}`, "", ""},
 		{"rg", `{"items":[{"path":"/topics/note","excerpt":"first\nsecond"}]}`, "/topics/note: first second\n", ""},
@@ -97,6 +97,58 @@ func TestListDirectoryPages(t *testing.T) {
 	}
 	if err := list("--after", "broken"); err == nil || !strings.Contains(err.Error(), "HTTP 400") || out.String() != "first.txt\n" {
 		t.Fatalf("partial listing %q, error %v", out.String(), err)
+	}
+}
+
+func TestTreePages(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Op, After string
+			Limit     int
+		}
+		if err := json.NewDecoder(r.Body).Decode(&q); err != nil || q.Op != "tree" {
+			http.Error(w, "unexpected tree request", http.StatusBadRequest)
+			return
+		}
+		switch q.After {
+		case "":
+			io.WriteString(w, `{"items":[{"segment":"root","entryType":"directory","depth":0}],"next":"empty"}`)
+		case "empty":
+			io.WriteString(w, `{"items":[],"next":"child"}`)
+		case "child":
+			io.WriteString(w, `{"items":[{"segment":"child","depth":1}],"next":"leaf"}`)
+		case "leaf":
+			io.WriteString(w, `{"items":[{"segment":"leaf","depth":2}]}`)
+		default:
+			http.Error(w, "unexpected cursor", http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+	addr, _ := url.Parse(server.URL)
+	t.Setenv("AIDE_HOME", t.TempDir())
+	t.Setenv("AIDE_BASE_URL", "")
+	t.Setenv("AIDE_PORT", addr.Port())
+	t.Setenv("AIDE_FS_TOKEN", "test")
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "root/\n  child\n    leaf\n"},
+		{[]string{"--limit", "2"}, "root/\n  child\n"},
+		{[]string{"--limit", "101"}, "root/\n  child\n    leaf\n"},
+	} {
+		var out bytes.Buffer
+		if err := run(append([]string{"fs", "tree"}, tc.args...), nil, &out); err != nil || out.String() != tc.want {
+			t.Fatalf("tree %v: %q, %v", tc.args, out.String(), err)
+		}
+	}
+	var out bytes.Buffer
+	if err := run([]string{"fs", "tree", "--json", "--limit", "1"}, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	var page fsPage
+	if err := json.Unmarshal(out.Bytes(), &page); err != nil || page.Next != "empty" || len(page.Items) != 1 {
+		t.Fatalf("expected one JSON page, got %s", out.String())
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,34 +13,8 @@ import (
 	"time"
 
 	"github.com/compforge/aide/cli"
+	"github.com/spf13/cobra"
 )
-
-const usage = `Usage: aidecli fs <operation> [arguments] [--json]
-       aidecli version
-       aidecli input submit --stdin [--authenticated]
-
-Submit accepts one POST /inputs JSON object on stdin and prints the receipt.
-
-  ls    [PATH]         [-l] [--limit N] [--after CURSOR]
-  stat  [PATH]         [--follow-links]
-  tree  [PATH]         [walk options]
-  find  [PATH]         [--name GLOB] [--kind KIND] [--entry-type TYPE] [walk options]
-  rg    TEXT [PATH]    [walk options]
-  cat   PATH           (print the complete text)
-  read  [PATH]         [--offset N] [--expected-version VERSION]
-
-Walk options: --depth N, --limit N, --after CURSOR, --follow-links
-For ls, PATH defaults to /. Other optional paths default to /topics.
-Text ls lists all direct entries by default. --limit N stops after N visible entries.
-Text find and rg scan up to 200 entries across pages. Use --scan-limit N to change
-that budget. --limit N controls the size of each walk page.
-Read and tree print one page, with continuation flags on stderr when available.
-Use --json on paged commands to show continuation fields.
-Connects to 127.0.0.1 on AIDE_PORT (default 7433), or to an HTTPS origin
-set by AIDE_BASE_URL. AIDE_FS_TOKEN is required for FS and for remote Input.
-AIDE_CA_FILE optionally selects a PEM CA bundle for HTTPS verification.
-Defaults can be stored in ~/.aide/cli.json (or $AIDE_HOME/cli.json).
-`
 
 func main() {
 	if err := run(os.Args[1:], os.Stdin, os.Stdout); err != nil {
@@ -50,78 +23,88 @@ func main() {
 	}
 }
 
+func groupHelp(cmd *cobra.Command, _ []string) error { return cmd.Help() }
+
 func run(args []string, in io.Reader, out io.Writer) error {
-	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		_, err := io.WriteString(out, usage)
-		return err
-	}
-	if args[0] == "version" {
-		if len(args) != 1 {
-			return errors.New("usage: aidecli version")
-		}
-		_, err := io.WriteString(out, cli.Version())
-		return err
-	}
-	if args[0] == "input" {
-		if len(args) == 1 || args[len(args)-1] == "--help" || args[len(args)-1] == "-h" {
-			_, err := io.WriteString(out, usage)
+	root := &cobra.Command{Use: "aidecli", Short: "Access Aide resources and submit inputs",
+		Long:          "Access Aide resources and submit inputs. Connection settings come from ~/.aide/cli.json (or $AIDE_HOME/cli.json), AIDE_BASE_URL, AIDE_PORT, AIDE_FS_TOKEN and AIDE_CA_FILE.",
+		SilenceErrors: true, SilenceUsage: true, Args: cobra.NoArgs, RunE: groupHelp}
+	root.CompletionOptions.DisableDefaultCmd = true
+	root.AddCommand(&cobra.Command{Use: "version", Short: "Print the aidecli version", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			_, err := io.WriteString(cmd.OutOrStdout(), cli.Version())
 			return err
+		}})
+	input := &cobra.Command{Use: "input", Short: "Submit inputs to Aide", Args: cobra.NoArgs, RunE: groupHelp}
+	submit := &cobra.Command{Use: "submit --stdin", Short: "Submit one Input JSON object from stdin and print its receipt", Args: cobra.NoArgs}
+	var stdin, authenticated bool
+	submit.Flags().BoolVar(&stdin, "stdin", false, "read the Input JSON object from stdin (required)")
+	submit.Flags().BoolVar(&authenticated, "authenticated", false, "include the configured bearer on loopback")
+	submit.RunE = func(cmd *cobra.Command, _ []string) error {
+		if !stdin {
+			return errors.New("input submit requires --stdin")
 		}
-		flags := flag.NewFlagSet("input submit", flag.ContinueOnError)
-		stdin := flags.Bool("stdin", false, "read Input JSON from stdin")
-		authenticated := flags.Bool("authenticated", false, "include the configured bearer on loopback")
-		if args[1] != "submit" || flags.Parse(args[2:]) != nil || !*stdin || flags.NArg() != 0 {
-			return errors.New("usage: aidecli input submit --stdin [--authenticated]")
-		}
-		const maxBody = 128 << 10
-		body, err := io.ReadAll(io.LimitReader(in, maxBody+1))
-		if err != nil {
-			return err
-		}
-		if len(body) > maxBody {
-			return errors.New("input exceeds 128 KiB")
-		}
-		if trimmed := bytes.TrimSpace(body); !json.Valid(trimmed) || trimmed[0] != '{' {
-			return errors.New("expected one JSON object on stdin")
-		}
-		client, err := newAPIClient(*authenticated)
-		if err != nil {
-			return err
-		}
-		page, err := client.post("/inputs", body)
-		if err != nil {
-			return err
-		}
-		return writeJSON(out, page)
+		return submitInput(cmd.InOrStdin(), cmd.OutOrStdout(), authenticated)
 	}
-	if args[0] != "fs" {
-		return errors.New("unknown command; run aidecli --help")
+	input.AddCommand(submit)
+	fs := &cobra.Command{Use: "fs", Short: "Browse the Aide filesystem", Args: cobra.NoArgs, RunE: groupHelp}
+	for _, op := range fsOperations {
+		fs.AddCommand(op.command())
 	}
-	if len(args) == 1 || args[1] == "--help" || args[1] == "-h" {
-		_, err := io.WriteString(out, usage)
-		return err
+	root.AddCommand(input, fs)
+	if args == nil {
+		args = []string{}
 	}
-	query, options, err := parseQuery(args[1], args[2:])
-	if errors.Is(err, flag.ErrHelp) {
-		_, err = io.WriteString(out, usage)
-		return err
-	}
+	root.SetArgs(args)
+	root.SetIn(in)
+	root.SetOut(out)
+	root.SetErr(os.Stderr)
+	return root.Execute()
+}
+
+func submitInput(in io.Reader, out io.Writer, authenticated bool) error {
+	const maxBody = 128 << 10
+	body, err := io.ReadAll(io.LimitReader(in, maxBody+1))
 	if err != nil {
 		return err
 	}
+	if len(body) > maxBody {
+		return errors.New("input exceeds 128 KiB")
+	}
+	if trimmed := bytes.TrimSpace(body); !json.Valid(trimmed) || trimmed[0] != '{' {
+		return errors.New("expected one JSON object on stdin")
+	}
+	client, err := newAPIClient(authenticated)
+	if err != nil {
+		return err
+	}
+	page, err := client.post("/inputs", body)
+	if err != nil {
+		return err
+	}
+	return writeJSON(out, page)
+}
 
+func runFS(out, hints io.Writer, op string, query map[string]any, options fsOptions) error {
 	client, err := newAPIClient(true)
 	if err != nil {
 		return err
 	}
-	if args[1] == "cat" {
+	if op == "cat" {
 		return client.cat(out, query)
 	}
 	if options.scanLimit != 0 {
-		return client.search(out, os.Stderr, args[1], query, options.scanLimit)
+		return client.search(out, hints, op, query, options.scanLimit)
 	}
 	remaining := options.listLimit
 	for {
+		if op == "tree" && !options.asJSON {
+			pageSize := 100
+			if remaining > 0 {
+				pageSize = min(pageSize, remaining)
+			}
+			query["limit"] = pageSize
+		}
 		raw, err := client.queryFS(query)
 		if err != nil {
 			return err
@@ -137,10 +120,10 @@ func run(args []string, in io.Reader, out io.Writer) error {
 			page.Items = page.Items[:min(remaining, len(page.Items))]
 			remaining -= len(page.Items)
 		}
-		if err := page.writeText(out, os.Stderr, args[1], options.long); err != nil {
+		if err := page.writeText(out, hints, op, options.long); err != nil {
 			return err
 		}
-		if args[1] != "ls" || page.Next == "" || (options.listLimit > 0 && remaining == 0) {
+		if (op != "ls" && op != "tree") || page.Next == "" || (options.listLimit > 0 && remaining == 0) {
 			return nil
 		}
 		query["after"] = page.Next
