@@ -181,10 +181,17 @@ curl --fail-with-body http://127.0.0.1:7433/inputs -H 'Content-Type: application
   -d '{"producer":"codex","id":"msg-001","sender":"me","receiver":"codex","relation":"sent","text":"给接收端加上去重","topicKey":"project-42","topicName":"aide"}'
 ```
 
+Go CLI 也支持从标准输入提交相同的 JSON 对象，成功后输出接收回执。
+
+```sh
+aidecli input submit --stdin < observation.json
+```
+
 Codex 发送端只选择人主动提交的自然语言和面向人的最终答复，各自作为一条 Input。工具调用与结果、中途进度、模型推理、宿主注入的上下文均留在 Codex。
 
 - 必填 `producer`、`id`、`text`。producer 最多 100 个字符，以英文字母或数字开头，其余可用字母、数字、点、下划线和连字符。事件 ID 最多 200 个字符，正文最多 32,000 个 UTF-16 码元，请求体上限 128 KiB。
 - `sender`、`receiver` 是外部系统的参与者名称。`relation` 从 Me 的视角取 `sent`、`received`、`observed`，默认 `observed`。Codex 最终答复另发一条，使用新的事件 ID、交换双方、填写 `received`。
+- `attention` 可选，使用 Input 已有的 `immediate`、`high`、`normal`、`deferred`。省略时外部 Source 按 `normal` 调度。Codex 插件的提问与最终答复均传 `deferred`，供 Aide 按 Topic 策略批量整理开发材料。对话中交给 Codex 的任务仍由 Codex 承接。
 - `topicKey` 可选。由生产者选择稳定的分组键。Aide 按完整字符串匹配，调用方自行决定如何从外部上下文生成该键。可选的 `topicName` 是创建时的展示名。省略 key 时由 Route 判断归属。
 - HTTP 200 和 `{"inputId":"…","at":"…"}` 表示 Aide 已接纳。网络超时后按原 `producer + id` 重投，在 Input 或其去重回执保留期间返回首次回执。首次接纳的内容生效，正文相同的独立消息也应各自分配 ID。Input 以 `source/personal.push` 进入现有路由流程。
 
