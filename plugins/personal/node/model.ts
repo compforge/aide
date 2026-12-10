@@ -12,7 +12,7 @@ import type { WorkResource } from "../work/resources.ts";
 import { workPhase } from "../work/status.ts";
 import type { PersonResource } from "../person/model.ts";
 import type { AddressResource } from "../address/model.ts";
-import { outputView } from "../output/view.ts";
+import { outputPreviewAnnotation, outputView } from "../output/view.ts";
 import type { Output } from "../output/model.ts";
 import { delegatedCitation } from "../work/citation.ts";
 
@@ -121,7 +121,9 @@ export function profileNode(r: PersonResource | AddressResource): FSNode {
     read: ctx => ({ name: r.spec.name, ...summary(ctx, r) }) };
 }
 export function outputNode(r: Output): FSNode {
-  return { name: r.metadata.name, parentRef: null, links: [r.spec.topic],
+  const stamp = r.metadata.creationTimestamp.slice(0, 16).replace("T", " ").replace(":", "-");
+  const preview = r.metadata.annotations?.[outputPreviewAnnotation];
+  return { name: preview ? `${stamp} ${preview}` : r.metadata.name, parentRef: null, links: [r.spec.topic],
     searchText: ctx => outputView(r, ctx.streams).text,
     read: ctx => outputView(r, ctx.streams) };
 }

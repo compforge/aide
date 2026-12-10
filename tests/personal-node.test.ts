@@ -17,6 +17,9 @@ import { ResourceFilesystem } from "../src/host/resource/fs.ts";
 import { NodeDirectory } from "../plugins/personal/node/directory.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
 import { personRef } from "../plugins/personal/person/model.ts";
+import { outputPreviewAnnotation } from "../plugins/personal/output/view.ts";
+import { upgradeOutputPreviews } from "../plugins/personal/output/upgrade.ts";
+import { textEvent } from "../src/stream/agent.ts";
 import { composeMail } from "../plugins/personal/stream/writer.ts";
 import { writeSummary } from "../plugins/personal/note/summary.ts";
 import { fakeOptions } from "./fake-harness.ts";
@@ -70,14 +73,43 @@ test("Peer catalogs, Note links, and Output links resolve one original record in
   const mail = composeMail(aide.topics.outputStore, "fixture", "report", {
     topic: resourceRef(topic), topicId: topic.spec.id, target: webAddress("example"), content: { kind: "text", text: "result" },
   });
-  const output = dir.read("/outputs/report");
+  const entry = dir.ls("/outputs").items.find(item => item.uid === mail.metadata.uid)!;
+  assert.match(entry.name, /^\d{4}-\d{2}-\d{2} \d{2}-\d{2} result$/);
+  const path = "/outputs/" + entry.segment;
+  const output = dir.read(path);
   assert.equal(JSON.parse(output.text).text, "result");
-  assert.deepEqual(dir.read("/topics/Example/report"), output);
+  assert.deepEqual(dir.read("/topics/Example/" + entry.segment), output);
   assert.equal(dir.ls("/topics/Example").items.find(e => e.uid === mail.metadata.uid)?.kind, "Symlink");
-  assert.equal(dir.ls("/topics/Example").items.find(e => e.uid === mail.metadata.uid)?.targetPath, "/outputs/report");
+  assert.equal(dir.ls("/topics/Example").items.find(e => e.uid === mail.metadata.uid)?.targetPath, path);
   assert.equal(aide.topics.outputStore.get("report")?.status.phase, mail.status.phase);
   assert.ok(!new NodeDirectory(aide.personal.store, "domain", other).ls("/outputs").items.length);
   assert.throws(() => new NodeDirectory(aide.personal.store, "route", topic).ls("/persons"), /unavailable/);
+});
+
+test("Historical Output previews reindex both paths once and streaming paths survive appends", async t => {
+  const { aide, topic, dir } = await fixture(t);
+  const store = aide.outputStore;
+  const intent = { topic: resourceRef(topic), topicId: topic.spec.id, target: webAddress("example") };
+  const text = "周报 / 汇总\n" + "字".repeat(39) + "😀详细结果";
+  const mail = composeMail(store, "fixture", "legacy", { ...intent, content: { kind: "text", text } });
+  const segmentOf = (uid: string) => dir.ls("/outputs").items.find(item => item.uid === uid)!.segment;
+  const expected = segmentOf(mail.metadata.uid);
+  assert.ok(expected.endsWith("周报 %2F 汇总 " + "字".repeat(39) + "😀"));
+  store.resources.patchMetadata(mail, "legacy", { annotations: { [outputPreviewAnnotation]: null } });
+  assert.equal(segmentOf(mail.metadata.uid), "legacy");
+  assert.equal(await upgradeOutputPreviews(store), 1);
+  assert.equal(await upgradeOutputPreviews(store), 0);
+  assert.equal(segmentOf(mail.metadata.uid), expected);
+  assert.equal(dir.read("/topics/Example/" + expected).ref.uid, mail.metadata.uid);
+  assert.equal(dir.stat("/outputs/" + expected).ref?.uid, mail.metadata.uid);
+
+  const live = composeMail(store, "fixture", "live", { ...intent, content: { kind: "agent" } });
+  const livePath = segmentOf(live.metadata.uid);
+  assert.ok(livePath.endsWith(" 回复 example"));
+  store.streams.append(live.spec.stream, [textEvent("正文已就绪")]);
+  store.streams.complete(live.spec.stream);
+  assert.equal(segmentOf(live.metadata.uid), livePath);
+  assert.equal(JSON.parse(dir.read("/outputs/" + livePath).text).text, "正文已就绪");
 });
 
 test("Writing a Note through a Person link uses its primary identity and content version", async t => {
@@ -145,19 +177,21 @@ test("HTTP FS admits loopback readers with a token and searches the external Top
   composeMail(aide.topics.outputStore, "fixture", "report", {
     topic: resourceRef(topic), topicId: topic.spec.id, target: webAddress("example"), content: { kind: "text", text: "final report" },
   });
+  const outputs = await (await post({ op: "ls", path: "/outputs" })).json() as { items: { segment: string }[] };
+  const segment = outputs.items.find(e => e.segment.endsWith(" final report"))!.segment;
   for (const hidden of ["/addresses", "/inputs", "/topics/Example/works"]) {
     assert.equal((await post({ op: "stat", path: hidden, followLinks: true })).status, 404);
   }
   for (const [path, expected] of [
     ["/persons/Lee", "profile overview"], ["/persons/Lee/README.md", "profile overview"],
     ["/persons/Lee/notes/accepted decision", "accepted decision"],
-    ["/outputs/report", "final report"], ["/topics/Example/report", "final report"],
+    ["/outputs/" + segment, "final report"], ["/topics/Example/" + segment, "final report"],
   ] as const) {
     const response = await post({ op: "read", path });
     assert.equal(response.status, 200, path);
     const { text } = await response.json() as { text: string };
     // Delivery can wrap the original Output in a fallback notice while this server is running.
-    if (path.endsWith("/report")) assert.ok(text.endsWith(expected), path);
+    if (path.endsWith("/" + segment)) assert.ok(text.endsWith(expected), path);
     else assert.equal(text, expected, path);
   }
   for (const [path, query] of [["/outputs", "final report"], ["/persons", "profile overview"]]) {
@@ -165,7 +199,7 @@ test("HTTP FS admits loopback readers with a token and searches the external Top
     assert.equal(response.status, 200);
     assert.ok((await response.json() as { items: unknown[] }).items.length);
   }
-  assert.equal((await post({ op: "read", path: "/outputs/report", expectedVersion: "stale" })).status, 409);
+  assert.equal((await post({ op: "read", path: "/outputs/" + segment, expectedVersion: "stale" })).status, 409);
   assert.equal((await post({ op: "read", path: "/topics/Example/inputs" })).status, 404);
   const read = await (await post({ op: "read", path })).json() as { text: string; contentVersion: string };
   assert.equal(read.text, "accepted decision");
@@ -206,12 +240,13 @@ test("aidecli reads the authenticated FS from a different cwd and preserves page
   });
   const page = async (...args: string[]) => JSON.parse((await run([...args, "--json"])).stdout);
   assert.equal((await run(["ls"])).stdout, "outputs/\npersons/\ntopics/\n");
+  assert.equal((await run(["ls", "--limit", "2"])).stdout, "outputs/\npersons/\n");
   assert.ok((await page("ls", "/topics")).items.some((item: { name: string }) => item.name === "Example"));
   composeMail(aide.topics.outputStore, "fixture", "listing-report", {
     topic: resourceRef(topic), topicId: topic.spec.id, target: webAddress("example"), content: { kind: "text", text: "report body" },
   });
   const listing = await run(["ls", "-l", "/topics/Example"]);
-  assert.match(listing.stdout, /^symlink\s+Output\s+listing-report -> \/outputs\/listing-report$/m);
+  assert.match(listing.stdout, /^symlink\s+Output\s+(.+ report body) -> \/outputs\/\1$/m);
   const search = await run(["rg", "routing evidence", "/topics/Example/notes", "--limit", "1", "--scan-limit", "5"]);
   assert.match(search.stdout, /routing evidence: routing evidence/);
   assert.equal(search.stderr, "");

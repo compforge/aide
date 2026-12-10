@@ -8,7 +8,7 @@ import { mailView } from "../../plugins/personal/stream/writer.ts";
 import type { ResourceRef, Resource } from "@compforge/aide-plugin";
 import type { WebService } from "./service.ts";
 import { browseOutputs, outputFacets, type OutputBrowseQuery } from "../../plugins/personal/output/browse.ts";
-import { outputWaitLabels } from "../../plugins/personal/output/view.ts";
+import { outputPreview, outputWaitLabels } from "../../plugins/personal/output/view.ts";
 import { outputPrinter } from "../../plugins/personal/output/printer.ts";
 import type { Output } from "../../plugins/personal/output/model.ts";
 
@@ -29,7 +29,7 @@ function reference(aide: WebService, ref: ResourceRef) {
 function summary(aide: WebService, output: Output, content = mailView(aide.topics.outputStore, output, true)) {
   const { metadata, spec, status } = output;
   const wait = ["pending", "sending"].includes(status.phase) ? status.deliveryWait : undefined;
-  return { id: metadata.name, uid: metadata.uid, at: metadata.creationTimestamp, preview: Array.from(content.text.replace(/\s+/gu, " ").trim()).slice(0, 120).join("") || outputPrinter.summarize(output),
+  return { id: metadata.name, uid: metadata.uid, at: metadata.creationTimestamp, preview: outputPreview(content.text) || outputPrinter.summarize(output),
     topic: reference(aide, spec.topic), receivers: [...(spec.receivers ?? [])].map(ref => reference(aide, ref)),
     address: reference(aide, spec.target), actualAddress: status.delivery && reference(aide, status.delivery.address),
     phase: status.phase, approval: status.approval?.decision ?? "pending" as const,

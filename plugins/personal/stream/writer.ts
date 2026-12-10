@@ -7,6 +7,7 @@ import type { StreamRef } from "@compforge/aide-plugin";
 import type { StreamStore } from "../../../src/host/stream/store.ts";
 import { AGENT_STREAM_PROTOCOL, textEvent, readAgentStream, type AgentStreamEvent } from "../../../src/stream/agent.ts";
 import { NOTE_TYPE, noteVersion, noteTextVersion, type NoteResource } from "../note/model.ts";
+import { outputFilePreview } from "../output/view.ts";
 import { OUTPUT_TYPE, type Output, type OutputSubmission } from "../output/model.ts";
 import type { OutputStore } from "../output/store.ts";
 
@@ -59,7 +60,7 @@ export function composeMail(store: OutputStore, owner: string, id: string, draft
     const digest = createHash("sha256").update(JSON.stringify(content)).digest("hex");
     const ref = store.streams.reference(`${id}-raw`, `stream:output:${id}:${digest}`);
     const previous = store.get(id);
-    const output = store.create(owner, id, { ...intent, stream: ref });
+    const output = store.create(owner, id, { ...intent, stream: ref }, outputFilePreview(content.kind === "text" ? content.text : "", intent.topicId));
     if (previous) return output;
     store.streams.create(ref, { ...OUTPUT_TYPE, namespace: output.metadata.namespace, name: id, uid: output.metadata.uid }, AGENT_STREAM_PROTOCOL);
     const writer = new MailWriter(store.streams, ref);

@@ -22,7 +22,7 @@ const usage = `Usage: aidecli fs <operation> [arguments] [--json]
 
 Submit accepts one POST /inputs JSON object on stdin and prints the receipt.
 
-  ls    [PATH]         [-l] [--after CURSOR]
+  ls    [PATH]         [-l] [--limit N] [--after CURSOR]
   stat  [PATH]         [--follow-links]
   tree  [PATH]         [walk options]
   find  [PATH]         [--name GLOB] [--kind KIND] [--entry-type TYPE] [walk options]
@@ -32,7 +32,7 @@ Submit accepts one POST /inputs JSON object on stdin and prints the receipt.
 
 Walk options: --depth N, --limit N, --after CURSOR, --follow-links
 For ls, PATH defaults to /. Other optional paths default to /topics.
-Text ls lists all direct entries, fetching pages as needed.
+Text ls lists all direct entries by default. --limit N stops after N visible entries.
 Text find and rg scan up to 200 entries across pages. Use --scan-limit N to change
 that budget. --limit N controls the size of each walk page.
 Read and tree print one page, with continuation flags on stderr when available.
@@ -120,6 +120,7 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	if options.scanLimit != 0 {
 		return client.search(out, os.Stderr, args[1], query, options.scanLimit)
 	}
+	remaining := options.listLimit
 	for {
 		raw, err := client.queryFS(query)
 		if err != nil {
@@ -132,10 +133,14 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		if err := json.Unmarshal(raw, &page); err != nil {
 			return err
 		}
+		if remaining > 0 {
+			page.Items = page.Items[:min(remaining, len(page.Items))]
+			remaining -= len(page.Items)
+		}
 		if err := page.writeText(out, os.Stderr, args[1], options.long); err != nil {
 			return err
 		}
-		if args[1] != "ls" || page.Next == "" {
+		if args[1] != "ls" || page.Next == "" || (options.listLimit > 0 && remaining == 0) {
 			return nil
 		}
 		query["after"] = page.Next

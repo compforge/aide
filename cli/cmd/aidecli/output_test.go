@@ -79,6 +79,12 @@ func TestListDirectoryPages(t *testing.T) {
 	if err := list(); err != nil || out.String() != "first/\nlast.txt\n" {
 		t.Fatalf("full listing %q, error %v", out.String(), err)
 	}
+	if err := list("--limit", "1", "--after", "broken"); err != nil || out.String() != "first.txt\n" {
+		t.Fatalf("bounded listing followed an unnecessary cursor: %q, %v", out.String(), err)
+	}
+	if err := list("--limit", "2"); err != nil || out.String() != "first/\nlast.txt\n" {
+		t.Fatalf("bounded listing across filtered page: %q, %v", out.String(), err)
+	}
 	if err := list("--after", "filtered"); err != nil || out.String() != "last.txt\n" {
 		t.Fatalf("resumed listing %q, error %v", out.String(), err)
 	}
