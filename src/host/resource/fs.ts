@@ -254,6 +254,37 @@ export class ResourceFilesystem {
     });
   }
 
+  /** @spec A link exposes a primary path only when its entire ancestry is visible in the current view. */
+  private primaryPath(uid: string): string | undefined {
+    const segments: string[] = [];
+    const visited = new Set<string>();
+    let entry = this.entry(uid);
+    while (entry && this.visible(entry) && !visited.has(entry.ref.uid)) {
+      const { ref, parent } = entry;
+      visited.add(ref.uid);
+      if (!parent.startsWith("@")) {
+        const catalog = this.catalogs().find(d => "/" + d.fs!.catalog === parent)?.fs;
+        if (!catalog) return;
+        if (!catalog.mountRoot) segments.push(this.segment(parent, entry, new Set()));
+        return parent + (segments.length ? "/" + segments.reverse().join("/") : "");
+      }
+
+      const owner = this.entry(parent.slice(1));
+      if (!owner || !this.visible(owner)) return;
+      const directories = this.layout(owner).directories ?? {};
+      const folder = Object.keys(directories).find(path => {
+        if (!directories[path]!.includes(ref.kind)) return false;
+        const parts = path.split("/");
+        return parts.every((_, index) => this.access.virtual?.(owner, parts.slice(0, index + 1).join("/"), "directory") !== false);
+      });
+      const kinds = folder ? directories[folder] : undefined;
+      const reserved = new Set(this.virtuals(owner, folder).map(item => item.path.split("/").at(-1)!));
+      segments.push(this.segment(parent, entry, reserved, kinds));
+      if (folder) segments.push(folder);
+      entry = owner;
+    }
+  }
+
   private cursorScope() {
     return JSON.stringify([this.storage.home, this.scope, this.access.namespace ?? "v1", this.access.view, this.access.cwd?.uid]);
   }
@@ -264,7 +295,12 @@ export class ResourceFilesystem {
       const location = this.resolve(path);
       const binding = JSON.stringify([this.cursorScope(), "ls", path, entryId(describe(location))]);
       const page = this.page(location, after ? decodeCursor<string>(after, binding) : "", pageSize);
-      return { items: page.rows.flatMap(row => row.item ? [row.item] : []), next: page.more ? encodeCursor(page.rows.at(-1)!.key, binding) : null };
+      const items = page.rows.flatMap(({ item }) => {
+        if (!item) return [];
+        const targetPath = item.target && this.primaryPath(item.target.uid);
+        return [targetPath ? { ...item, targetPath } : item];
+      });
+      return { items, next: page.more ? encodeCursor(page.rows.at(-1)!.key, binding) : null };
     });
   }
 

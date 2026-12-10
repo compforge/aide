@@ -16,7 +16,7 @@ func TestTextPages(t *testing.T) {
 		{"ls", `{"items":[{"segment":"a%2Fb","entryType":"directory"},{"segment":"README.md","entryType":"file"}],"next":"cursor"}`, "a%2Fb/\nREADME.md\n", ""},
 		{"tree", `{"items":[{"segment":"/","entryType":"directory","depth":0},{"segment":"topics","entryType":"directory","depth":1}]}`, "/\n  topics/\n", ""},
 		{"find", `{"items":[{"path":"/topics/a b"}]}`, "/topics/a b\n", ""},
-		{"rg", `{"items":[],"next":"cursor"}`, "", "Continue with --after cursor\n"},
+		{"rg", `{"items":[],"next":"cursor"}`, "", ""},
 		{"rg", `{"items":[{"path":"/topics/note","excerpt":"first\nsecond"}]}`, "/topics/note: first second\n", ""},
 		{"stat", `{"segment":"topics","entryType":"directory","kind":"Directory","uid":"123"}`, "Name: topics\nType: directory\nKind: Directory\nUID: 123\n", ""},
 		{"read", `{"text":"  original\ntext","contentVersion":"v2","resourceVersion":"r8","nextOffset":8000}`, "  original\ntext", "Continue with --offset 8000 --expected-version 'v2'\n"},
@@ -28,7 +28,7 @@ func TestTextPages(t *testing.T) {
 			if err := json.Unmarshal([]byte(tc.response), &page); err != nil {
 				t.Fatal(err)
 			}
-			if err := page.writeText(&out, &hints, tc.op); err != nil {
+			if err := page.writeText(&out, &hints, tc.op, false); err != nil {
 				t.Fatal(err)
 			}
 			if out.String() != tc.stdout || hints.String() != tc.stderr {
@@ -39,9 +39,9 @@ func TestTextPages(t *testing.T) {
 }
 
 func TestJSONIsLocalAndDoubleDashKeepsLiteralSearch(t *testing.T) {
-	q, asJSON, err := parseQuery("rg", []string{"--json", "--", "--json", "/topics"})
-	if err != nil || !asJSON || q["query"] != "--json" || q["json"] != nil {
-		t.Fatalf("query=%v json=%t err=%v", q, asJSON, err)
+	q, options, err := parseQuery("rg", []string{"--json", "--", "--json", "/topics"})
+	if err != nil || !options.asJSON || q["query"] != "--json" || q["json"] != nil {
+		t.Fatalf("query=%v json=%t err=%v", q, options.asJSON, err)
 	}
 }
 
@@ -91,5 +91,25 @@ func TestListDirectoryPages(t *testing.T) {
 	}
 	if err := list("--after", "broken"); err == nil || !strings.Contains(err.Error(), "HTTP 400") || out.String() != "first.txt\n" {
 		t.Fatalf("partial listing %q, error %v", out.String(), err)
+	}
+}
+
+func TestLongListingShowsUIDOnlyForAmbiguousNames(t *testing.T) {
+	var page fsPage
+	raw := `{"items":[
+	  {"segment":"Unique","entryType":"directory","kind":"Person","uid":"unique-uid"},
+	  {"segment":"Shared;resource-a;Person;aide.dev%2Fv1","entryType":"directory","kind":"Person","uid":"first-uid"},
+	  {"segment":"Shared;resource-b;Person;aide.dev%2Fv1","entryType":"directory","kind":"Person","uid":"second-uid"}
+	]}`
+	if err := json.Unmarshal([]byte(raw), &page); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := page.writeText(&out, io.Discard, "ls", true); err != nil {
+		t.Fatal(err)
+	}
+	want := "directory Person     Unique/\ndirectory Person     Shared/ [uid=first-uid]\ndirectory Person     Shared/ [uid=second-uid]\n"
+	if out.String() != want {
+		t.Fatalf("long listing %q, want %q", out.String(), want)
 	}
 }

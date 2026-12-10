@@ -22,17 +22,21 @@ const usage = `Usage: aidecli fs <operation> [arguments] [--json]
 
 Submit accepts one POST /inputs JSON object on stdin and prints the receipt.
 
-  ls    [PATH]         [--after CURSOR]
+  ls    [PATH]         [-l] [--after CURSOR]
   stat  [PATH]         [--follow-links]
   tree  [PATH]         [walk options]
   find  [PATH]         [--name GLOB] [--kind KIND] [--entry-type TYPE] [walk options]
   rg    TEXT [PATH]    [walk options]
+  cat   PATH           (print the complete text)
   read  [PATH]         [--offset N] [--expected-version VERSION]
 
 Walk options: --depth N, --limit N, --after CURSOR, --follow-links
-PATH defaults to /topics. Text ls lists all direct entries, fetching pages as needed.
-Other FS commands print one page, with continuation flags on stderr when available.
-Use --json to print one full response page, including any continuation fields.
+For ls, PATH defaults to /. Other optional paths default to /topics.
+Text ls lists all direct entries, fetching pages as needed.
+Text find and rg scan up to 200 entries across pages. Use --scan-limit N to change
+that budget. --limit N controls the size of each walk page.
+Read and tree print one page, with continuation flags on stderr when available.
+Use --json on paged commands to show continuation fields.
 Connects to 127.0.0.1 on AIDE_PORT (default 7433), or to an HTTPS origin
 set by AIDE_BASE_URL. AIDE_FS_TOKEN is required for FS and for remote Input.
 AIDE_CA_FILE optionally selects a PEM CA bundle for HTTPS verification.
@@ -97,7 +101,7 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		_, err := io.WriteString(out, usage)
 		return err
 	}
-	query, asJSON, err := parseQuery(args[1], args[2:])
+	query, options, err := parseQuery(args[1], args[2:])
 	if errors.Is(err, flag.ErrHelp) {
 		_, err = io.WriteString(out, usage)
 		return err
@@ -110,23 +114,25 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if args[1] == "cat" {
+		return client.cat(out, query)
+	}
+	if options.scanLimit != 0 {
+		return client.search(out, os.Stderr, args[1], query, options.scanLimit)
+	}
 	for {
-		body, err := json.Marshal(query)
+		raw, err := client.queryFS(query)
 		if err != nil {
 			return err
 		}
-		raw, err := client.post("/fs/query", body)
-		if err != nil {
-			return err
-		}
-		if asJSON {
+		if options.asJSON {
 			return writeJSON(out, raw)
 		}
 		var page fsPage
 		if err := json.Unmarshal(raw, &page); err != nil {
 			return err
 		}
-		if err := page.writeText(out, os.Stderr, args[1]); err != nil {
+		if err := page.writeText(out, os.Stderr, args[1], options.long); err != nil {
 			return err
 		}
 		if args[1] != "ls" || page.Next == "" {
@@ -152,6 +158,14 @@ func newAPIClient(requireToken bool) (*apiClient, error) {
 		return http.ErrUseLastResponse
 	}}
 	return &apiClient{origin: origin, token: token, httpClient: client}, nil
+}
+
+func (client *apiClient) queryFS(query map[string]any) (json.RawMessage, error) {
+	body, err := json.Marshal(query)
+	if err != nil {
+		return nil, err
+	}
+	return client.post("/fs/query", body)
 }
 
 func (client *apiClient) post(path string, body []byte) (json.RawMessage, error) {

@@ -44,6 +44,7 @@ test("Peer catalogs, Note links, and Output links resolve one original record in
   assert.equal(link.kind, "Symlink");
   assert.equal(items.filter(e => e.name === "person summary").length, 1);
   assert.equal(items.find(e => e.name === "person summary")!.kind, "Note");
+  assert.equal(link.targetPath, "/topics/Example/notes/first-hand evidence");
   const alias = profile + "/" + link.segment;
   assert.equal(dir.stat(alias).entryType, "symlink");
   assert.equal(dir.stat(alias, true).ref?.uid, link.uid);
@@ -73,6 +74,7 @@ test("Peer catalogs, Note links, and Output links resolve one original record in
   assert.equal(JSON.parse(output.text).text, "result");
   assert.deepEqual(dir.read("/topics/Example/report"), output);
   assert.equal(dir.ls("/topics/Example").items.find(e => e.uid === mail.metadata.uid)?.kind, "Symlink");
+  assert.equal(dir.ls("/topics/Example").items.find(e => e.uid === mail.metadata.uid)?.targetPath, "/outputs/report");
   assert.equal(aide.topics.outputStore.get("report")?.status.phase, mail.status.phase);
   assert.ok(!new NodeDirectory(aide.personal.store, "domain", other).ls("/outputs").items.length);
   assert.throws(() => new NodeDirectory(aide.personal.store, "route", topic).ls("/persons"), /unavailable/);
@@ -150,10 +152,13 @@ test("HTTP FS admits loopback readers with a token and searches the external Top
     ["/persons/Lee", "profile overview"], ["/persons/Lee/README.md", "profile overview"],
     ["/persons/Lee/notes/accepted decision", "accepted decision"],
     ["/outputs/report", "final report"], ["/topics/Example/report", "final report"],
-  ]) {
+  ] as const) {
     const response = await post({ op: "read", path });
     assert.equal(response.status, 200, path);
-    assert.equal((await response.json() as { text: string }).text, expected, path);
+    const { text } = await response.json() as { text: string };
+    // Delivery can wrap the original Output in a fallback notice while this server is running.
+    if (path.endsWith("/report")) assert.ok(text.endsWith(expected), path);
+    else assert.equal(text, expected, path);
   }
   for (const [path, query] of [["/outputs", "final report"], ["/persons", "profile overview"]]) {
     const response = await post({ op: "rg", path, query });
@@ -200,8 +205,16 @@ test("aidecli reads the authenticated FS from a different cwd and preserves page
     cwd: home, env: { ...process.env, AIDE_HOME: home, AIDE_BASE_URL: "", AIDE_PORT: String(address.port), AIDE_FS_TOKEN: credential },
   });
   const page = async (...args: string[]) => JSON.parse((await run([...args, "--json"])).stdout);
-  assert.equal((await run(["ls", "/"])).stdout, "outputs/\npersons/\ntopics/\n");
-  assert.ok((await page("ls")).items.some((item: { name: string }) => item.name === "Example"));
+  assert.equal((await run(["ls"])).stdout, "outputs/\npersons/\ntopics/\n");
+  assert.ok((await page("ls", "/topics")).items.some((item: { name: string }) => item.name === "Example"));
+  composeMail(aide.topics.outputStore, "fixture", "listing-report", {
+    topic: resourceRef(topic), topicId: topic.spec.id, target: webAddress("example"), content: { kind: "text", text: "report body" },
+  });
+  const listing = await run(["ls", "-l", "/topics/Example"]);
+  assert.match(listing.stdout, /^symlink\s+Output\s+listing-report -> \/outputs\/listing-report$/m);
+  const search = await run(["rg", "routing evidence", "/topics/Example/notes", "--limit", "1", "--scan-limit", "5"]);
+  assert.match(search.stdout, /routing evidence: routing evidence/);
+  assert.equal(search.stderr, "");
   const first = await page("tree", "/topics", "--depth", "2", "--limit", "1");
   assert.ok(first.next);
   assert.ok((await page("tree", "/topics", "--depth", "2", "--limit", "1", "--after", first.next)).items.length);

@@ -6,7 +6,14 @@ import (
 	"strings"
 )
 
+type fsLink struct {
+	Name string
+	Kind string
+}
+
 type fsEntry struct {
+	Target          *fsLink
+	TargetPath      string
 	Segment         string
 	EntryType       string
 	Kind            string
@@ -16,6 +23,13 @@ type fsEntry struct {
 	Path            string
 	Depth           int
 	Excerpt         string
+}
+
+func (e fsEntry) version() string {
+	if e.ContentVersion != "" {
+		return e.ContentVersion
+	}
+	return e.ResourceVersion
 }
 
 func (e fsEntry) label() string {
@@ -31,20 +45,18 @@ type fsPage struct {
 	Next       string
 	Text       string
 	NextOffset *int
+	Scanned    int
 }
 
 // @spec Text ls consumes directory cursors internally, even when a page has no visible entries.
-func (page fsPage) writeText(out, hints io.Writer, op string) error {
+func (page fsPage) writeText(out, hints io.Writer, op string, long bool) error {
 	var text strings.Builder
 	var hint string
 	switch op {
 	case "read":
 		text.WriteString(page.Text)
 		if page.NextOffset != nil {
-			version := page.ContentVersion
-			if version == "" {
-				version = page.ResourceVersion
-			}
+			version := page.version()
 			hint = fmt.Sprintf("--offset %d --expected-version '%s'", *page.NextOffset, strings.ReplaceAll(version, "'", "'\\''"))
 		}
 	case "stat":
@@ -62,7 +74,28 @@ func (page fsPage) writeText(out, hints io.Writer, op string) error {
 		for _, e := range page.Items {
 			switch op {
 			case "ls":
-				fmt.Fprintln(&text, e.label())
+				if !long {
+					fmt.Fprintln(&text, e.label())
+					continue
+				}
+				target := e.TargetPath
+				kind := e.Kind
+				if e.Target != nil {
+					kind = e.Target.Kind
+					if target == "" {
+						target = e.Target.Kind + " " + e.Target.Name
+					}
+				}
+				name, _, qualified := strings.Cut(e.Segment, ";")
+				e.Segment = name
+				fmt.Fprintf(&text, "%-9s %-10s %s", e.EntryType, kind, e.label())
+				if qualified && e.UID != "" {
+					fmt.Fprintf(&text, " [uid=%s]", e.UID)
+				}
+				if target != "" {
+					fmt.Fprintf(&text, " -> %s", target)
+				}
+				fmt.Fprintln(&text)
 			case "tree":
 				fmt.Fprintf(&text, "%s%s\n", strings.Repeat("  ", e.Depth), e.label())
 			case "find":
@@ -71,7 +104,7 @@ func (page fsPage) writeText(out, hints io.Writer, op string) error {
 				fmt.Fprintf(&text, "%s: %s\n", e.Path, strings.Join(strings.Fields(e.Excerpt), " "))
 			}
 		}
-		if op != "ls" && page.Next != "" {
+		if op == "tree" && page.Next != "" {
 			hint = "--after " + page.Next
 		}
 	}

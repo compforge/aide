@@ -8,18 +8,32 @@ import (
 	"strings"
 )
 
-func parseQuery(op string, args []string) (map[string]any, bool, error) {
+type fsOptions struct {
+	asJSON    bool
+	long      bool
+	scanLimit int
+}
+
+func parseQuery(op string, args []string) (map[string]any, fsOptions, error) {
 	fs := flag.NewFlagSet(op, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	asJSON := fs.Bool("json", false, "print the complete JSON response")
+	var options fsOptions
+	if op != "cat" {
+		fs.BoolVar(&options.asJSON, "json", false, "print the complete JSON response")
+	}
 	switch op {
+	case "cat":
 	case "ls":
+		fs.BoolVar(&options.long, "l", false, "show entry types and link destinations")
 		fs.String("after", "", "page cursor")
 	case "stat":
 		fs.Bool("follow-links", false, "inspect the target")
 	case "tree", "rg", "find":
 		fs.Int("depth", 0, "walk depth")
 		fs.Int("limit", 0, "page budget")
+		if op != "tree" {
+			fs.IntVar(&options.scanLimit, "scan-limit", 200, "maximum entries to scan in text mode")
+		}
 		fs.String("after", "", "page cursor")
 		fs.Bool("follow-links", false, "follow links during traversal")
 		if op == "find" {
@@ -31,7 +45,7 @@ func parseQuery(op string, args []string) (map[string]any, bool, error) {
 		fs.Int("offset", 0, "content offset")
 		fs.String("expected-version", "", "content version from a prior page")
 	default:
-		return nil, false, fmt.Errorf("unknown operation %q; run aidecli fs --help", op)
+		return nil, fsOptions{}, fmt.Errorf("unknown operation %q; run aidecli fs --help", op)
 	}
 
 	// Accept flags on either side of the path. Keep everything after -- literal.
@@ -41,7 +55,7 @@ func parseQuery(op string, args []string) (map[string]any, bool, error) {
 	}
 	for len(args) > 0 {
 		if err := fs.Parse(args); err != nil {
-			return nil, false, err
+			return nil, fsOptions{}, err
 		}
 		args = fs.Args()
 		if len(args) > 0 {
@@ -52,26 +66,34 @@ func parseQuery(op string, args []string) (map[string]any, bool, error) {
 	positional = append(positional, literal...)
 
 	query := map[string]any{"op": op}
+	if op == "cat" {
+		if len(positional) != 1 {
+			return nil, fsOptions{}, fmt.Errorf("usage: aidecli fs cat PATH")
+		}
+		query["op"] = "read"
+	}
 	if op == "rg" {
 		if len(positional) == 0 || strings.TrimSpace(positional[0]) == "" {
-			return nil, false, fmt.Errorf("rg requires a search string")
+			return nil, fsOptions{}, fmt.Errorf("rg requires a search string")
 		}
 		query["query"] = positional[0]
 		positional = positional[1:]
 	}
 	if len(positional) > 1 {
-		return nil, false, fmt.Errorf("expected at most one Aide FS path")
+		return nil, fsOptions{}, fmt.Errorf("expected at most one Aide FS path")
 	}
 	if len(positional) == 1 {
 		if !strings.HasPrefix(positional[0], "/") {
-			return nil, false, fmt.Errorf("Aide FS paths must start with /")
+			return nil, fsOptions{}, fmt.Errorf("Aide FS paths must start with /")
 		}
 		query["path"] = positional[0]
+	} else if op == "ls" {
+		query["path"] = "/"
 	}
 	fs.Visit(func(f *flag.Flag) {
 		name := f.Name
 		switch name {
-		case "json":
+		case "json", "l", "scan-limit":
 			return
 		case "follow-links":
 			name = "followLinks"
@@ -82,5 +104,16 @@ func parseQuery(op string, args []string) (map[string]any, bool, error) {
 		}
 		query[name] = f.Value.(flag.Getter).Get()
 	})
-	return query, *asJSON, nil
+	if options.long && options.asJSON {
+		return nil, fsOptions{}, fmt.Errorf("use -l with text output")
+	}
+	if op == "find" || op == "rg" {
+		if options.scanLimit < 1 {
+			return nil, fsOptions{}, fmt.Errorf("--scan-limit must be positive")
+		}
+		if options.asJSON {
+			options.scanLimit = 0
+		}
+	}
+	return query, options, nil
 }
