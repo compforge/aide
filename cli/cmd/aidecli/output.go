@@ -18,6 +18,13 @@ type fsEntry struct {
 	Excerpt         string
 }
 
+func (e fsEntry) version() string {
+	if e.ContentVersion != "" {
+		return e.ContentVersion
+	}
+	return e.ResourceVersion
+}
+
 func (e fsEntry) label() string {
 	if e.EntryType == "directory" && !strings.HasSuffix(e.Segment, "/") {
 		return e.Segment + "/"
@@ -41,10 +48,7 @@ func (page fsPage) writeText(out, hints io.Writer, op string) error {
 	case "read":
 		text.WriteString(page.Text)
 		if page.NextOffset != nil {
-			version := page.ContentVersion
-			if version == "" {
-				version = page.ResourceVersion
-			}
+			version := page.version()
 			hint = fmt.Sprintf("--offset %d --expected-version '%s'", *page.NextOffset, strings.ReplaceAll(version, "'", "'\\''"))
 		}
 	case "stat":

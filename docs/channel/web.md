@@ -156,10 +156,10 @@ aidecli fs ls /topics
 aidecli fs tree /topics --depth 2
 aidecli fs find /topics --name '*路由*'
 aidecli fs rg '路由决策' /topics
-aidecli fs read '/topics/开发/README.md'
+aidecli fs cat '/topics/开发/README.md'
 ```
 
-文本模式下，`ls` 自动续页并列出当前目录的全部直属条目。`ls` 每行输出一个可用于拼接路径的 segment，目录以斜杠结尾；`read` 直接输出正文。`tree`、`find`、`rg` 和 `read` 仍按页输出，有下一页时在标准错误给出续页参数。需要单页完整响应（含游标）的脚本可加 `--json`，例如 `aidecli fs ls / --json`。原查询带 `--after <next>` 继续列举或搜索，读取长文时用 `--offset <nextOffset> --expected-version <contentVersion>`。命令出错时向标准错误输出原因并返回非零状态。
+省略路径时，`aidecli fs ls` 默认列根目录 `/`。文本模式下，`ls` 自动续页并列出当前目录的全部直属条目。`ls` 每行输出一个可用于拼接路径的 segment，目录以斜杠结尾；`cat PATH` 自动续读并输出完整正文，续页时核对版本。读取期间内容有变化时，命令报错，可重新执行。`tree`、`find`、`rg` 和 `read` 仍按页输出，有下一页时在标准错误给出续页参数。需要单页完整响应（含游标）的脚本可加 `--json`，例如 `aidecli fs ls / --json`。原查询带 `--after <next>` 继续列举或搜索，读取长文时用 `--offset <nextOffset> --expected-version <contentVersion>`。命令出错时向标准错误输出原因并返回非零状态。
 
 | op | 参数及返回 |
 |---|---|

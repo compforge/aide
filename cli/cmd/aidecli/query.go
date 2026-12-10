@@ -11,8 +11,12 @@ import (
 func parseQuery(op string, args []string) (map[string]any, bool, error) {
 	fs := flag.NewFlagSet(op, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	asJSON := fs.Bool("json", false, "print the complete JSON response")
+	var asJSON bool
+	if op != "cat" {
+		fs.BoolVar(&asJSON, "json", false, "print the complete JSON response")
+	}
 	switch op {
+	case "cat":
 	case "ls":
 		fs.String("after", "", "page cursor")
 	case "stat":
@@ -52,6 +56,12 @@ func parseQuery(op string, args []string) (map[string]any, bool, error) {
 	positional = append(positional, literal...)
 
 	query := map[string]any{"op": op}
+	if op == "cat" {
+		if len(positional) != 1 {
+			return nil, false, fmt.Errorf("usage: aidecli fs cat PATH")
+		}
+		query["op"] = "read"
+	}
 	if op == "rg" {
 		if len(positional) == 0 || strings.TrimSpace(positional[0]) == "" {
 			return nil, false, fmt.Errorf("rg requires a search string")
@@ -67,6 +77,8 @@ func parseQuery(op string, args []string) (map[string]any, bool, error) {
 			return nil, false, fmt.Errorf("Aide FS paths must start with /")
 		}
 		query["path"] = positional[0]
+	} else if op == "ls" {
+		query["path"] = "/"
 	}
 	fs.Visit(func(f *flag.Flag) {
 		name := f.Name
@@ -82,5 +94,5 @@ func parseQuery(op string, args []string) (map[string]any, bool, error) {
 		}
 		query[name] = f.Value.(flag.Getter).Get()
 	})
-	return query, *asJSON, nil
+	return query, asJSON, nil
 }

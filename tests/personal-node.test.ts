@@ -200,8 +200,8 @@ test("aidecli reads the authenticated FS from a different cwd and preserves page
     cwd: home, env: { ...process.env, AIDE_HOME: home, AIDE_BASE_URL: "", AIDE_PORT: String(address.port), AIDE_FS_TOKEN: credential },
   });
   const page = async (...args: string[]) => JSON.parse((await run([...args, "--json"])).stdout);
-  assert.equal((await run(["ls", "/"])).stdout, "outputs/\npersons/\ntopics/\n");
-  assert.ok((await page("ls")).items.some((item: { name: string }) => item.name === "Example"));
+  assert.equal((await run(["ls"])).stdout, "outputs/\npersons/\ntopics/\n");
+  assert.ok((await page("ls", "/topics")).items.some((item: { name: string }) => item.name === "Example"));
   const first = await page("tree", "/topics", "--depth", "2", "--limit", "1");
   assert.ok(first.next);
   assert.ok((await page("tree", "/topics", "--depth", "2", "--limit", "1", "--after", first.next)).items.length);
