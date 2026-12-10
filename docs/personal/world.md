@@ -14,9 +14,9 @@
 | Session / History | 同一职责可以续接原生会话。新 session 从资源恢复当前认识，按需回看事实、答复与办理回执。 | 承担职责的 Topic、Route、Task 或 Routine 的 `status.agent.sessionId`，以及 Input / Output 等资源 |
 | I/O tools | Route 可以提交分派，领域 Chief 可以处理领域工作，Gate 可以读跨领域证据并维护全局 Routine。调用时按当前 execution 和目标资源校验。 | Harness 按角色和资源绑定的工具 |
 
-[World 接口](../../plugins/personal/execution/world.ts) 在 Host 按 owner UID 装配。Route、Topic、Task 和 Routine 各自保存 session。秘书为根及直属 Topic 选活，Chief 进入所选 Topic 的 World。Host 根据 Topic 在树上的位置装配 World，绑定该 Topic 的 session、背景读取、职责说明和 I/O。Chief 接受装配好的 World。首次接活、恢复会话以及同一会话收到新 Input，都走相同的 Chief 入口。[Topic World 装配](../../plugins/personal/topic/world.ts) · [Chief 入口](../../plugins/personal/chief/agent/agent.ts)
+[World 接口](../../aide/plugins/personal/execution/world.ts) 在 Host 按 owner UID 装配。Route、Topic、Task 和 Routine 各自保存 session。秘书为根及直属 Topic 选活，Chief 进入所选 Topic 的 World。Host 根据 Topic 在树上的位置装配 World，绑定该 Topic 的 session、背景读取、职责说明和 I/O。Chief 接受装配好的 World。首次接活、恢复会话以及同一会话收到新 Input，都走相同的 Chief 入口。[Topic World 装配](../../aide/plugins/personal/topic/world.ts) · [Chief 入口](../../aide/plugins/personal/chief/agent/agent.ts)
 
-根的 Summary 记录受理 Me 的全局请求、优先交给相应领域及跟进回复的职责。Gate 从 `/topics` 查找负责的领域。知道名称时用 `find_nodes`，只有职责线索时用 `rg_nodes` 搜索摘要。两者用 `depth: 1` 查直属领域，遇到 `next` 用 `after` 续页。可用 `ls_nodes` 浏览子目录，有摘要时读取 `README.md` 核对职责。交办时对直属领域目录调用 `stat_node`，把所得 UID 传给 `append_input`。需要材料计数、Note 目录、快照或页面链接时仍可用 `read_topic`。引用认识时保留 Note 的 UID 与版本，判断进展时查看最新回执。跨域读取只提供证据，写入工具会校验本轮 execution 和目标。根通过 `schedule_routine` 维护自己承担的周期职责，通过 `update_summary` 修订常驻认识；一次性领域任务交给相应 domain。domain 的 World 提供领域内的 Note、子 Topic 和 Work 操作。[根 Topic 的工具与背景](../../plugins/personal/topic/root-world.ts)
+根的 Summary 记录受理 Me 的全局请求、优先交给相应领域及跟进回复的职责。Gate 从 `/topics` 查找负责的领域。知道名称时用 `find_nodes`，只有职责线索时用 `rg_nodes` 搜索摘要。两者用 `depth: 1` 查直属领域，遇到 `next` 用 `after` 续页。可用 `ls_nodes` 浏览子目录，有摘要时读取 `README.md` 核对职责。交办时对直属领域目录调用 `stat_node`，把所得 UID 传给 `append_input`。需要材料计数、Note 目录、快照或页面链接时仍可用 `read_topic`。引用认识时保留 Note 的 UID 与版本，判断进展时查看最新回执。跨域读取只提供证据，写入工具会校验本轮 execution 和目标。根通过 `schedule_routine` 维护自己承担的周期职责，通过 `update_summary` 修订常驻认识；一次性领域任务交给相应 domain。domain 的 World 提供领域内的 Note、子 Topic 和 Work 操作。[根 Topic 的工具与背景](../../aide/plugins/personal/topic/root-world.ts)
 
 Activation 表达本次唤醒的原因。Input 投递携带 deliveryId、成员身份、origin 和可选 batchId。Task 或 Routine 的 timer 携带原定 dueAt。运行中的新消息在被原生 session 接纳时切换当前材料与工具。World 每次推理前读取当前 Knowledge，权属和工具范围由执行层校验。
 

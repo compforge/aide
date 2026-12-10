@@ -40,7 +40,7 @@ Me 在根 Topic 的单聊里直接发消息，由 Route 选择 domain 或留给�
 
 需要拆出子请求时，根上的 Chief 用 `append_input` 生成独立的 `aide:handoff`。相同来源与目标复用交办 ID，补充材料通过 `continueFrom` 沿用该事项的 requestId。交办保留原话、发送者和回复坐标，另附需要沿用的上下文。目标 Reconciler 接纳 Input，唤醒或通知已有 Chief。
 
-领域的正式 Output 通过 conversation 回到原处，根依据接纳、Work 和送达回执跟进。领域已经回复或追问时由它继续。两个 Topic 调度周期后仍无接收回执，在原处提示等待；接收失败、送达异常或本轮结束仍缺回复时，按对应状态提示。相同 Input 的同一状态跨重启只提示一次。[交办与去重测试](../../tests/gate-handoff.test.ts) · [跨 Topic 执行与恢复测试](../../tests/pi-agent.test.ts)
+领域的正式 Output 通过 conversation 回到原处，根依据接纳、Work 和送达回执跟进。领域已经回复或追问时由它继续。两个 Topic 调度周期后仍无接收回执，在原处提示等待；接收失败、送达异常或本轮结束仍缺回复时，按对应状态提示。相同 Input 的同一状态跨重启只提示一次。[交办与去重测试](../../aide/tests/gate-handoff.test.ts) · [跨 Topic 执行与恢复测试](../../aide/tests/pi-agent.test.ts)
 
 ### 完成与重试
 
@@ -96,9 +96,9 @@ Chief 持续关注用户已交付的目标，并发现与这些目标相关的�
 
 ### 提示词与工具
 
-各 Personal Agent 共用 `plugins/personal/execution/agent/identity.ts` 的助理身份与归属规则，遵守 [身份边界](README.md#助理身份与授权)。Me 上下文明确人物和渠道身份；已知 Aide 渠道身份随入站证据提供。摘要工具保留作者和确认状态，工作交接区分已有授权、目标与背景建议；这些语义判断由 Agent 完成，不把提示词或版本校验当作归属正确性的确定性证明。
+各 Personal Agent 共用 `aide/plugins/personal/execution/agent/identity.ts` 的助理身份与归属规则，遵守 [身份边界](README.md#助理身份与授权)。Me 上下文明确人物和渠道身份；已知 Aide 渠道身份随入站证据提供。摘要工具保留作者和确认状态，工作交接区分已有授权、目标与背景建议；这些语义判断由 Agent 完成，不把提示词或版本校验当作归属正确性的确定性证明。
 
-Chief 的共同指令要求读取当前 Topic 的 Summary、使用本轮工具并核实操作回执。领域 World 另提供按需创建工作、关联已有 Work、处理外部观察等职责说明。Reconciler 提交本次 Activation，会话接纳新 Input 时重新选择对应工具。[Chief 入口](../../plugins/personal/chief/agent/agent.ts) · [领域 World](../../plugins/personal/topic/domain-world.ts)
+Chief 的共同指令要求读取当前 Topic 的 Summary、使用本轮工具并核实操作回执。领域 World 另提供按需创建工作、关联已有 Work、处理外部观察等职责说明。Reconciler 提交本次 Activation，会话接纳新 Input 时重新选择对应工具。[Chief 入口](../../aide/plugins/personal/chief/agent/agent.ts) · [领域 World](../../aide/plugins/personal/topic/domain-world.ts)
 
 领域 World 按 Input 的来源向模型提供以下业务工具。
 
@@ -122,7 +122,7 @@ Chief 的共同指令要求读取当前 Topic 的 Summary、使用本轮工具�
 
 Chief 的直接回答、研判和工作交接都依赖当前话题与已有委托。当前按以下消息结构组织上下文；业务前缀的刷新与消息机制见 [Route 上下文组织](route.md#上下文组织与优化)。
 
-Chief 的话题材料由 [Topic Background](../../plugins/personal/chief/agent/background.ts) 提供，包含当前会话的 summary、recent 和相关 Work；Chief 装配时再结合最新 Me 认识，形成最终 `Background`。每次模型请求前通过 `background()` 构造快照，Harness 调用 `text()` 生成 custom → user 前缀。读取最新资源与文本化快照分开，通用契约见 [Pi 当前业务背景](../harness/pi.md#当前业务背景)。
+Chief 的话题材料由 [Topic Background](../../aide/plugins/personal/chief/agent/background.ts) 提供，包含当前会话的 summary、recent 和相关 Work；Chief 装配时再结合最新 Me 认识，形成最终 `Background`。每次模型请求前通过 `background()` 构造快照，Harness 调用 `text()` 生成 custom → user 前缀。读取最新资源与文本化快照分开，通用契约见 [Pi 当前业务背景](../harness/pi.md#当前业务背景)。
 
 ```text
 system：Chief 的固定职责、沟通规则和授权边界
@@ -189,7 +189,7 @@ PiAdapter 在 open 时绑定无 TUI 的扩展运行环境并触发 `session_star
 
 Route 在候选首屏的条数和字符预算内补充活动与人物。领域 Chief 在读取具体 Topic 时按需查看人物。人物名称采用只读投影，不刷新 Person 的访问时间，不开启写事务。Note 自动预览同样最多携带 8 个引用，超出部分以 peopleOmitted 标明，完整引用保留在 Note 中并可分页读取。完整 Topic 读取只解析所选 Topic 的人物。Weave 在归组前通过 read_node 读取近期相关人物。
 
-共同人物仅是语义关联的参考，结合名称、summary、近期活动与组织调整原因判断；不按人物交集阈值自动归组，也不以缺少交集否定关联。Me 的广泛出现尤其不能充当归组理由。人物关联变化保留在 Note 内容版本中，后续整理或定时回顾时按需纳入判断。验证见 `tests/topic-persons.test.ts`。
+共同人物仅是语义关联的参考，结合名称、summary、近期活动与组织调整原因判断；不按人物交集阈值自动归组，也不以缺少交集否定关联。Me 的广泛出现尤其不能充当归组理由。人物关联变化保留在 Note 内容版本中，后续整理或定时回顾时按需纳入判断。验证见 `aide/tests/topic-persons.test.ts`。
 
 ### 研判与上下文
 
@@ -201,10 +201,10 @@ maxChars 默认 4000，是普通 Note 与 summary Note 共用的篇幅软预算�
 
 ## 验证
 
-`tests/pi-agent.test.ts` 使用真实 Pi SDK 和模拟模型验证 Chief 和 Route 的工具、原生会话恢复以及扩展生命周期。
+`aide/tests/pi-agent.test.ts` 使用真实 Pi SDK 和模拟模型验证 Chief 和 Route 的工具、原生会话恢复以及扩展生命周期。
 
 同一测试还验证 Chief 通过真实 Pi 工具调用 read_person，以及续轮、跨会话和用户纠正后的刷新。人物目录与 Web API 的版本、身份和回收边界见 tests/person-catalog.test.ts。
-`tests/person.test.ts` 与消息 Source 测试验证身份作用域、机器人与本人区分、关系持久化和混合上下文逐条归因。
+`aide/tests/person.test.ts` 与消息 Source 测试验证身份作用域、机器人与本人区分、关系持久化和混合上下文逐条归因。
 
 现有 Source → Chief → 用户决定 → Work 验证继续覆盖 Personal 装配。以上不能证明真实模型会正确选择值得保存的事实，或后台提炼、压缩后召回的实际质量；这些效果需要真实使用评估。真实 Channel 验收见 [E2E](../e2e.md)。
 

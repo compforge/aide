@@ -1,0 +1,194 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import pino from "pino";
+import { once } from "node:events";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { fileURLToPath } from "node:url";
+import { canQueryFS } from "../src/api/fs.ts";
+import { httpChannel } from "../src/api/index.ts";
+import { Aide } from "../src/app.ts";
+import { webAddress } from "../src/channel/address.ts";
+import { fsNameSegment } from "@compforge/aide-plugin";
+import { ResourceFilesystem } from "../src/host/resource/fs.ts";
+import { NodeDirectory } from "../plugins/personal/node/directory.ts";
+import { resourceRef } from "../plugins/personal/input/state.ts";
+import { personRef } from "../plugins/personal/person/model.ts";
+import { composeMail } from "../plugins/personal/stream/writer.ts";
+import { writeSummary } from "../plugins/personal/note/summary.ts";
+import { fakeOptions } from "./fake-harness.ts";
+import { seedNotes } from "./fixtures/notes.ts";
+
+async function fixture(t: TestContext) {
+  const home = mkdtempSync(join(tmpdir(), "aide-personal-fs-"));
+  const aide = new Aide(home, fakeOptions({ async execute() { throw new Error("Unexpected inference"); } }, home), pino({ level: "silent" }));
+  t.after(async () => { await aide.close(); rmSync(home, { recursive: true, force: true }); });
+  const topic = await aide.topics.ensure("example", webAddress("example"), "Example");
+  const person = await aide.persons.observe({ provider: "test", scope: "dir", id: "lee" }, "Lee");
+  const client = aide.personal.store.client, gate = aide.topics.resource("gate")!;
+  return { home, aide, client, topic, person, gate, dir: new NodeDirectory(aide.personal.store, "gate", gate) };
+}
+
+test("Peer catalogs, Note links, and Output links resolve one original record inside the role's scope", async t => {
+  const { aide, client, topic, person, dir } = await fixture(t);
+  const other = await aide.topics.ensure("other", webAddress("other"), "Other");
+  await seedNotes(client, topic, [{ id: "fact", text: "first-hand evidence", people: [personRef(person)] }]);
+  await seedNotes(client, other, [{ id: "other", text: "other evidence", people: [personRef(person)] }]);
+  await writeSummary(client, person, { text: "person summary", people: [personRef(person)] });
+  assert.deepEqual(dir.ls("/").items.map(e => e.name), ["addresses", "inputs", "outputs", "persons", "topics"]);
+  const profile = "/persons/Lee", items = dir.ls(profile + "/notes").items;
+  const link = items.find(e => e.name === "first-hand evidence")!;
+  assert.equal(link.kind, "Symlink");
+  assert.equal(items.filter(e => e.name === "person summary").length, 1);
+  assert.equal(items.find(e => e.name === "person summary")!.kind, "Note");
+  const alias = profile + "/" + link.segment;
+  assert.equal(dir.stat(alias).entryType, "symlink");
+  assert.equal(dir.stat(alias, true).ref?.uid, link.uid);
+  assert.equal(dir.stat(alias, true).entryType, "file");
+  assert.equal(dir.rg(alias, "evidence").items.length, 0);
+  assert.equal(dir.rg(alias, "evidence", { followLinks: true }).items[0]?.ref?.uid, link.uid);
+  const original = dir.read("/topics/Example/" + link.segment);
+  assert.deepEqual(dir.read("/topics/Example/first-hand evidence"), original);
+  assert.equal(JSON.parse(original.text).citation.version, JSON.parse(original.text).version);
+  assert.deepEqual(dir.read(profile + "/" + link.segment), original);
+  assert.equal(original.parentRef?.uid, topic.metadata.uid);
+  const address = aide.addresses.observe(webAddress("example"));
+  await seedNotes(client, address, [{ id: "context", text: "address evidence" }]);
+  const addressPath = "/addresses/" + fsNameSegment(address.spec.name);
+  const viaAddress = dir.ls(addressPath + "/notes").items.find(e => e.name === "address evidence")!;
+  assert.equal(viaAddress.kind, "Symlink");
+  assert.equal(dir.read(addressPath + "/" + viaAddress.segment).ref.uid, viaAddress.uid);
+  const domain = new NodeDirectory(aide.personal.store, "domain", topic);
+  assert.deepEqual(domain.ls("/topics").items.map(e => e.uid), [topic.metadata.uid]);
+  assert.ok(!domain.rg("/topics", "other evidence").items.length);
+  assert.ok(!domain.find(profile, { name: "other evidence" }).items.length);
+  assert.ok(!domain.ls(profile + "/notes").items.some(e => e.name === "other evidence"));
+  const mail = composeMail(aide.topics.outputStore, "fixture", "report", {
+    topic: resourceRef(topic), topicId: topic.spec.id, target: webAddress("example"), content: { kind: "text", text: "result" },
+  });
+  const output = dir.read("/outputs/report");
+  assert.equal(JSON.parse(output.text).text, "result");
+  assert.deepEqual(dir.read("/topics/Example/report"), output);
+  assert.equal(dir.ls("/topics/Example").items.find(e => e.uid === mail.metadata.uid)?.kind, "Symlink");
+  assert.equal(aide.topics.outputStore.get("report")?.status.phase, mail.status.phase);
+  assert.ok(!new NodeDirectory(aide.personal.store, "domain", other).ls("/outputs").items.length);
+  assert.throws(() => new NodeDirectory(aide.personal.store, "route", topic).ls("/persons"), /unavailable/);
+});
+
+test("Writing a Note through a Person link uses its primary identity and content version", async t => {
+  const { aide, client, topic, person, dir } = await fixture(t);
+  await seedNotes(client, topic, [{ id: "fact", text: "old text", people: [personRef(person)] }]);
+  const note = dir.read("/persons/Lee/old text");
+  const actor = await client.patchStatus(aide.topics.resource(topic.spec.id)!, {
+    execution: { id: "fs-write", startedAt: new Date().toISOString() },
+  });
+  const store = aide.personal.store;
+  const writable = new ResourceFilesystem(store.resources.storage, store.resources.scope, {
+    resources: store.resources, streams: store.topics.outputStore.streams,
+  }, { writer: { client, authorize(entry) { assert.equal(entry.ref.uid, note.ref.uid); } } });
+  const command = { actor, callId: "revise", update: { version: JSON.parse(note.text).version, text: "new text" } };
+  await writable.write("/persons/Lee/notes/old text", command);
+  assert.throws(() => dir.read("/persons/Lee/notes/old text"), /unavailable/);
+  const updated = dir.read("/topics/Example/notes/new text");
+  assert.deepEqual(updated.ref, note.ref);
+  assert.deepEqual(updated.parentRef, note.parentRef);
+  assert.equal(JSON.parse(updated.text).text, "new text");
+  assert.deepEqual(dir.read("/persons/Lee/new text"), updated);
+  await assert.rejects(writable.write("/persons/Lee/notes/new text", command), /version conflict/);
+});
+
+test("Unattached Inputs expose searchable text and metadata within the role scope", async t => {
+  const { aide, dir, topic } = await fixture(t);
+  const input = aide.topics.inputStore.submit("fixture", "unfiled", { origin: "source", originId: "fixture", text: "Incoming fact" });
+  const path = "/inputs/" + input.metadata.name;
+  const route = new NodeDirectory(aide.personal.store, "route", topic);
+  assert.throws(() => route.read(path), /unavailable/);
+  assert.throws(() => route.rg("/inputs", "Incoming fact"), /unavailable/);
+  assert.throws(() => route.ls("/topics/Example/inputs"), /unavailable/);
+  assert.deepEqual(dir.rg("/inputs", "Incoming fact").items.map(({ path, excerpt }) => ({ path, excerpt })),
+    [{ path, excerpt: "Incoming fact" }]);
+  const info = dir.stat(path);
+  assert.deepEqual("metadata" in info && info.metadata, { origin: "source", receivedAt: input.metadata.creationTimestamp });
+  const domain = new NodeDirectory(aide.personal.store, "domain", topic);
+  assert.throws(() => domain.read(path), /unavailable/);
+  assert.deepEqual(domain.rg("/inputs", "Incoming fact").items, []);
+  assert.equal(dir.find("/topics", { kind: "Input" }).items.length, 0);
+  assert.deepEqual(dir.ls("/topics/Example/works").items.map(x => x.name), ["ongoings", "routines", "tasks"]);
+  assert.throws(() => dir.read("/topics/Example/README.md"), /unavailable/);
+});
+
+test("HTTP FS admits loopback readers with a token and searches only the external Topic view", async t => {
+  const { aide, topic, client } = await fixture(t);
+  const token = "fixture-token";
+  assert.equal(canQueryFS(undefined, "::1", "Bearer undefined"), false);
+  assert.equal(canQueryFS(token, "192.0.2.1", "Bearer " + token), false);
+  const server = httpChannel(aide, pino({ level: "silent" }), undefined, token);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const post = (body: object, credential = token) => fetch(`http://127.0.0.1:${address.port}/fs/query`, {
+    method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + credential }, body: JSON.stringify(body),
+  });
+  await seedNotes(client, topic, [{ id: "external", text: "accepted decision" }]);
+  await writeSummary(client, topic, { text: "project overview" });
+  const path = "/topics/Example/notes/accepted decision";
+  assert.equal((await post({ op: "ls" }, "wrong")).status, 403);
+  assert.equal((await post({ op: "write", path })).status, 400);
+  assert.equal((await post({ op: "stat", path: "/persons", followLinks: true })).status, 404);
+  assert.equal((await post({ op: "read", path: "/topics/Example/inputs" })).status, 404);
+  const read = await (await post({ op: "read", path })).json() as { text: string; contentVersion: string };
+  assert.equal(read.text, "accepted decision");
+  assert.ok(read.contentVersion);
+  assert.equal((await post({ op: "read", path, expectedVersion: "stale" })).status, 409);
+  const summary = await (await post({ op: "read", path: "/topics/Example/README.md" })).json() as { text: string };
+  assert.match(summary.text, /project overview/);
+  const query = { op: "rg", path: "/topics", query: "decision", limit: 2, followLinks: true };
+  let after: string | null = null;
+  const paths: string[] = [];
+  do {
+    const response = await post({ ...query, ...(after && { after }) });
+    assert.equal(response.status, 200);
+    const page = await response.json() as { next: string | null; items: {path: string}[] };
+    paths.push(...page.items.map(item => item.path));
+    after = page.next;
+  } while (after);
+  assert.deepEqual(paths, [path]);
+});
+
+test("aidecli reads the authenticated FS from a different cwd and preserves page and version handles", { timeout: 120_000 }, async t => {
+  const { aide, topic, client, home } = await fixture(t);
+  const token = "cli-fixture";
+  const server = httpChannel(aide, pino({ level: "silent" }), undefined, token);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  await seedNotes(client, topic, [{ id: "decision", text: "routing evidence" }]);
+  const binary = join(home, "aidecli");
+  const module = fileURLToPath(new URL("../../cli/", import.meta.url));
+  await promisify(execFile)("go", ["build", "-o", binary, "./cmd/aidecli"], { cwd: module });
+  const run = (args: string[], credential = token) => promisify(execFile)(binary, ["fs", ...args], {
+    cwd: home, env: { ...process.env, AIDE_PORT: String(address.port), AIDE_FS_TOKEN: credential },
+  });
+  const page = async (...args: string[]) => JSON.parse((await run(args)).stdout);
+  assert.ok((await page("ls")).items.some((item: { name: string }) => item.name === "Example"));
+  const first = await page("tree", "/topics", "--depth", "2", "--limit", "1");
+  assert.ok(first.next);
+  assert.ok((await page("tree", "/topics", "--depth", "2", "--limit", "1", "--after", first.next)).items.length);
+  const hits = await page("find", "/topics", "--name", "*evidence*", "--entry-type", "file", "--kind", "Note");
+  const path = hits.items[0].path;
+  assert.equal((await page("rg", "evidence", "/topics", "--follow-links")).items[0].path, path);
+  assert.equal((await page("stat", path)).entryType, "file");
+  const read = await page("read", path);
+  assert.equal(read.text, "routing evidence");
+  assert.equal((await page("read", path, "--offset", "8", "--expected-version", read.contentVersion)).text, "evidence");
+  await assert.rejects(run(["read", path, "--expected-version", "outdated"]), { code: 1, stdout: "", stderr: /HTTP 409/ });
+  await assert.rejects(run(["ls"], "wrong"), { code: 1, stdout: "", stderr: /HTTP 403/ });
+  await assert.rejects(run(["ls", "--limit", "0"]), { code: 1, stdout: "", stderr: /limit/ });
+});

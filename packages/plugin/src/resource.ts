@@ -63,7 +63,7 @@ export interface Resource<
  * @spec Describe and summarize a supplied snapshot synchronously, without I/O, model calls or mutations.
  * @why Presentation is a Plugin capability; persisted Resources remain serializable facts.
  * @link docs/plugin/README.md
- * @case tests/resource-printer.test.ts
+ * @case aide/tests/resource-printer.test.ts
  */
 export interface ResourcePrinter<TSpec = unknown, TStatus = unknown> {
   describe(resource: Readonly<Resource<TSpec, TStatus>>): string;

@@ -12,10 +12,14 @@ Aide 是小型、自托管的 personal agent，将持续到来的信息转化为
 
 Gate 承接 Me 的全局输入并按需交办领域 Chief；Weave 调整 Topic 之间的组织关系，影响后续处理归属。各角色并行协调自身资源，按分支参与处理；Input 的 route／assess／handle 分别保留路由、投递和办理事实，处理完成、工作目标达成与 Output 送达各有自己的回执。
 
+## 工作区
+
+`aide/` 是 TypeScript/Bun 服务，`cli/` 是独立 Go 客户端，`packages/*` 是 npm 共享包。根目录统一安装 JS 依赖并保留启动与验证入口。运行 `make -C cli install` 安装 `aidecli`。下方代码地图中的 `aide/`、`packages/` 和 `scripts/` 均从仓库根开始。
+
 ## 代码地图
 
 ```text
-src/
+aide/src/
   main.ts                  # 启动 Channel 与 Harness
   app.ts                   # 装配全局 ApplicationRuntime、Personal 与通信入口
   web/                     # 浏览器页面；每页的 HTML、TS 入口、样式与交互模块放在一起
@@ -64,7 +68,7 @@ src/
   connector/client.ts      # Connector 共用访问代理与请求分发
   resource/value.ts        # Resource 编解码、克隆、冻结与比较
   cli/sync-harness.ts      # Harness 包同步命令入口
-plugins/personal/
+aide/plugins/personal/
   plugin.ts                # Runner 入口：显式注册各角色与资源协调器
   definitions.ts           # Host 资源定义组装
   aide.ts                  # Host 应用服务：入口、执行 action、恢复与角色工厂装配
@@ -120,14 +124,14 @@ plugins/personal/
   config.ts                # Personal 配置组装、严格校验与默认值
   identity.ts              # 跨资源确定性身份摘要
   status.ts                # Personal 状态事务组装，调用各资源的条件投影
-agents/
+aide/agents/
   pi/                      # 通用 Pi：SDK、原生工具、会话与 Observation
   background.ts            # 通用的请求背景接口
-connectors/                # 全局环境目录、需求平台访问；Forge 配置装配与 repocli 只读能力
+aide/connectors/                # 全局环境目录、需求平台访问；Forge 配置装配与 repocli 只读能力
 packages/common/           # @compforge/aide-common：跨 Host、Plugin、Connector、Channel 的公共错误契约
 packages/connector/        # @compforge/aide-connector：通用 Kind、连接描述、外部实现与调用契约
 packages/plugin/           # @compforge/aide-plugin：Resource、Controller、Source、Watch 与 Hook 公共契约
-tests/                     # 内核、插件、Channel 与 Agent 验证
+aide/tests/                     # 内核、插件、Channel 与 Agent 验证
 scripts/install-service.sh # Linux 用户级 systemd 服务
 ```
 
@@ -135,7 +139,7 @@ scripts/install-service.sh # Linux 用户级 systemd 服务
 
 - Gate 是全局信息域与行动范围，暂由 Me 与 Aide 独享，仅双方单聊进入。Gate 是唯一无 parentRef 的 Topic，统一通过 isRootTopic 判断；处理 Gate 的 Chief 称为 root Chief；其直接子节点称为 domain Topic，处理它的 Chief 称为 domain Chief，统一通过 isDomainTopic 判断；秘书为 Gate 及直属领域选活，Chief 进入对应 Topic 的 World。Gate 跨域读取并交办给领域 Chief，领域承担执行及知识沉淀；原单聊地址承接回复，Gate 汇集对话与交办连续性。Gate 不参与领域 Route 候选、Weave、知识维护与回收，可以创建跨领域 Routine。见 [Topic](docs/personal/topic.md)、[World](docs/personal/world.md) 与 [Chief](docs/personal/chief.md#单聊中的交办与回复)。
 - Aide 以独立助理的身份服务 Me，各 Agent 共享这一身份。外部交流提供证据，代表 Me 表态、承诺或行动需要相应授权。凭证决定访问能力。摘要、归并和工作交接始终区分原作者、助理推断、用户采纳和获授权的执行范围。[助理身份与授权](docs/personal/README.md#助理身份与授权)
-- 应用在 `src/app.ts` 通过 ApplicationRuntime 装配插件、通信入口、Connector 与可选的 Harness。通用资源与调度层独立于 Personal，当前使用本地 SQLite 持久化。Personal 拥有自己的资源定义、业务完成条件和恢复策略。纯资源插件可以独立运行。[Plugin](docs/plugin/README.md)
+- 应用在 `aide/src/app.ts` 通过 ApplicationRuntime 装配插件、通信入口、Connector 与可选的 Harness。通用资源与调度层独立于 Personal，当前使用本地 SQLite 持久化。Personal 拥有自己的资源定义、业务完成条件和恢复策略。纯资源插件可以独立运行。[Plugin](docs/plugin/README.md)
 - 修改资源更新、并发、条件写入或协调机制时，先核对 [Resource 更新契约](docs/plugin/resource.md#更新操作与并发) 与 Kubernetes / controller-runtime；通用能力缺口优先在底座解决，再接入业务调用方。明确当前实现与设计目标，不用上层逐点重试或独立版本体系替代缺失的写入语义。
 - Host / Runner 不互相导入实现。Runner 经 ResourceClient、Connector API 与 Verb 请求宿主能力，不持有 Store、凭证客户端或 Harness SDK。共享协议放在 src/protocol，公共插件契约放在 packages/plugin。
 - 按业务职责在 plugin package 内组织模块：CRD 的模型、事务约束和生命周期就近放置；Chief / Secretary 等独立角色拥有自己的目录，即使状态存储在 Topic。Task / Routine 等兼具角色与资源的模块保持合一。Agent 是角色内部能力，放在角色的 agent/ 子目录并由 Host 工厂加载，Runner 入口不得运行时导入它；跨角色共享执行机制放在 execution/。ResourceDefinition 集中声明 Schema、校验、Printer、索引与保留策略；所有写入在存储事务内校验，提交后通知 Watch。

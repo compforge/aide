@@ -134,8 +134,8 @@ Lark 搜索分页 token 被 API 1020 判为无效或过期时，只清除当前�
 
 ## 验证
 
-`tests/lark-messages.test.ts` 覆盖账号固定、CLI 映射、分页、错误脱敏、并发限制及 Connector/Chief 工具调用。
-`tests/message-source.test.ts` 覆盖单聊、@ 与本人发言过滤、无上下文当轮提交、读取错误仅记日志、分页水位、重启恢复、讨论跟进、聊天话题归属和真实 Runner 的 IPC 路径。
+`aide/tests/lark-messages.test.ts` 覆盖账号固定、CLI 映射、分页、错误脱敏、并发限制及 Connector/Chief 工具调用。
+`aide/tests/message-source.test.ts` 覆盖单聊、@ 与本人发言过滤、无上下文当轮提交、读取错误仅记日志、分页水位、重启恢复、讨论跟进、聊天话题归属和真实 Runner 的 IPC 路径。
 运行 `npm run check` 验证类型与全量测试。
 
 上线前用服务账号验证单聊搜索、群内 @ 与本人发言搜索、群历史和话题读取，特别检查机器人未入群的场景。

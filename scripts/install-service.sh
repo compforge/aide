@@ -20,7 +20,7 @@ StartLimitBurst=3
 [Service]
 Type=simple
 WorkingDirectory=$aide_repo
-ExecStart="$aide_bun" "$aide_repo/src/main.ts"
+ExecStart="$aide_bun" "$aide_repo/aide/src/main.ts"
 Environment="PATH=$PATH"
 Environment="AIDE_REVISION=$aide_revision"
 EnvironmentFile=-%h/.config/aide/env

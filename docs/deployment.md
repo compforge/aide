@@ -62,7 +62,7 @@ journalctl --user -u aide -f
 curl -s http://127.0.0.1:7433/health
 ```
 
-`/health` 只报告 HTTP 服务存活及部署版本，不代表模型或业务 CLI 连通。通过真实任务验证模型和 CLI。服务更新后重新运行安装脚本；通过文件同步部署时可用 `AIDE_REVISION=<commit>` 标识源码版本。
+`/health` 只报告 HTTP 服务存活及部署版本，不代表模型或业务 CLI 连通。通过真实任务验证模型和 CLI。已有 unit 的 ExecStart 指向旧的 `src/main.ts` 时，更新 checkout 后重新运行安装脚本，切换到 `aide/src/main.ts`。通过文件同步部署时可用 `AIDE_REVISION=<commit>` 标识源码版本。
 
 默认监听所有 IPv4 接口，可在自己的电脑打开 `http://<服务器地址>:7433`。若设置 `AIDE_HOST=127.0.0.1`，可建立 SSH 转发后打开 <http://127.0.0.1:7433>：
 

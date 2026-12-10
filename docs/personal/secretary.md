@@ -48,7 +48,7 @@ Chief 忙时，秘书仍可为它准备下一批材料。兼容的 Deferred Inpu
 
 ### 摘要复核
 
-Gate 保存全局的 15 分钟时钟。每到整刻钟，优先选有 Summary 或相关普通 Note、且尚未复核的对象，其次选最久未复核的对象。Topic 交给所属 domain Chief，Person 和 Address 交给默认领域的 Chief。Chief 忙或其他候选胜出时保留本轮复核机会。派单成功或检查确无对象，Gate 才推进时钟。复核完成可以保留原文。[摘要复核实现](../../plugins/personal/secretary/summary.ts)
+Gate 保存全局的 15 分钟时钟。每到整刻钟，优先选有 Summary 或相关普通 Note、且尚未复核的对象，其次选最久未复核的对象。Topic 交给所属 domain Chief，Person 和 Address 交给默认领域的 Chief。Chief 忙或其他候选胜出时保留本轮复核机会。派单成功或检查确无对象，Gate 才推进时钟。复核完成可以保留原文。[摘要复核实现](../../aide/plugins/personal/secretary/summary.ts)
 
 ## 一轮结束与工作窗口
 
@@ -64,4 +64,4 @@ Gate 保存全局的 15 分钟时钟。每到整刻钟，优先选有 Summary �
 
 `status.agent.promptTokens` 是当前 Chief session 最近一次普通模型调用的完整输入 token 数，包含缓存读写。默认严格超过 128,000 时，Stow 具备触发条件。它以 Normal 与其他候选共同参选。同一窗口可以有多个空档，每份实测值最多派一次。
 
-运行时接到 Stow 后核对工作窗口、session、预留该观测的 Input 与当前读数，直接调用 Pi compact。Stow 的压缩用量归入 Usage 的辅助调用；投递 Stow 不增加 Curate 工作量。失败保留原读数与此次尝试记录；新的普通调用提供新的观测，压缩成功和会话更换清除旧读数。[Stow 选单](../../plugins/personal/secretary/stow.ts) · [Chief 会话](../../plugins/personal/chief/agent/session.ts)
+运行时接到 Stow 后核对工作窗口、session、预留该观测的 Input 与当前读数，直接调用 Pi compact。Stow 的压缩用量归入 Usage 的辅助调用；投递 Stow 不增加 Curate 工作量。失败保留原读数与此次尝试记录；新的普通调用提供新的观测，压缩成功和会话更换清除旧读数。[Stow 选单](../../aide/plugins/personal/secretary/stow.ts) · [Chief 会话](../../aide/plugins/personal/chief/agent/session.ts)

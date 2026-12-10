@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.json",
+  "include": [
+    "src",
+    "agents",
+    "connectors",
+    "plugins",
+    "../packages",
+    "tests",
+    "scripts/lark-replay"
+  ]
+}

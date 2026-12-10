@@ -30,7 +30,7 @@ Input 保存收到的内容及来源证据，各组件在同一资源上留下�
 | topicName | 来源提供的初始名称建议；不参与匹配，不覆盖既有 Topic 名称 |
 | attention | InputAttention 字符串枚举：immediate、normal、deferred，表达注意力调度需求 |
 
-字段的完整类型与必选性见 [InputSpec](../../plugins/personal/input/model.ts)。人物、地址、话题线索和调度分别回答不同问题；紧迫性、来源和 relation 都不自动授予执行权限或要求外发。
+字段的完整类型与必选性见 [InputSpec](../../aide/plugins/personal/input/model.ts)。人物、地址、话题线索和调度分别回答不同问题；紧迫性、来源和 relation 都不自动授予执行权限或要求外发。
 
 ### 人物与场合
 
@@ -42,7 +42,7 @@ mentions / mentionDetails 保留在 observation 中，表示正文提及与提�
 
 Bot 单聊登记与机器人对话的人；Source 观察的人与人单聊登记观察账号与当前聊天中已确认的发言者。群聊积累当前聊天中实际发言的人；转发正文、跨场合引用和 mentions 中的人物不参与这项推导。多作者讨论的逐条 sender、relation 和原始 mentions 保留在 observation 中。
 
-Chief 可从这些证据维护 Note 的相关人物；Topic 的近期人物继续从 Note 派生。相关人物与场合参与者是不同关系。验证见 `tests/lark.test.ts`、`tests/message-source.test.ts`、`tests/output-disclosure.test.ts`。
+Chief 可从这些证据维护 Note 的相关人物；Topic 的近期人物继续从 Note 派生。相关人物与场合参与者是不同关系。验证见 `aide/tests/lark.test.ts`、`aide/tests/message-source.test.ts`、`aide/tests/output-disclosure.test.ts`。
 
 ### Status
 
@@ -97,7 +97,7 @@ Chief 的首次 prompt、`list_inputs` 与 `read_input` 共用一个 inputId。�
 
 Batch 未终结或成员尚未回填时，成员不能删除或被容量回收。Batch 在成员回填完成前也不能删除，避免执行事实丢失。成员持有对 Batch 的引用；正常回收在终结、投影完成并满足引用与保留规则后进行。
 
-Secretary 协调未接纳 Batch，Chief 负责运行中 Batch 的执行恢复，Input Reconcile 负责成员结果投影。实现位于 `plugins/personal/batch/`；独立 Input 与 Batch 的选择位于 `secretary/intake.ts`。验证见 `tests/input-batch.test.ts` 与 `tests/input-admission.test.ts`。
+Secretary 协调未接纳 Batch，Chief 负责运行中 Batch 的执行恢复，Input Reconcile 负责成员结果投影。实现位于 `plugins/personal/batch/`；独立 Input 与 Batch 的选择位于 `secretary/intake.ts`。验证见 `aide/tests/input-batch.test.ts` 与 `aide/tests/input-admission.test.ts`。
 
 ### 路由、投递与办理
 
@@ -133,7 +133,7 @@ Input 由 Route 确定初始 Topic，Chief 可在树内调整当前归属。明�
 
 投递明确失败时，原条目按 Topic 的 trigger 间隔重试。Batch 冷却期间其他就绪 Batch 可以先行。已投递的条目保留首次时间，后续 provider 异常只影响 execution。重启恢复先核对资源回执和原生会话中的投递标识。已派发且缺少确认依据的条目保留结果未知的错误记录，供核查。
 
-`tests/input-admission.test.ts` 覆盖跨领域竞争、初始 prompt 与 followUp 竞争、批次重选、明确拒绝、未知结果保留、重启恢复和归组后按树查询材料。
+`aide/tests/input-admission.test.ts` 覆盖跨领域竞争、初始 prompt 与 followUp 竞争、批次重选、明确拒绝、未知结果保留、重启恢复和归组后按树查询材料。
 
 ## 读取、展示与保留
 
@@ -161,11 +161,11 @@ Output 只在其 inputIds 显式包含当前 Input 时关联，不按相邻顺�
 
 ## 验证
 
-`tests/route.test.ts` 覆盖原子分派与重试；`tests/input-assessment.test.ts` 覆盖投递、办理交接和释放；`tests/work-context.test.ts` 覆盖精确确认与事务回滚；`tests/topic-intake.test.ts` 覆盖接收与重投。
+`aide/tests/route.test.ts` 覆盖原子分派与重试；`aide/tests/input-assessment.test.ts` 覆盖投递、办理交接和释放；`aide/tests/work-context.test.ts` 覆盖精确确认与事务回滚；`aide/tests/topic-intake.test.ts` 覆盖接收与重投。
 
-`tests/input-browse.test.ts` 覆盖筛选后分页、来源选项、稳定排序、消费回执终态、独立 Work 消费者、已删除目标、明确 Output 关联及 HTTP 页面与查询。
+`aide/tests/input-browse.test.ts` 覆盖筛选后分页、来源选项、稳定排序、消费回执终态、独立 Work 消费者、已删除目标、明确 Output 关联及 HTTP 页面与查询。
 
-[状态测试](../../tests/status.test.ts)覆盖条件转换、版本冲突与事务回滚。
+[状态测试](../../aide/tests/status.test.ts)覆盖条件转换、版本冲突与事务回滚。
 
 ## 挂载、分派与执行
 

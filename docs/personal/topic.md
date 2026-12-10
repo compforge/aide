@@ -4,11 +4,11 @@ Topic 把同一主题下的输入、认识、工作和沟通放在一起。例�
 
 ## 材料归属与处理责任
 
-Router、秘书和 Chief 处理同一棵 Topic tree。Router 为 Input 确定材料挂在哪个节点，秘书为可独立接活的节点选择下一件待办，Chief 在选中节点上办理。当前为控制唤醒成本，只在根和直属领域（domain）独立运行 Chief。更深的 Topic 仍可持有自己的 Input、Note 和 Work，由所属 domain 承接。查祖先和后代时沿父子关系遍历整棵树。为办理 Input 或修改材料时，从当前 Topic 沿树向下查到下一个可独立接活的节点为止，该节点及其材料由它自己办理。反向查找负责人时，从材料所在 Topic 向上取最近的可独立接活节点。[树查询](../../plugins/personal/topic/tree.ts) · [办理范围](../../plugins/personal/topic/scope.ts)
+Router、秘书和 Chief 处理同一棵 Topic tree。Router 为 Input 确定材料挂在哪个节点，秘书为可独立接活的节点选择下一件待办，Chief 在选中节点上办理。当前为控制唤醒成本，只在根和直属领域（domain）独立运行 Chief。更深的 Topic 仍可持有自己的 Input、Note 和 Work，由所属 domain 承接。查祖先和后代时沿父子关系遍历整棵树。为办理 Input 或修改材料时，从当前 Topic 沿树向下查到下一个可独立接活的节点为止，该节点及其材料由它自己办理。反向查找负责人时，从材料所在 Topic 向上取最近的可独立接活节点。[树查询](../../aide/plugins/personal/topic/tree.ts) · [办理范围](../../aide/plugins/personal/topic/scope.ts)
 
 ### TopicLocator 能力
 
-Topic 有两种来路。外部来源可在 Input 上带稳定的 `topicKey`，比如某个仓库或 Lark 群话题。Channel 或 Source 的 locator 只提供定位线索。入站先按 Input 身份去重，Route 再按 key 复用或创建 Topic；并发接纳同一 key 只绑定一个可接纳实例。显式选择已有 Topic 时可直接给 `topicId`。来源建议的名称只用于新建时展示。[定位接口](../../plugins/personal/topic/locator.ts) · [来源规则](route.md)
+Topic 有两种来路。外部来源可在 Input 上带稳定的 `topicKey`，比如某个仓库或 Lark 群话题。Channel 或 Source 的 locator 只提供定位线索。入站先按 Input 身份去重，Route 再按 key 复用或创建 Topic；并发接纳同一 key 只绑定一个可接纳实例。显式选择已有 Topic 时可直接给 `topicId`。来源建议的名称只用于新建时展示。[定位接口](../../aide/plugins/personal/topic/locator.ts) · [来源规则](route.md)
 
 Aide 也可以自行组织 Topic。没有明确定位线索的 Input 由 Route 在当前主题中选择归属；Chief 可以在责任树内创建子主题，Weave 可以为相关领域建立共同父主题。已有来源 key 继续指向原节点，后续输入仍然找得到它。[Weave](weave.md)
 
@@ -18,7 +18,7 @@ Aide 也可以自行组织 Topic。没有明确定位线索的 Input 由 Route �
 
 ## CRD
 
-`aide.dev/v1alpha5 Topic` 有独立 ID 和 UID。树只保存指向父 UID 的 `spec.parentRef`，直接子节点由索引反查。根是唯一无父节点的 Topic。系统以保留 ID `gate` 创建并复用它，Web 的 `/gate` 和 Me 与 Aide 的 Lark 单聊都进入这个节点。群内提及和 Source 观察按领域规则路由。根的直接子节点称为 domain Topic，Default 是其中之一。每个 domain Chief 处理其子树的材料，子节点之间可以分别保存局部认识。[Topic 模型](../../plugins/personal/topic/model.ts) · [Chief 接纳与执行](chief.md#reconciler)
+`aide.dev/v1alpha5 Topic` 有独立 ID 和 UID。树只保存指向父 UID 的 `spec.parentRef`，直接子节点由索引反查。根是唯一无父节点的 Topic。系统以保留 ID `gate` 创建并复用它，Web 的 `/gate` 和 Me 与 Aide 的 Lark 单聊都进入这个节点。群内提及和 Source 观察按领域规则路由。根的直接子节点称为 domain Topic，Default 是其中之一。每个 domain Chief 处理其子树的材料，子节点之间可以分别保存局部认识。[Topic 模型](../../aide/plugins/personal/topic/model.ts) · [Chief 接纳与执行](chief.md#reconciler)
 
 ### 归属调整与责任交接
 
@@ -42,7 +42,7 @@ Chief 可移动材料或调整子树，Weave 可组织 domain Topic。改变父�
 
 ### 验收
 
-[接纳测试](../../tests/topic-intake.test.ts)覆盖输入接纳，[归属测试](../../tests/topic-ownership.test.ts)覆盖树调整与并发，[默认主题](../../tests/default-topic.test.ts)和[删除测试](../../tests/topic-delete.test.ts)覆盖保护条件；跨领域组织见 [Weave 场景](../../tests/weave.test.ts)。
+[接纳测试](../../aide/tests/topic-intake.test.ts)覆盖输入接纳，[归属测试](../../aide/tests/topic-ownership.test.ts)覆盖树调整与并发，[默认主题](../../aide/tests/default-topic.test.ts)和[删除测试](../../aide/tests/topic-delete.test.ts)覆盖保护条件；跨领域组织见 [Weave 场景](../../aide/tests/weave.test.ts)。
 
 ## Aide FS 中的 Personal 目录
 

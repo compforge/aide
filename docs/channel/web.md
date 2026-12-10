@@ -10,13 +10,13 @@ Web 是 Aide 的浏览器 Channel，提供会话导航、聊天、工作列表�
 
 Topics 的 `main.ts` 组合导航、会话 tab、时间线、输入框、工作列表与原生审批模块，并管理轮询和 SSE 生命周期。导航持有自动跟随或手动分页意图及菜单状态；tab 持有选中项和各面板的阅读位置；输入框持有发送状态和重试消息 ID；时间线持有展开选择与渲染缓存。模块通过显式回调请求刷新，不相互读取可变状态。离开页面关闭流和轮询；从浏览器往返缓存恢复时保留交互状态，并重新启动连接。
 
-Persons 的状态留在自己的页面入口，人物选择、资料草稿与认识编辑不依赖 Topic。页面使用 `src/api/types.ts` 中的展示契约和现有领域类型，跨服务边界的引用均为 type-only import，宿主实现不进入浏览器 bundle。
+Persons 的状态留在自己的页面入口，人物选择、资料草稿与认识编辑不依赖 Topic。页面使用 `aide/src/api/types.ts` 中的展示契约和现有领域类型，跨服务边界的引用均为 type-only import，宿主实现不进入浏览器 bundle。
 
-`src/api/assets.ts` 独立管理固定静态资源路由：`/`、`/people`、`/addresses`、`/inputs` 与 `/outputs` 提供页面，分别使用 `/app`、`/persons`、`/addresses`、`/inputs` 与 `/outputs` 前缀的 JavaScript / CSS 资产。每页入口首次请求时由 Bun 打包并缓存；HTML、CSS 和依赖随页面归属组织，不另设浏览器 SDK 汇总入口。资源构建失败进入 HTTP 日志，后续请求可以重新构建。
+`aide/src/api/assets.ts` 独立管理固定静态资源路由：`/`、`/people`、`/addresses`、`/inputs` 与 `/outputs` 提供页面，分别使用 `/app`、`/persons`、`/addresses`、`/inputs` 与 `/outputs` 前缀的 JavaScript / CSS 资产。每页入口首次请求时由 Bun 打包并缓存；HTML、CSS 和依赖随页面归属组织，不另设浏览器 SDK 汇总入口。资源构建失败进入 HTTP 日志，后续请求可以重新构建。
 
 ## 产品图标
 
-`src/web/assets/aide.png` 是共用的 512 × 512 产品图标，用于 Web 页头、中英文 README，也可作为机器人头像素材。`favicon.ico`（32 × 32）用于各页面的浏览器标签和书签，`apple-touch-icon.png`（180 × 180）用于手机主屏幕收藏。尺寸版本均由同一图稿缩放导出，保持图形一致。
+`aide/src/web/assets/aide.png` 是共用的 512 × 512 产品图标，用于 Web 页头、中英文 README，也可作为机器人头像素材。`favicon.ico`（32 × 32）用于各页面的浏览器标签和书签，`apple-touch-icon.png`（180 × 180）用于手机主屏幕收藏。尺寸版本均由同一图稿缩放导出，保持图形一致。
 
 HTTP 层按固定路由提供图片并保留二进制字节；页面 CSP 允许同源图片。聊天内容仍由 Markdown 渲染器禁用图片语法。产品图标不替代区分 Channel、Source 与 Harness 的分类图标。
 
@@ -48,7 +48,7 @@ Gate 与 Topic 使用相同的对话组件。主对话直接显示 Input 和正�
 
 “查看过程”打开页面共用的右侧面板，默认关闭。桌面正文与过程分别滚动；窄屏过程占满视口，可关闭或按 Escape 返回。面板按 invocation 展示执行状态、耗时、思考摘要、执行说明和工具步骤，工具参数与结果按需展开，单步文本最多 16000 字符。切换另一条回复才切换过程；新消息、流式更新和执行结束不会抢走当前选择或重置展开状态。
 
-`src/channel/view.ts` 通过 Topic UID 与持久 execution / invocation 引用生成 `biz=aide.topic` 的 AgentUE UIModel。`group_id` 绑定执行和正式回复，不按相邻消息猜测。Gate 代收的领域答复依据 Output 的 executionId 关联实际 Chief / Task，不误用 Gate 的执行；同一 execution 的多个 invocation 分别展示。内部系统提示词不作为过程条目展示。
+`aide/src/channel/view.ts` 通过 Topic UID 与持久 execution / invocation 引用生成 `biz=aide.topic` 的 AgentUE UIModel。`group_id` 绑定执行和正式回复，不按相邻消息猜测。Gate 代收的领域答复依据 Output 的 executionId 关联实际 Chief / Task，不误用 Gate 的执行；同一 execution 的多个 invocation 分别展示。内部系统提示词不作为过程条目展示。
 
 对话首次只加载最近 10 条 Input / Output。服务端先按 Topic UID 范围和 `(created, key)` 分页，列表与 SSE 返回轻量身份；当前执行的正文通过 SSE 更新。浏览器自动读取已加载页的正文，最多 3 个请求并发，相同资源版本复用节点和正文。`GET /topics/message?topicId=...&topicUid=...&id=...&uid=...` 只读取选中消息，校验 Topic incarnation、消息 UID 与范围，已回收或已移出返回 404；不会读取 Harness 执行详情。失败保留消息行并提供重试，切换 Topic 取消请求，迟到响应不能覆盖替换后的消息。
 
@@ -58,7 +58,7 @@ Gate 与 Topic 使用相同的对话组件。主对话直接显示 Input 和正�
 
 “查看过程”以执行为单位加载详情，同时显示读者点击的消息上下文。切换同一执行内的另一条消息会更新上下文并保留步骤展开状态；切换执行会取消旧请求、清空旧过程，迟到响应不能覆盖新选择。轮询不改变读者选中的消息。
 
-`src/api/stream.ts` 使用 SDK 的 PatchEmitter / encodeSse，首次和重连发送 start，内容更新用 set / append；顺序变化发送新快照。浏览器通过 applyPatch 更新模型，保持正文与独立过程面板的阅读状态。
+`aide/src/api/stream.ts` 使用 SDK 的 PatchEmitter / encodeSse，首次和重连发送 start，内容更新用 set / append；顺序变化发送新快照。浏览器通过 applyPatch 更新模型，保持正文与独立过程面板的阅读状态。
 
 空闲连接发送 ping，连接定期 end 后由 EventSource 重连；投影错误以 error / end 收口，首次失败返回 HTTP 500。背压时等待 drain，再根据最新模型生成 patch。断开清理订阅与定时器，不取消服务端执行；seq 属于当前连接，不通过 Last-Event-ID 回放历史补丁。
 
@@ -216,7 +216,7 @@ Inputs 提供全局输入目录，支持按 Connector、来源类型、具体观
 
 `GET /inputs/list` 保留已有 SQL 分页；筛选选项改由独立的 `GET /inputs/filters` 读取。选项只在页面进入、返回及手动刷新时更新，不随翻页、筛选或 5 秒列表轮询重复聚合。已有筛选值暂不出现在选项中时仍保留当前选择。
 
-`tests/topic-list.test.ts` 与 `tests/person-list.test.ts` 覆盖筛选后分页、置顶、稳定排序、父主题范围、选中项定位和独立候选；`tests/input-browse.test.ts` 覆盖 Input 分页和筛选项独立查询。HTTP 用例同时检查浏览器入口可构建。
+`aide/tests/topic-list.test.ts` 与 `aide/tests/person-list.test.ts` 覆盖筛选后分页、置顶、稳定排序、父主题范围、选中项定位和独立候选；`aide/tests/input-browse.test.ts` 覆盖 Input 分页和筛选项独立查询。HTTP 用例同时检查浏览器入口可构建。
 
 ### 主题组织
 

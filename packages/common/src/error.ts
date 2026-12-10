@@ -23,7 +23,7 @@ export class AideError extends Error {
 }
 
 /** @spec Recognize the wire contract across SDK copies without relying on class identity.
- * @case tests/aide-error.test.ts
+ * @case aide/tests/aide-error.test.ts
  */
 export function aideErrorDetails(error: unknown): AideErrorOptions | undefined {
   if (!error || typeof error !== "object") return;

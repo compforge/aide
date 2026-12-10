@@ -214,7 +214,7 @@ live 不保证快照、恰好一次或枚举所有并发新增对象：游标之
 
 live 有序索引的 order 发生变化时，对象可能移过游标并被重读或遗漏；它不是快照，也不是 exactly-once 处理凭据。后台协调必须幂等并有后续重扫；固定集合完整遍历应使用 consistent。
 
-验证见 `tests/resource-pagination.test.ts`：默认一致性、live 自身写入/删除/重启、上界、选择器绑定及生产 SQL 的覆盖索引查询计划。
+验证见 `aide/tests/resource-pagination.test.ts`：默认一致性、live 自身写入/删除/重启、上界、选择器绑定及生产 SQL 的覆盖索引查询计划。
 
 ## Resource FS
 

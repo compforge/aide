@@ -174,7 +174,7 @@ harnesses:
 ## Pi / Chief / Task / Routine 默认值与外部配置
 
 Pi 与 Chief 分别按自己的 `model` 解析；Task / Routine 未声明 model 时复用 Chief 的已解析模型，声明时独立解析。模型的优先级是 **Aide 显式字段 > 同一模型的 Pi 定义**。
-模型配置由 `src/host/harness/chief/config.ts` 和 `pi/config.ts` 在启动阶段解析；Agent 只接收有效配置。
+模型配置由 `aide/src/host/harness/chief/config.ts` 和 `pi/config.ts` 在启动阶段解析；Agent 只接收有效配置。
 
 - 已注册的模型可以只声明 `provider/id`；省略整个 `model` 时使用 Pi settings 的 `defaultProvider/defaultModel`，两者都未设置时使用 SDK 可用模型列表的首项。
 - 新 ID 可以直接在 Aide 定义；连接信息可继承同一 provider。provider 有多种 API 且无法唯一确定时，必须显式指定 `api`。
@@ -229,7 +229,7 @@ aide harness sync task
 aide harness sync routine
 ```
 
-源码 checkout 可使用 `node bin/aide.js harness sync pi` 、`node bin/aide.js harness sync chief` 、`node bin/aide.js harness sync task` 或 `node bin/aide.js harness sync routine`。该命令调用 Pi 原生 package manager，
+源码 checkout 可使用 `node aide/bin/aide.js harness sync pi` 、`node aide/bin/aide.js harness sync chief` 、`node aide/bin/aide.js harness sync task` 或 `node aide/bin/aide.js harness sync routine`。该命令调用 Pi 原生 package manager，
 缓存按名称放在 `$AIDE_HOME/harnesses/<pi|chief|task|routine>/`，不写 Pi 的个人 settings.json。未固定 ref 的 Git 包在显式同步时
 更新；需要可复现的版本时固定 commit。同步与服务共用单实例锁，运行中不能更新正在读取的包。
 
@@ -267,8 +267,8 @@ agentIdleMs 范围为 1000–2147483647 毫秒。Routine 保留 sessionId 和职
 
 ## 模块归属
 
-顶层 `src/config.ts` 加载文件并组合各模块 schema。Harness 配置位于 `src/host/harness/<name>/config.ts`，
-Connector 配置由 `connectors/config.ts` 组合，Environment 和需求平台分别声明自己的字段与校验。需求平台的 `me.userKey` 标记本人，`profile` 选择执行账号，Source 的 `userKeys` 选择观察负责人；三者独立，完整示例见 [需求平台](connector/requirements.md)。
+顶层 `aide/src/config.ts` 加载文件并组合各模块 schema。Harness 配置位于 `src/host/harness/<name>/config.ts`，
+Connector 配置由 `aide/connectors/config.ts` 组合，Environment 和需求平台分别声明自己的字段与校验。需求平台的 `me.userKey` 标记本人，`profile` 选择执行账号，Source 的 `userKeys` 选择观察负责人；三者独立，完整示例见 [需求平台](connector/requirements.md)。
 Personal 的 `config.ts` 组合各类 Source 策略，装配阶段解析后仅向所属 Runner 下发有效观察范围。
 配置输入允许缺省和引用；有效配置已补齐默认值、解析模型与路径，并在创建运行实例之前验证。
 Personal 只绑定会话与业务工具，不参与模型配置来源或覆盖顺序的判断。执行归属见 [Harness](harness/README.md#operator-调用边界)。

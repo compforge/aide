@@ -4,7 +4,7 @@ Connector kind 是用于发现Connector的字符串，领域 interface 定义操
 
 ## 边界
 
-`packages/connector` 提供引用、描述、包定义与客户端契约，各领域入口导出 kind 字符串及操作类型；`src/host/connector` 实现加载、注册、调用与关闭。内置 Connector 与外部包使用同一个注册表，Plugin 回调、Reconcile 与 verb 共享相同Connector。Source 继续在 Plugin 中声明业务资源、观察和 Input 交接，不单独发布 Source SDK。
+`packages/connector` 提供引用、描述、包定义与客户端契约，各领域入口导出 kind 字符串及操作类型；`aide/src/host/connector` 实现加载、注册、调用与关闭。内置 Connector 与外部包使用同一个注册表，Plugin 回调、Reconcile 与 verb 共享相同Connector。Source 继续在 Plugin 中声明业务资源、观察和 Input 交接，不单独发布 Source SDK。
 
 包入口只在 Host 加载，拥有私有配置及环境访问。Runner 获得不含凭证的描述和方法结果。外部模块是显式安装的受信任代码；进程职责边界不构成运行不可信代码的安全沙箱。
 

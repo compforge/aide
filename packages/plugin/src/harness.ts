@@ -10,7 +10,7 @@ export interface AgentStatus {
  * @spec Harness failures cross process boundaries as structured errors, not successful execution results.
  * @rule retryable never authorizes replaying a whole invocation with potentially completed tools.
  * @link docs/errors.md
- * @case tests/aide-error.test.ts
+ * @case aide/tests/aide-error.test.ts
  */
 export class HarnessError extends AideError {
   override readonly name = "HarnessError";

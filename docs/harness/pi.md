@@ -34,7 +34,7 @@ Personal 在首次 prompt、steer 和 followUp 中通过 `aide.input` 投递业�
 
 每次模型请求前，`agent.transformContext` 读取当前 Background，把各部分作为 custom message 注入历史前缀。Chief 读取 `aide.topic`，Task、Routine 还分别读取 `aide.task`、`aide.routine` 委托快照。通用文本背景沿用 `aide.background`。Pi 将正文转换为模型消息；system 继续承载指令和工具。前缀由业务资源重建，覆盖工具后续轮次、followUp、steer 和 resume。原生历史只保留实际投递与读取的记录，当次注入的背景可从请求观察中核对。
 
-读取单个 Topic、Note 或 Work 时，工具在原生 toolResult 中保留原调用关系和本次返回的正文，details 标识快照种类、UID 和适用版本。Note 使用所读的内容版本；Task、Routine、Ongoing 共用 Work 读取入口。分页和目录遵守各工具的范围，列出对象仅代表可发现。业务消息定义见 [Personal messages](../../plugins/personal/messages.ts)。
+读取单个 Topic、Note 或 Work 时，工具在原生 toolResult 中保留原调用关系和本次返回的正文，details 标识快照种类、UID 和适用版本。Note 使用所读的内容版本；Task、Routine、Ongoing 共用 Work 读取入口。分页和目录遵守各工具的范围，列出对象仅代表可发现。业务消息定义见 [Personal messages](../../aide/plugins/personal/messages.ts)。
 
 Pi 的 AgentMessage 和 JSONL 保留 `aide.input` 的原生身份、正文和投递信息。模型边界由 Pi 的 `convertToLlm` 转成包含正文和时间戳的 user Message。业务来源和 Batch 成员仍可通过 Personal 工具查询。
 
@@ -60,4 +60,4 @@ Personal 将失败原因保存到未完成 Input、Topic 和中断 Stream，并�
 
 Adapter 将文字、思考、工具和用量转换为 Core 事件。多轮工具调用中的中间发言保留为进度，只有成功收口的最后答复进入 finalText；失败、取消、截断或空答复不作为成功结果。原生调用栈清理完毕后才释放执行位。
 
-`tests/pi-agent.test.ts` 使用真实 SDK 与模拟模型验证通用工具集合、原生历史恢复、范围拒绝、流式输出、失败与取消。Chief 复用这套机制，其业务链路和优化方向见 [Chief](../personal/chief.md)。
+`aide/tests/pi-agent.test.ts` 使用真实 SDK 与模拟模型验证通用工具集合、原生历史恢复、范围拒绝、流式输出、失败与取消。Chief 复用这套机制，其业务链路和优化方向见 [Chief](../personal/chief.md)。

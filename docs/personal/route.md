@@ -78,7 +78,7 @@ system 包含助理身份、归属约束与 Route 固定规则；user 背景包�
 
 上下文组织是后续效果优化的重点。固定职责属于 system；会变化的候选信息属于业务背景，以 Pi custom message 投影，LLM 侧是 user；业务 Input 以独立的 aide.input 进入会话，在模型侧呈现为 user 消息。当前按以下结构准备每次模型请求，v1 / v2 只表示内容变化，不是 CRD 版本字段：
 
-Route 使用本资源目录下的 [Background](../../plugins/personal/route/background.ts) 保存候选会话快照。每次模型请求前，`background()` 工厂读取最新资源并构造快照；Harness 将有类型的目录消息放到 custom → user 的业务前缀。`text()` 只负责文本化，不重新读取资源。共用契约见 [Background 接口](../../agents/background.ts) 和 [Pi 当前业务背景](../harness/pi.md#当前业务背景)。
+Route 使用本资源目录下的 [Background](../../aide/plugins/personal/route/background.ts) 保存候选会话快照。每次模型请求前，`background()` 工厂读取最新资源并构造快照；Harness 将有类型的目录消息放到 custom → user 的业务前缀。`text()` 只负责文本化，不重新读取资源。共用契约见 [Background 接口](../../aide/agents/background.ts) 和 [Pi 当前业务背景](../harness/pi.md#当前业务背景)。
 
 ```text
 请求 1
@@ -118,6 +118,6 @@ Route 使用本资源目录下的 [Background](../../plugins/personal/route/back
 
 `harnesses.route.model` 可单独选择模型，缺省复用 Chief 配置。`plugins.personal.route.contextChars` 限制新输入预览，全文用 read_input 分页读取。见 [配置](../configuration.md#route-连续分类与模型)。
 
-实现入口：[Route Agent](../../plugins/personal/route/agent/agent.ts)、[Reconcile](../../plugins/personal/route/reconcile.ts)、[规则](../../plugins/personal/route/rules.ts)、[原子分派](../../plugins/personal/route/delivery.ts)、[持续调用与恢复](../../plugins/personal/execution/loop.ts)。
+实现入口：[Route Agent](../../aide/plugins/personal/route/agent/agent.ts)、[Reconcile](../../aide/plugins/personal/route/reconcile.ts)、[规则](../../aide/plugins/personal/route/rules.ts)、[原子分派](../../aide/plugins/personal/route/delivery.ts)、[持续调用与恢复](../../aide/plugins/personal/execution/loop.ts)。
 
-[路由测试](../../tests/route.test.ts)覆盖规则、Default、并发、单一归属的原子提交 和重试公平性；[研判测试](../../tests/input-assessment.test.ts)覆盖 Work 交接与释放；[SDK 测试](../../tests/pi-agent.test.ts)覆盖工具权限、持久上下文和 steer。模拟模型测试不证明真实语义路由准确率。
+[路由测试](../../aide/tests/route.test.ts)覆盖规则、Default、并发、单一归属的原子提交 和重试公平性；[研判测试](../../aide/tests/input-assessment.test.ts)覆盖 Work 交接与释放；[SDK 测试](../../aide/tests/pi-agent.test.ts)覆盖工具权限、持久上下文和 steer。模拟模型测试不证明真实语义路由准确率。

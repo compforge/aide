@@ -10,19 +10,19 @@ Work 记录一次 Input 处理结束后仍要推进的事。一次答复可以�
 
 ## 查询与交接
 
-Chief 用 `list_work` 查当前领域子树，可按 kind 筛选，`includeClosed` 可纳入已关闭的 Ongoing；`read_work(id)` 读取详情。Gate 可按 kind 跨 Topic 查询。普通 Task 和 Routine Agent 用 `list_work` 查看相关工作，分别通过 `read_task`、`read_routine` 读取自身目标和状态。[Chief 工具](../../plugins/personal/work/agent/tools.ts) · [跨领域查询工具](../../plugins/personal/topic/global-read-tools.ts)
+Chief 用 `list_work` 查当前领域子树，可按 kind 筛选，`includeClosed` 可纳入已关闭的 Ongoing；`read_work(id)` 读取详情。Gate 可按 kind 跨 Topic 查询。普通 Task 和 Routine Agent 用 `list_work` 查看相关工作，分别通过 `read_task`、`read_routine` 读取自身目标和状态。[Chief 工具](../../aide/plugins/personal/work/agent/tools.ts) · [跨领域查询工具](../../aide/plugins/personal/topic/global-read-tools.ts)
 
 Chief 用 `upsert_work` 声明目标、职责或事项。复盘时从原始业务 Input、Note 或 Work 派生责任，可传 `sourceId` 保留依据；同一来源可支持多个不同目标。新的材料通过 `append_input` 关联已有 Work，批次中的原始材料使用成员 Input ID。Input 按 Work UID 保存各自的办理关系。[Input](input.md)
 
 ## Task
 
-Task 的 spec 保存有限目标和初始 Input。创建时传 `instruction`、`trigger: null` 和业务 `inputId`，或在既有授权下引用 `sourceId` 形成一条 Chief 委托。初始 Input 与 Task 的关联原子建立。Task 可跨多轮执行与等待，完成时提交结果、依据和对应的目标版本。[Task 模型](../../plugins/personal/task/model.ts)
+Task 的 spec 保存有限目标和初始 Input。创建时传 `instruction`、`trigger: null` 和业务 `inputId`，或在既有授权下引用 `sourceId` 形成一条 Chief 委托。初始 Input 与 Task 的关联原子建立。Task 可跨多轮执行与等待，完成时提交结果、依据和对应的目标版本。[Task 模型](../../aide/plugins/personal/task/model.ts)
 
-执行结束且没有可办理材料后开始静默计时。达到 `agentIdleMs` 释放运行句柄并保留 sessionId；再经过 `idleRetentionMs` 可回收符合条件的 Task。待处理 Input、暂停、等待回答、未来唤醒或待核对状态都会阻止回收。新分派清除静默计时；删除与分派并发时由 UID、版本及删除状态决定哪项可以提交。[配置](../configuration.md#task-静默策略) · [Task 测试](../../tests/task-agent.test.ts)
+执行结束且没有可办理材料后开始静默计时。达到 `agentIdleMs` 释放运行句柄并保留 sessionId；再经过 `idleRetentionMs` 可回收符合条件的 Task。待处理 Input、暂停、等待回答、未来唤醒或待核对状态都会阻止回收。新分派清除静默计时；删除与分派并发时由 UID、版本及删除状态决定哪项可以提交。[配置](../configuration.md#task-静默策略) · [Task 测试](../../aide/tests/task-agent.test.ts)
 
 ## Routine
 
-Routine 的 spec 保存持续职责和 trigger。创建时指定 `instruction` 和带时区的 cron 或事件规则。定时唤醒可直接开始一轮；事件和新的业务材料可以关联原始 Input。一次 done 完成本轮，仍有待办时继续办理，否则按 cron 计算下一次时间，纯事件职责等待事件。静默只释放运行句柄，职责和原生会话引用保留到显式删除。[Routine 模型](../../plugins/personal/routine/model.ts) · [配置](../configuration.md#routine-静默策略) · [Routine 测试](../../tests/routine-agent.test.ts)
+Routine 的 spec 保存持续职责和 trigger。创建时指定 `instruction` 和带时区的 cron 或事件规则。定时唤醒可直接开始一轮；事件和新的业务材料可以关联原始 Input。一次 done 完成本轮，仍有待办时继续办理，否则按 cron 计算下一次时间，纯事件职责等待事件。静默只释放运行句柄，职责和原生会话引用保留到显式删除。[Routine 模型](../../aide/plugins/personal/routine/model.ts) · [配置](../configuration.md#routine-静默策略) · [Routine 测试](../../aide/tests/routine-agent.test.ts)
 
 ### 受托 Agent 的办理与恢复
 
@@ -31,7 +31,7 @@ Task 与 Routine 由各自的 Agent 执行。两者的当前归属均保存在 `
 - **接纳与执行。** Reconciler 先保存执行和会话身份，再提交 Input。空闲时使用 prompt，运行中按紧迫程度使用 followUp 或 steer。同次执行可处理多条 Input；每条的办理回执独立确认。
 - **报告与等待。** `report_work` 原子记录本轮进展、依据和实际办理的 inputIds。done 提交结果，ask 保存待回答问题，wait 保存下次唤醒时间。对外提问或通知通过 `say` 创建 Output。目标中途变更时，Agent 重读目标后才能以当前 observedGeneration 确认结果。
 - **上下文与知识。** system prompt 说明本角色职责，每轮请求从 CRD 加载目标、状态、所属 Topic、相关 Work 和 Me。摘要记录长期有用的认识，通过 `upsert_note` 创建普通 Note 时指定 semantic 或 procedural。原始材料和完整正文按需读取。[Note](note.md) · [Pi 当前业务背景](../harness/pi.md#当前业务背景)
-- **恢复。** 中断后保留执行痕迹；未确认的办理或外部副作用进入 uncertain，核对后再继续。已持久化的 Output 由投递器独立重试。[共享状态](../../plugins/personal/work/agent-status.ts) · [办理测试](../../tests/work-context.test.ts)
+- **恢复。** 中断后保留执行痕迹；未确认的办理或外部副作用进入 uncertain，核对后再继续。已持久化的 Output 由投递器独立重试。[共享状态](../../aide/plugins/personal/work/agent-status.ts) · [办理测试](../../aide/tests/work-context.test.ts)
 
 ## Ongoing
 

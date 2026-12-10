@@ -2,4 +2,4 @@
 lint:
 	npm run typecheck
 test:
-	$(MAKE) -C ../.. test TEST_FILES="tests/aide-error.test.ts"
+	$(MAKE) -C ../../aide test TEST_FILES="tests/aide-error.test.ts"

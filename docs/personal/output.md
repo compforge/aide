@@ -55,7 +55,7 @@ Output 是 Personal 定义的 `aide.dev/v1alpha5 Output`。`spec.stream`、`spec
 
 ### Status
 
-phase 表达 pending、sending、delivered、failed、uncertain 或 cancelled；attempts 保存尝试次数，底座队列负责错误退避，deliveredAt、receipt 保存投递依据，lastError 保存安全提取的错误。字段见 [OutputStatus](../../plugins/personal/output/model.ts)。spec 的 receivers/stream/target 表示预期发给谁、发什么、在哪里发；status.delivery 的对应字段记录实际投递给谁、发什么、在哪里发。状态由 Output Reconciler 维护，创建成功与外部送达分开。
+phase 表达 pending、sending、delivered、failed、uncertain 或 cancelled；attempts 保存尝试次数，底座队列负责错误退避，deliveredAt、receipt 保存投递依据，lastError 保存安全提取的错误。字段见 [OutputStatus](../../aide/plugins/personal/output/model.ts)。spec 的 receivers/stream/target 表示预期发给谁、发什么、在哪里发；status.delivery 的对应字段记录实际投递给谁、发什么、在哪里发。状态由 Output Reconciler 维护，创建成功与外部送达分开。
 
 ## 投递与恢复
 
@@ -97,7 +97,7 @@ Personal 声明 OutputPrinter，由 Host 加载，`describe` 返回 Stream 引�
 
 问题也是普通 Output；用户答复是新的 Input，由 Chief 的后续调用理解。原生工具权限与 Hook 信任使用独立 Approval，不通过普通业务消息确认。
 
-验证场景见 `tests/address.test.ts`、`tests/output.test.ts`、`tests/topic-delete.test.ts` 与 Lark / Web 的投递、进展测试。
+验证场景见 `aide/tests/address.test.ts`、`aide/tests/output.test.ts`、`aide/tests/topic-delete.test.ts` 与 Lark / Web 的投递、进展测试。
 
 ## Web 查询
 
@@ -158,4 +158,4 @@ Host 对实际接收者同时取得执行权，覆盖最终复核、发送与结
 
 Output 回收在事务内根据当前 Person 策略重查：有效窗口或最小间隔内的成功记录受保护，过期后可按原容量策略回收。启用或扩大频控只使用仍保留的历史，不能恢复此前已回收的投递记录。Person 合并仍保留历史引用原 UID，不改写过去的实际接收者，合并前不同 UID 的历史不自动合并统计。
 
-人物频控独立于下游服务的访问限制、鉴权和投递幂等性；外部频控策略与数值属于各自 Channel / Connector。Channel / Connector 不另建 Person 计数或生命周期；重试仍由同一个 Output 协调。验证见 `tests/output-frequency.test.ts`。
+人物频控独立于下游服务的访问限制、鉴权和投递幂等性；外部频控策略与数值属于各自 Channel / Connector。Channel / Connector 不另建 Person 计数或生命周期；重试仍由同一个 Output 协调。验证见 `aide/tests/output-frequency.test.ts`。

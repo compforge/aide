@@ -24,7 +24,7 @@ export class DeliveryError extends AideError {
 
 /** @spec External packages may load another SDK copy; recognize the contract by shape, not class identity.
  * @spec Optional undefined values are absent; invalid values still invalidate the diagnosis.
- * @case tests/requirement-output.test.ts
+ * @case aide/tests/requirement-output.test.ts
  */
 export function deliveryFailure(error: unknown): DeliveryFailure | undefined {
   if (!error || typeof error !== "object" || !("name" in error) || error.name !== "DeliveryError" || !("failure" in error)) return;
