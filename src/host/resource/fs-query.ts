@@ -15,6 +15,7 @@ export interface DirectoryEntry {
   kind: string;
   uid?: string;
   target?: ResourceOwnerReference;
+  targetPath?: string;
   targetEntryType?: "file" | "directory";
 }
 

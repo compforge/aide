@@ -22,7 +22,7 @@ const usage = `Usage: aidecli fs <operation> [arguments] [--json]
 
 Submit accepts one POST /inputs JSON object on stdin and prints the receipt.
 
-  ls    [PATH]         [--after CURSOR]
+  ls    [PATH]         [-l] [--after CURSOR]
   stat  [PATH]         [--follow-links]
   tree  [PATH]         [walk options]
   find  [PATH]         [--name GLOB] [--kind KIND] [--entry-type TYPE] [walk options]
@@ -33,7 +33,9 @@ Submit accepts one POST /inputs JSON object on stdin and prints the receipt.
 Walk options: --depth N, --limit N, --after CURSOR, --follow-links
 For ls, PATH defaults to /. Other optional paths default to /topics.
 Text ls lists all direct entries, fetching pages as needed.
-Read and walk commands print one page, with continuation flags on stderr when available.
+Text find and rg scan up to 200 entries across pages. Use --scan-limit N to change
+that budget. --limit N controls the size of each walk page.
+Read and tree print one page, with continuation flags on stderr when available.
 Use --json on paged commands to show continuation fields.
 Connects to 127.0.0.1 on AIDE_PORT (default 7433), or to an HTTPS origin
 set by AIDE_BASE_URL. AIDE_FS_TOKEN is required for FS and for remote Input.
@@ -99,7 +101,7 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		_, err := io.WriteString(out, usage)
 		return err
 	}
-	query, asJSON, err := parseQuery(args[1], args[2:])
+	query, options, err := parseQuery(args[1], args[2:])
 	if errors.Is(err, flag.ErrHelp) {
 		_, err = io.WriteString(out, usage)
 		return err
@@ -115,19 +117,22 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	if args[1] == "cat" {
 		return client.cat(out, query)
 	}
+	if options.scanLimit != 0 {
+		return client.search(out, os.Stderr, args[1], query, options.scanLimit)
+	}
 	for {
 		raw, err := client.queryFS(query)
 		if err != nil {
 			return err
 		}
-		if asJSON {
+		if options.asJSON {
 			return writeJSON(out, raw)
 		}
 		var page fsPage
 		if err := json.Unmarshal(raw, &page); err != nil {
 			return err
 		}
-		if err := page.writeText(out, os.Stderr, args[1]); err != nil {
+		if err := page.writeText(out, os.Stderr, args[1], options.long); err != nil {
 			return err
 		}
 		if args[1] != "ls" || page.Next == "" {
