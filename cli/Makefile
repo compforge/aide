@@ -1,4 +1,4 @@
-.PHONY: lint test build
+.PHONY: lint test build install
 
 TEST_PACKAGES := ./...
 ifneq ($(strip $(TEST_FILES)),)
@@ -12,4 +12,7 @@ test:
 	go test $(TEST_PACKAGES)
 
 build:
-	go build -o aidecli .
+	go build -o aidecli ./cmd/aidecli
+
+install:
+	go install ./cmd/aidecli

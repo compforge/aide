@@ -171,8 +171,8 @@ test("aidecli reads the authenticated FS from a different cwd and preserves page
   assert.ok(address && typeof address === "object");
   await seedNotes(client, topic, [{ id: "decision", text: "routing evidence" }]);
   const binary = join(home, "aidecli");
-  const module = fileURLToPath(new URL("../cmd/aidecli/", import.meta.url));
-  await promisify(execFile)("go", ["build", "-o", binary, "."], { cwd: module });
+  const module = fileURLToPath(new URL("../cli/", import.meta.url));
+  await promisify(execFile)("go", ["build", "-o", binary, "./cmd/aidecli"], { cwd: module });
   const run = (args: string[], credential = token) => promisify(execFile)(binary, ["fs", ...args], {
     cwd: home, env: { ...process.env, AIDE_PORT: String(address.port), AIDE_FS_TOKEN: credential },
   });

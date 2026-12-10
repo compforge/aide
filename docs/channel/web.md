@@ -149,7 +149,7 @@ curl --fail-with-body http://127.0.0.1:7433/fs/query -H "Authorization: Bearer $
   -H 'Content-Type: application/json' -d '{"op":"tree","path":"/topics","depth":2}'
 ```
 
-从源码 checkout 运行 `go -C cmd/aidecli install .` 安装独立的 Go 客户端（Go 1.22+）。将 Go 的安装目录加入 PATH 后，可用 `aidecli fs --help` 查看命令。编译好的二进制可直接复制到同平台的 Codex 机器。CLI 读取环境中的 `AIDE_FS_TOKEN`，连接 `127.0.0.1` 的 `AIDE_PORT`（默认 7433）。使用 SSH 转发时填写本地转发端口。
+从源码 checkout 运行 `make -C cli install` 安装独立的 Go 客户端（Go 1.22+）。命令安装到 `GOBIN`，默认在 `GOPATH/bin`。将安装目录加入 PATH 后，可用 `aidecli fs --help` 查看命令。编译好的二进制可直接复制到同平台的 Codex 机器。CLI 读取环境中的 `AIDE_FS_TOKEN`，连接 `127.0.0.1` 的 `AIDE_PORT`（默认 7433）。使用 SSH 转发时填写本地转发端口。
 
 ```sh
 aidecli fs ls /topics
