@@ -8,9 +8,10 @@ import (
 	"strings"
 )
 
-func parseQuery(op string, args []string) (map[string]any, error) {
+func parseQuery(op string, args []string) (map[string]any, bool, error) {
 	fs := flag.NewFlagSet(op, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
+	asJSON := fs.Bool("json", false, "print the complete JSON response")
 	switch op {
 	case "ls":
 		fs.String("after", "", "page cursor")
@@ -30,7 +31,7 @@ func parseQuery(op string, args []string) (map[string]any, error) {
 		fs.Int("offset", 0, "content offset")
 		fs.String("expected-version", "", "content version from a prior page")
 	default:
-		return nil, fmt.Errorf("unknown operation %q; run aidecli fs --help", op)
+		return nil, false, fmt.Errorf("unknown operation %q; run aidecli fs --help", op)
 	}
 
 	// Accept flags on either side of the path. Keep everything after -- literal.
@@ -40,7 +41,7 @@ func parseQuery(op string, args []string) (map[string]any, error) {
 	}
 	for len(args) > 0 {
 		if err := fs.Parse(args); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		args = fs.Args()
 		if len(args) > 0 {
@@ -53,23 +54,25 @@ func parseQuery(op string, args []string) (map[string]any, error) {
 	query := map[string]any{"op": op}
 	if op == "rg" {
 		if len(positional) == 0 || strings.TrimSpace(positional[0]) == "" {
-			return nil, fmt.Errorf("rg requires a search string")
+			return nil, false, fmt.Errorf("rg requires a search string")
 		}
 		query["query"] = positional[0]
 		positional = positional[1:]
 	}
 	if len(positional) > 1 {
-		return nil, fmt.Errorf("expected at most one Aide FS path")
+		return nil, false, fmt.Errorf("expected at most one Aide FS path")
 	}
 	if len(positional) == 1 {
 		if !strings.HasPrefix(positional[0], "/") {
-			return nil, fmt.Errorf("Aide FS paths must start with /")
+			return nil, false, fmt.Errorf("Aide FS paths must start with /")
 		}
 		query["path"] = positional[0]
 	}
 	fs.Visit(func(f *flag.Flag) {
 		name := f.Name
 		switch name {
+		case "json":
+			return
 		case "follow-links":
 			name = "followLinks"
 		case "entry-type":
@@ -79,5 +82,5 @@ func parseQuery(op string, args []string) (map[string]any, error) {
 		}
 		query[name] = f.Value.(flag.Getter).Get()
 	})
-	return query, nil
+	return query, *asJSON, nil
 }

@@ -23,12 +23,12 @@ func TestQueryArguments(t *testing.T) {
 		{"find", []string{"--name", "*决定*", "/topics", "--entry-type=file"}, map[string]any{"op": "find", "path": "/topics", "name": "*决定*", "entryType": "file"}},
 		{"read", []string{"--offset", "0", "/topics/a", "--expected-version", "v2"}, map[string]any{"op": "read", "path": "/topics/a", "offset": 0, "expectedVersion": "v2"}},
 	} {
-		got, err := parseQuery(tc.op, tc.args)
+		got, _, err := parseQuery(tc.op, tc.args)
 		if err != nil || !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s %v: got %v, %v; want %v", tc.op, tc.args, got, err, tc.want)
 		}
 	}
-	if _, err := parseQuery("rg", []string{"--help"}); !errors.Is(err, flag.ErrHelp) {
+	if _, _, err := parseQuery("rg", []string{"--help"}); !errors.Is(err, flag.ErrHelp) {
 		t.Fatalf("help: %v", err)
 	}
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pino from "pino";
@@ -173,10 +173,13 @@ test("aidecli reads the authenticated FS from a different cwd and preserves page
   const binary = join(home, "aidecli");
   const module = fileURLToPath(new URL("../cli/", import.meta.url));
   await promisify(execFile)("go", ["build", "-o", binary, "./cmd/aidecli"], { cwd: module });
+  const version = await promisify(execFile)(binary, ["version"], { cwd: home });
+  assert.equal(version.stdout, readFileSync(join(module, "VERSION"), "utf8"));
   const run = (args: string[], credential = token) => promisify(execFile)(binary, ["fs", ...args], {
     cwd: home, env: { ...process.env, AIDE_HOME: home, AIDE_BASE_URL: "", AIDE_PORT: String(address.port), AIDE_FS_TOKEN: credential },
   });
-  const page = async (...args: string[]) => JSON.parse((await run(args)).stdout);
+  const page = async (...args: string[]) => JSON.parse((await run([...args, "--json"])).stdout);
+  assert.equal((await run(["ls", "/"])).stdout, "topics/\n");
   assert.ok((await page("ls")).items.some((item: { name: string }) => item.name === "Example"));
   const first = await page("tree", "/topics", "--depth", "2", "--limit", "1");
   assert.ok(first.next);

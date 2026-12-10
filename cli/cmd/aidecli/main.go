@@ -12,9 +12,12 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/compforge/aide/cli"
 )
 
-const usage = `Usage: aidecli fs <operation> [arguments]
+const usage = `Usage: aidecli fs <operation> [arguments] [--json]
+       aidecli version
        aidecli input submit --stdin [--authenticated]
 
 Submit accepts one POST /inputs JSON object on stdin and prints the receipt.
@@ -27,7 +30,8 @@ Submit accepts one POST /inputs JSON object on stdin and prints the receipt.
   read  [PATH]         [--offset N] [--expected-version VERSION]
 
 Walk options: --depth N, --limit N, --after CURSOR, --follow-links
-PATH defaults to /topics. Each command prints one JSON response page.
+PATH defaults to /topics. FS commands print one text page. Use --json for the full response.
+Continuation flags are printed to stderr in text mode.
 Connects to 127.0.0.1 on AIDE_PORT (default 7433), or to an HTTPS origin
 set by AIDE_BASE_URL. AIDE_FS_TOKEN is required for FS and for remote Input.
 AIDE_CA_FILE optionally selects a PEM CA bundle for HTTPS verification.
@@ -44,6 +48,13 @@ func main() {
 func run(args []string, in io.Reader, out io.Writer) error {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
 		_, err := io.WriteString(out, usage)
+		return err
+	}
+	if args[0] == "version" {
+		if len(args) != 1 {
+			return errors.New("usage: aidecli version")
+		}
+		_, err := io.WriteString(out, cli.Version())
 		return err
 	}
 	if args[0] == "input" {
@@ -68,7 +79,11 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		if trimmed := bytes.TrimSpace(body); !json.Valid(trimmed) || trimmed[0] != '{' {
 			return errors.New("expected one JSON object on stdin")
 		}
-		return post("/inputs", body, out, *authenticated)
+		page, err := post("/inputs", body, *authenticated)
+		if err != nil {
+			return err
+		}
+		return writeJSON(out, page)
 	}
 	if args[0] != "fs" {
 		return errors.New("unknown command; run aidecli --help")
@@ -77,7 +92,7 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		_, err := io.WriteString(out, usage)
 		return err
 	}
-	query, err := parseQuery(args[1], args[2:])
+	query, asJSON, err := parseQuery(args[1], args[2:])
 	if errors.Is(err, flag.ErrHelp) {
 		_, err = io.WriteString(out, usage)
 		return err
@@ -90,17 +105,24 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return post("/fs/query", body, out, true)
-}
-
-func post(path string, body []byte, out io.Writer, requireToken bool) error {
-	origin, token, transport, err := connection(requireToken)
+	page, err := post("/fs/query", body, true)
 	if err != nil {
 		return err
 	}
+	if asJSON {
+		return writeJSON(out, page)
+	}
+	return writeFS(out, os.Stderr, args[1], page)
+}
+
+func post(path string, body []byte, requireToken bool) (json.RawMessage, error) {
+	origin, token, transport, err := connection(requireToken)
+	if err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequest(http.MethodPost, origin+path, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if token != "" {
@@ -112,7 +134,7 @@ func post(path string, body []byte, out io.Writer, requireToken bool) error {
 	}}
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -128,12 +150,16 @@ func post(path string, body []byte, out io.Writer, requireToken bool) error {
 		if len(detail.Fields) > 0 {
 			reason += " (" + strings.Join(detail.Fields, ", ") + ")"
 		}
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, reason)
+		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, reason)
 	}
 	var page json.RawMessage
 	if err := json.NewDecoder(resp.Body).Decode(&page); err != nil {
-		return fmt.Errorf("invalid response from %s: %w", path, err)
+		return nil, fmt.Errorf("invalid response from %s: %w", path, err)
 	}
+	return page, nil
+}
+
+func writeJSON(out io.Writer, page json.RawMessage) error {
 	enc := json.NewEncoder(out)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
