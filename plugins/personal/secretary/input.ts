@@ -18,7 +18,7 @@ type MaintenanceOrigin = "aide:curate" | "aide:followup" | "aide:organize";
 
 const maintenanceTask: Record<MaintenanceOrigin, string> = {
   "aide:organize": "Organize the Topic tree and file Inputs, Work and Notes within its scope. Recheck all direct capacity limits. Preserve processing receipts when filing material.",
-  "aide:curate": "Review ordinary Notes and Work in this domain. Reconcile knowledge and responsibilities against current evidence.",
+  "aide:curate": "Start with recent Inputs and session evidence. Create missing ordinary Notes, revise existing ones and retire superseded knowledge. Review ordinary Notes and Work in this domain. Reconcile knowledge and responsibilities against current evidence.",
   "aide:followup": "Check the Ongoing against current evidence and related Work.",
 };
 

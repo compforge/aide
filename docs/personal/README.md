@@ -18,6 +18,10 @@ Me 是被服务的人。Chief 和各专属 Agent 都以 Aide 的身份工作，�
 
 ![从本轮研判到下轮研判的两条泳道。办理线上，Chief 可当轮办妥、委托 Agent 或记录待跟进事项，按需对外沟通。认识线上，普通 Note 供下次按需查证，对象的 Summary Note 提供默认背景。](../assets/personal-flow.svg)
 
+一条 Input 是原始材料。领域 Chief 在 Curate 中回看近期 Input 和 session，将可复用的事实或方法写成普通 Note，将仍需承接的责任落实到 Work。Organize 在当前领域树内把 Note 和 Work 挂到能覆盖其完整含义或职责的 Topic。Summary 对照这些证据，把 Topic、Person、Address 的长期认识写入各自的 Summary Note。
+
+Weave 从各 Topic 的 summary 比较它们的联系，有疑问时再读相关 Topic 下的具体 Note。归组理由要能说明放在一起后，哪项判断或持续职责会受益。随着群里承接的业务改变，同一个群 Topic 可以换到新的 domain，历史 Input 仍可按原 Topic 追溯。
+
 ### 办理与沟通
 
 按响应节奏，办理可以当轮完成，也可以在本轮之后继续。两种节奏由同一个 Chief 判断。

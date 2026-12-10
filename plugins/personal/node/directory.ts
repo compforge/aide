@@ -75,19 +75,23 @@ export class NodeDirectory extends ResourceFilesystem {
           read() {
             const recent = notes(store.resources, topic.metadata.uid);
             return { version: understandingVersion(topic, recent), content: {
-              name: topicName(topic), ...ownerSummary(store.resources, topic), recent, persons: topicPersons(store, topic, recent), organization: topic.status.organization,
+              name: topicName(topic), ...ownerSummary(store.resources, topic), persons: topicPersons(store, topic, recent), organization: topic.status.organization,
             } };
           },
         };
       },
       catalog: name => !topicsOnly || name === "topics",
-      virtual: (owner, _path, type) => {
+      virtual: (owner, path, type) => {
         if ((topicsOnly || role === "domain") && owner.parent === "/topics") return false;
-        return !topicsOnly || type === "file";
+        return !topicsOnly || type === "file" || (role === "weave" && owner.ref.kind === "Topic" && path === "notes");
       },
       readable: entry => role === "gate" || entry.ref.kind !== "Topic" || entry.parent !== "/topics",
       visible(entry, fs) {
         if (topicsOnly) {
+          if (role === "weave" && entry.ref.kind === "Note") {
+            const subject = fs.entry(entry.parent.slice(1));
+            return subject?.ref.kind === "Topic" && subject.parent !== "/topics" && !store.topics.byRef(subject.ref)?.spec.default;
+          }
           if (entry.ref.kind !== "Topic") return false;
           return role !== "weave" || !store.topics.byRef(entry.ref)?.spec.default;
         }

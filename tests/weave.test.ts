@@ -514,7 +514,11 @@ test("Weave FS evidence fences changed Notes at read continuation and grouping",
   const first = dir.read("/topics/A"), parent = dir.read("/topics/B");
   await seedNotes(f.resources, a, [{ id: "new", text: "Changed since inspection" }]);
   assert.throws(() => dir.read("/topics/A", 0, first.contentVersion), /version changed/);
-  assert.ok(dir.read("/topics/A").text.includes("Changed since inspection"));
+  assert.ok(!dir.read("/topics/A").text.includes("Changed since inspection"));
+  const entries = dir.ls("/topics/A/notes").items;
+  const entry = entries.find(item => item.kind === "Note")!;
+  assert.match(dir.read("/topics/A/notes/" + entry.segment).text, /Changed since inspection/);
+  assert.throws(() => dir.ls("/topics/A/inputs"));
   await assert.rejects(groupTopics(f.resources, await f.weave(), { reason: "A shared investigation uses both sources",
     topics: [{ uid: a.metadata.uid, version: first.contentVersion }],
     parent: { uid: b.metadata.uid, version: parent.contentVersion },

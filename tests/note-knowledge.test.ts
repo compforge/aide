@@ -1030,3 +1030,40 @@ test("Environment-specific Ongoing follows its complete responsibility and its o
   assert.equal((await moveOngoing(f.resources, f.read(), args)).metadata.resourceVersion, moved.metadata.resourceVersion);
   assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.observation?.ongoingUid === matter.uid).length, 1);
 });
+
+test("Curate nominates confirmed excerpts for one Person Summary outside the default work window", async t => {
+  const { prepareNoteMaintenance } = await import("./maintenance-fixture.ts");
+  const { selectChiefIntake } = await import("../plugins/personal/secretary/intake.ts");
+  const { ensureDefaultTopic } = await import("../plugins/personal/topic/default.ts");
+  const f = await setup(t), policy = topicPolicy({ curation: { count: 1 } });
+  const shared = await ensureDefaultTopic(f.resources);
+  const person = await f.aide.persons.observe({ provider: "test", scope: "summary", id: "owner" });
+  const people = [resourceRef(person)];
+  const first = await f.note({ nature: "semantic", people, text: "The owner prefers written decisions. Other domain material." }, "preference");
+  await prepareNoteMaintenance(f.context, await f.get(first.noteId), policy);
+  const curate = f.aide.topics.inputStore.list().find(i => i.spec.origin === "aide:curate")!;
+  await f.resources.patchStatus(curate, { assess: { ...curate.status.assess, executionId: "live" } });
+  await deliverInput(f.resources, f.read(), "live", curate.metadata.name);
+  const second = await f.note({ nature: "semantic", people, text: "The owner leads design reviews." }, "from-session");
+  const incidental = await f.note({ nature: "semantic", people, text: "Attended once." }, "attendance");
+  const changed = await f.note({ nature: "semantic", people, text: "Temporary responsibility." }, "old-role");
+  const nomination = (quote: string) => [{ personUid: person.metadata.uid, quote }];
+  const confirm = (quote: string) => confirmCuratedNotes(f.resources, f.read(), "live", { inputId: curate.metadata.name, curatedNotes: [
+    { ...first, personReviews: nomination(quote) }, { ...second, personReviews: nomination("The owner leads design reviews.") },
+    { ...changed, personReviews: nomination("Temporary responsibility.") }, incidental] });
+  await assert.rejects(confirm("invented evidence"), /exact Person evidence/);
+  assert.equal((await f.get(first.noteId)).status.curated, undefined);
+  await confirm("The owner prefers written decisions.");
+  await confirm("The owner prefers written decisions.");
+  await f.note({ ...changed, text: "The assignment was corrected." }, "correct-role");
+  assert.equal(shared.status.lastInputAt, undefined);
+  const select = () => selectChiefIntake(f.context, shared, policy);
+  const [request] = (await select()).intake!.inputs;
+  assert.equal(request!.spec.origin, "aide:summary");
+  assert.equal(request!.spec.observation?.trigger, "curated_person");
+  assert.equal((request!.spec.observation?.summaryOwner as { uid: string }).uid, person.metadata.uid);
+  const evidence = request!.spec.observation?.evidence as { quote: string }[];
+  assert.deepEqual(evidence.map(e => e.quote), ["The owner prefers written decisions.", "The owner leads design reviews."]);
+  assert.equal((await select()).intake?.inputs[0]?.metadata.uid, request!.metadata.uid, "recover the queued review after a restart");
+  assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.origin === "aide:summary").length, 1);
+});

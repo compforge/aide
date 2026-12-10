@@ -1344,7 +1344,7 @@ for (const related of [true, false]) {
           const peer = view.items.find((item: { name: string }) => item.name === "Startup investigation");
           assert.equal(peer.ref, undefined);
           peerPath = peer.path;
-          const child = view.items.find((item: { path: string; depth: number }) => item.depth === 2 && item.path.startsWith(peerPath + "/"));
+          const child = view.items.find((item: { kind: string; path: string; depth: number }) => item.kind === "Topic" && item.depth === 2 && item.path.startsWith(peerPath + "/"));
           assert.equal(child.entryType, "directory");
           assert.equal(child.kind, "Topic");
           return { tool: "read_node", args: { path: child.path } };

@@ -319,7 +319,12 @@ test("Curate files a cloud-app finding once and the destination Chief resumes th
   const source = await ensureSourceTopic(f.resources, "cloud-app", "Workplace collaboration");
   const misplaced = await f.resources.replace(source, { ...source.spec, parentRef: resourceRef(f.root()) }, source.status);
   const read = () => f.aide.topics.resource(source.spec.id)!;
-  const evidence = await f.input("workplace-design");
+  const january = await f.aide.topics.submit("january-business", { origin: "source", originId: "fixture", topicKey: "cloud-app", text: "January: the group supports the existing business" });
+  await routeByRules(context, january);
+  const historical = f.aide.topics.inputStore.get(january.metadata.name)!;
+  assert.equal(historical.status.topic?.uid, source.metadata.uid);
+  const evidence = await f.aide.topics.submit("workplace-design", { origin: "source", originId: "fixture", topicKey: "cloud-app", text: "From February the group owns workplace design" });
+  await routeByRules(context, evidence);
   const finding = { kind: "Topic" as const, id: source.metadata.uid, evidenceId: evidence.metadata.name,
     reason: "The collaboration flow uses cloud-app workbench design", target: "AgentSphere workbench" };
   const request = await requestPlacement(f.aide.personal.store, f.root(), finding);
@@ -361,5 +366,8 @@ test("Curate files a cloud-app finding once and the destination Chief resumes th
     const routed = f.aide.topics.inputStore.get("next-collaboration")!;
     assert.equal(routed.status.topic?.uid, source.metadata.uid);
     assert.equal(routed.status.assess?.topic?.uid, destination.metadata.uid);
+    const prior = f.aide.topics.inputStore.get(january.metadata.name)!;
+    assert.equal(prior.status.topic?.uid, source.metadata.uid);
+    assert.deepEqual(prior.status.route, historical.status.route);
   } finally { Date.now = now; }
 });

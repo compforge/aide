@@ -6,6 +6,8 @@ Weave 将不同来源、不同领域但存在有价值联系的 Topic 组织到�
 
 归组后，新 Input 仍绑定原来的 Topic，由共同的 domain Chief 处理。已有 Work、Note 和 Output 保留各自的归属与来源。[Personal 主流程](README.md#对象与主流程)
 
+例如，同一个群一月负责业务一，二月起持续承接业务二。原领域 Chief 在 Curate 时对照近期 Input、session 和既有认识，提请 Organize 检查整个群 Topic。确认职责已转移后，Organize 将原 Topic 提为独立 Topic；经过冷却期，Weave 读取拆出理由和当前证据，挂入业务二所在的 domain。后续群消息沿用同一个 Topic，由新领域 Chief 承接。一次临时讨论只需判断相应材料的归属。
+
 ### 两个目标
 
 | 视角 | 目标 | 判断依据 |
@@ -85,7 +87,7 @@ assistant / tool
   tree_nodes：从 /topics 展开两层，比较本批候选和批外领域的子主题
   stat_node / ls_nodes：查看目录项身份或直属条目
   find_nodes / rg_nodes：按名称寻找入口，或按摘要中的文字查证，depth=1 限定直属领域
-  read_node：读子主题摘要；读领域时返回近期 Note、相关人物、组织调整依据和 contentVersion
+  read_node：读 Topic 摘要和组织依据；需要原始证据时，用 ls_nodes 查看该 Topic 的 notes 目录，再打开具体 Note
   group_topics：校验所读版本后提交一次归组
 ```
 

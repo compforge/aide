@@ -29,7 +29,7 @@ Chief 忙时，秘书仍可为它准备下一批材料。兼容的 Deferred Inpu
 | --- | --- | --- |
 | `aide:curate` | 8 条待整理 Note、10 次待回顾工作量、Weave 结构变化或 Note 容量压力均可触发 Normal | 零散 Note 或工作量等满 15 分钟也可触发 Normal。需求满对应时间阈值的两倍升 High，默认 30 分钟 |
 | `aide:organize` | Topic 的直属未归集 Input、受托 Work 或子 Topic 数量超限时为 Normal | 从首次观察到持续超限开始计时，默认满 30 分钟为 High |
-| `aide:summary` | 全局每 15 分钟检查有摘要或普通 Note 的 Topic、Person、Address | 到复核时刻为 Normal，从本轮复核计时起点满 30 分钟为 High |
+| `aide:summary` | 全局每 15 分钟检查 Topic、Person、Address；Curate 确认的人物证据可独立触发 | 到复核时刻为 Normal，从本轮复核计时起点满 30 分钟为 High |
 | `aide:summary` / `aide:organize` | Topic、Person 或 Address 的单篇摘要超过 maxChars 时派发 summary，同一对象存在多份摘要时派发 organize | Normal，同一对象的同一材料版本只派发一次此类请求 |
 | `aide:followup` | 开放的 Ongoing 收到补充材料，或到了 `nextCheckAt` | Normal，等待起点取到期时间与材料挂入时间中较早的一项 |
 | `aide:stow` | 当前 Chief 会话实测 prompt 严格超过 `stowPromptTokens` | Normal，以本轮首次超阈值为起点，与其他 Normal 按时间排序 |
@@ -48,6 +48,10 @@ Chief 忙时，秘书仍可为它准备下一批材料。兼容的 Deferred Inpu
 
 ### 摘要复核
 
+Chief 在当前 domain Topic tree 内分工处理知识。Curate 从近期 Input 和 session 中提取有用信息，创建、读取、更新或退役普通 Note。Organize 将 Note 和 Work 挂到能覆盖其完整含义或职责的 Topic。Summary 维护 Topic、Person、Address 的长期认识。跨 domain 的 Topic 挂载调整由 Weave 负责。
+
+Curate 确认普通 Note 的最终版本时，可以为其中关联的 Person（含 Me）提请复核，摘引能说明长期职责、偏好、观点或协作方式发生变化的原句。仅列入 `people` 不触发复核。同一人物的证据合并，由 Secretary 给 Default Chief 派发 `aide:summary`，每批最多 32 篇。派单前检查证据版本，交接摘录及其披露范围；来自其他域的 topic/root 可见性材料保留在源域。Default 的工作窗口已关闭时，这项需求仍能唤醒它。Chief 对照当前画像决定是否改写。定时复核独立保留。
+
 Gate 保存全局的 15 分钟时钟。每到整刻钟，优先选有 Summary 或相关普通 Note、且尚未复核的对象，其次选最久未复核的对象。Topic 交给所属 domain Chief，Person 和 Address 交给默认领域的 Chief。Chief 忙或其他候选胜出时保留本轮复核机会。派单成功或检查确无对象，Gate 才推进时钟。复核完成可以保留原文。[摘要复核实现](../../plugins/personal/secretary/summary.ts)
 
 ## 一轮结束与工作窗口
@@ -58,7 +62,7 @@ Gate 保存全局的 15 分钟时钟。每到整刻钟，优先选有 Summary �
 
 每棵领域树的工作窗口从 domain Topic 最近一次外部 Input 的到达时间（`status.lastInputAt`）起持续 30 分钟。Channel、Source、Gate 转交和用户对 Ongoing 的补充都属于外部活动。内部 Input 保留原来的活动时间。领域从未收到外部 Input 时，窗口关闭。
 
-窗口内，各类内部工作按自身条件参与选单。窗口外，秘书继续封批和投递就绪业务，暂停新派内部 Input。Ongoing 的预约即使已到期，也留到下次外部 Input 到来后再判断。已经开始的执行继续完成，窗口结束本身不会派单。
+窗口内，各类内部工作按自身条件参与选单。窗口外，秘书继续封批和投递就绪业务，一般内部维护暂停，人物证据复核可以独立唤醒 Default，并接续已排队的 Summary。Ongoing 的预约即使已到期，也留到下次外部 Input 到来后再判断。已经开始的执行继续完成，窗口结束本身不会派单。
 
 ### Stow
 

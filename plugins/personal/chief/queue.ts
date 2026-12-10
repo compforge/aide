@@ -6,7 +6,7 @@ import type { TopicResource } from "../topic/model.ts";
 import { isProcessingRoot, isDomainTopic } from "../topic/boundary.ts";
 
 /** Prepared queue order is shared by initial admission and in-flight delivery. */
-export async function preparedInputs(resources: ResourceReader, owner: Readonly<TopicResource>, limit = 10, businessOnly = false, retryDelayMs = 60_000) {
+export async function preparedInputs(resources: ResourceReader, owner: Readonly<TopicResource>, limit = 10, businessOnly = false, retryDelayMs = 60_000, allowInternal?: (input: Input) => boolean) {
   if (!isProcessingRoot(owner)) return [];
   const domain = isDomainTopic(owner);
   const result: Input[] = [];
@@ -19,7 +19,7 @@ export async function preparedInputs(resources: ResourceReader, owner: Readonly<
         if (!deliveryRetryDue(input.status.assess, retryDelayMs) || input.metadata.deletionTimestamp || input.status.batchId || inputExpired(input) || deliveryFinished(input.status.assess)
           || input.status.assess?.executionId || result.some(i => i.metadata.uid === input.metadata.uid)) continue;
         const internal = isInternalInput(input.spec);
-        if (businessOnly && internal) continue;
+        if (businessOnly && internal && !allowInternal?.(input)) continue;
         if (internal) return result.length ? result : [input];
         if (result.length && result[0]!.spec.origin !== input.spec.origin) return result;
         const request = result[0]?.spec.handoff?.requestId;
