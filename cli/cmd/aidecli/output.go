@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -26,18 +25,16 @@ func (e fsEntry) label() string {
 	return e.Segment
 }
 
-// @spec Text output keeps continuation arguments off stdout, including for empty search pages.
-func writeFS(out, hints io.Writer, op string, raw json.RawMessage) error {
-	var page struct {
-		fsEntry
-		Items      []fsEntry
-		Next       string
-		Text       string
-		NextOffset *int
-	}
-	if err := json.Unmarshal(raw, &page); err != nil {
-		return err
-	}
+type fsPage struct {
+	fsEntry
+	Items      []fsEntry
+	Next       string
+	Text       string
+	NextOffset *int
+}
+
+// @spec Text ls consumes directory cursors internally, even when a page has no visible entries.
+func (page fsPage) writeText(out, hints io.Writer, op string) error {
 	var text strings.Builder
 	var hint string
 	switch op {
@@ -74,7 +71,7 @@ func writeFS(out, hints io.Writer, op string, raw json.RawMessage) error {
 				fmt.Fprintf(&text, "%s: %s\n", e.Path, strings.Join(strings.Fields(e.Excerpt), " "))
 			}
 		}
-		if page.Next != "" {
+		if op != "ls" && page.Next != "" {
 			hint = "--after " + page.Next
 		}
 	}

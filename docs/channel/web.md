@@ -159,7 +159,7 @@ aidecli fs rg '路由决策' /topics
 aidecli fs read '/topics/开发/README.md'
 ```
 
-FS 命令默认输出一页文本。`ls` 每行输出一个可用于拼接路径的 segment，目录以斜杠结尾；`read` 直接输出正文。有下一页时，标准错误会给出续页参数。需要完整字段或使用 jq 的脚本可加 `--json`，例如 `aidecli fs ls / --json`。原查询带 `--after <next>` 继续列举或搜索，读取长文时用 `--offset <nextOffset> --expected-version <contentVersion>`。命令出错时向标准错误输出原因并返回非零状态。
+文本模式下，`ls` 自动续页并列出当前目录的全部直属条目。`ls` 每行输出一个可用于拼接路径的 segment，目录以斜杠结尾；`read` 直接输出正文。`tree`、`find`、`rg` 和 `read` 仍按页输出，有下一页时在标准错误给出续页参数。需要单页完整响应（含游标）的脚本可加 `--json`，例如 `aidecli fs ls / --json`。原查询带 `--after <next>` 继续列举或搜索，读取长文时用 `--offset <nextOffset> --expected-version <contentVersion>`。命令出错时向标准错误输出原因并返回非零状态。
 
 | op | 参数及返回 |
 |---|---|
