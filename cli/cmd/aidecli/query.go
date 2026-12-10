@@ -1,133 +1,152 @@
 package main
 
 import (
-	"flag"
 	"fmt"
-	"io"
-	"slices"
 	"strings"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
-type fsOptions struct {
-	asJSON    bool
-	long      bool
-	listLimit int
-	scanLimit int
+type fsOperation struct{ use, short, detail string }
+
+var fsOperations = []fsOperation{
+	{"ls [PATH]", "List directory entries", "PATH defaults to /. Text lists all visible entries unless --limit is supplied."},
+	{"stat [PATH]", "Show metadata for an entry", "PATH defaults to /topics."},
+	{"tree [PATH]", "Show a directory tree", "PATH defaults to /topics. Text follows pages automatically. --limit counts visible entries, including the root. JSON returns one page with its continuation cursor."},
+	{"find [PATH]", "Find entries by name, kind or type", "PATH defaults to /topics. Text searches across pages up to --scan-limit."},
+	{"rg TEXT [PATH]", "Search file contents", "PATH defaults to /topics. Text searches across pages up to --scan-limit."},
+	{"cat PATH", "Print the complete text of a file", "Reads all pages at the same content version."},
+	{"read [PATH]", "Read one page of text", "PATH defaults to /topics. Resume with the offset and version printed for the next page."},
 }
 
-func parseQuery(op string, args []string) (map[string]any, fsOptions, error) {
-	fs := flag.NewFlagSet(op, flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
+func (op fsOperation) command() *cobra.Command {
+	cmd := &cobra.Command{Use: op.use, Short: op.short, Long: op.short + ". " + op.detail}
 	var options fsOptions
+	options.bind(cmd.Name(), cmd.Flags())
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		query, err := options.query(cmd.Name(), cmd.Flags(), args)
+		if err != nil {
+			return err
+		}
+		return runFS(cmd.OutOrStdout(), cmd.ErrOrStderr(), cmd.Name(), query, options)
+	}
+	return cmd
+}
+
+type fsOptions struct {
+	asJSON, long, followLinks                     bool
+	listLimit, scanLimit, limit, depth, offset    int
+	after, name, kind, entryType, expectedVersion string
+}
+
+func (o *fsOptions) bind(op string, flags *pflag.FlagSet) {
 	if op != "cat" {
-		fs.BoolVar(&options.asJSON, "json", false, "print the complete JSON response")
+		flags.BoolVar(&o.asJSON, "json", false, "print the complete JSON response")
+	}
+	if op == "ls" || op == "tree" || op == "find" || op == "rg" {
+		flags.StringVar(&o.after, "after", "", "resume from a page cursor")
 	}
 	switch op {
-	case "cat":
 	case "ls":
-		fs.IntVar(&options.listLimit, "limit", 0, "maximum entries in text output")
-		fs.BoolVar(&options.long, "l", false, "show entry types and link destinations")
-		fs.String("after", "", "page cursor")
+		flags.IntVar(&o.limit, "limit", 0, "maximum entries in text output")
+		flags.BoolVarP(&o.long, "long", "l", false, "show entry types and link destinations")
 	case "stat":
-		fs.Bool("follow-links", false, "inspect the target")
+		flags.BoolVar(&o.followLinks, "follow-links", false, "inspect the link target")
 	case "tree", "rg", "find":
-		fs.Int("depth", 0, "walk depth")
-		fs.Int("limit", 0, "page budget")
-		if op != "tree" {
-			fs.IntVar(&options.scanLimit, "scan-limit", 200, "maximum entries to scan in text mode")
+		depth := 8
+		limitHelp := "maximum entries scanned per page (1..100)"
+		if op == "tree" {
+			depth = 2
+			limitHelp = "maximum visible entries in text mode, or scan budget for one JSON page (1..100)"
+		} else {
+			flags.IntVar(&o.scanLimit, "scan-limit", 200, "maximum entries to scan in text mode")
 		}
-		fs.String("after", "", "page cursor")
-		fs.Bool("follow-links", false, "follow links during traversal")
+		flags.IntVar(&o.depth, "depth", depth, "maximum walk depth (0..16)")
+		flags.IntVar(&o.limit, "limit", 0, limitHelp)
+		flags.BoolVar(&o.followLinks, "follow-links", false, "follow links during traversal")
 		if op == "find" {
-			fs.String("name", "", "name glob")
-			fs.String("kind", "", "resource kind")
-			fs.String("entry-type", "", "entry type")
+			flags.StringVar(&o.name, "name", "", "match a name glob")
+			flags.StringVar(&o.kind, "kind", "", "match a resource kind")
+			flags.StringVar(&o.entryType, "entry-type", "", "match an entry type")
 		}
 	case "read":
-		fs.Int("offset", 0, "content offset")
-		fs.String("expected-version", "", "content version from a prior page")
-	default:
-		return nil, fsOptions{}, fmt.Errorf("unknown operation %q; run aidecli fs --help", op)
+		flags.IntVar(&o.offset, "offset", 0, "content offset")
+		flags.StringVar(&o.expectedVersion, "expected-version", "", "content version from a prior page")
 	}
+}
 
-	// Accept flags on either side of the path. Keep everything after -- literal.
-	var positional, literal []string
-	if end := slices.Index(args, "--"); end >= 0 {
-		args, literal = args[:end], args[end+1:]
-	}
-	for len(args) > 0 {
-		if err := fs.Parse(args); err != nil {
-			return nil, fsOptions{}, err
-		}
-		args = fs.Args()
-		if len(args) > 0 {
-			positional = append(positional, args[0])
-			args = args[1:]
-		}
-	}
-	positional = append(positional, literal...)
-
+func (o *fsOptions) query(op string, flags *pflag.FlagSet, positional []string) (map[string]any, error) {
 	query := map[string]any{"op": op}
 	if op == "cat" {
 		if len(positional) != 1 {
-			return nil, fsOptions{}, fmt.Errorf("usage: aidecli fs cat PATH")
+			return nil, fmt.Errorf("usage: aidecli fs cat PATH")
 		}
 		query["op"] = "read"
 	}
 	if op == "rg" {
 		if len(positional) == 0 || strings.TrimSpace(positional[0]) == "" {
-			return nil, fsOptions{}, fmt.Errorf("rg requires a search string")
+			return nil, fmt.Errorf("rg requires a search string")
 		}
 		query["query"] = positional[0]
 		positional = positional[1:]
 	}
 	if len(positional) > 1 {
-		return nil, fsOptions{}, fmt.Errorf("expected at most one Aide FS path")
+		return nil, fmt.Errorf("expected at most one Aide FS path")
 	}
 	if len(positional) == 1 {
 		if !strings.HasPrefix(positional[0], "/") {
-			return nil, fsOptions{}, fmt.Errorf("Aide FS paths must start with /")
+			return nil, fmt.Errorf("Aide FS paths must start with /")
 		}
 		query["path"] = positional[0]
 	} else if op == "ls" {
 		query["path"] = "/"
 	}
-	listLimited := false
-	fs.Visit(func(f *flag.Flag) {
-		name := f.Name
-		switch name {
-		case "limit":
-			if op == "ls" {
-				listLimited = true
-				return
+	if flags.Changed("limit") {
+		if op == "ls" || (op == "tree" && !o.asJSON) {
+			if o.limit < 1 {
+				return nil, fmt.Errorf("--limit must be positive")
 			}
-		case "json", "l", "scan-limit":
-			return
-		case "follow-links":
-			name = "followLinks"
-		case "entry-type":
-			name = "entryType"
-		case "expected-version":
-			name = "expectedVersion"
-		}
-		query[name] = f.Value.(flag.Getter).Get()
-	})
-	if listLimited && options.listLimit < 1 {
-		return nil, fsOptions{}, fmt.Errorf("--limit must be positive")
-	}
-	if options.listLimit > 0 && options.asJSON {
-		return nil, fsOptions{}, fmt.Errorf("use --limit with text ls")
-	}
-	if options.long && options.asJSON {
-		return nil, fsOptions{}, fmt.Errorf("use -l with text output")
-	}
-	if op == "find" || op == "rg" {
-		if options.scanLimit < 1 {
-			return nil, fsOptions{}, fmt.Errorf("--scan-limit must be positive")
-		}
-		if options.asJSON {
-			options.scanLimit = 0
+			if o.asJSON {
+				return nil, fmt.Errorf("use --limit with text ls")
+			}
+			o.listLimit = o.limit
+		} else {
+			query["limit"] = o.limit
 		}
 	}
-	return query, options, nil
+	if o.long && o.asJSON {
+		return nil, fmt.Errorf("use -l with text output")
+	}
+	if o.scanLimit < 1 && (op == "rg" || op == "find") {
+		return nil, fmt.Errorf("--scan-limit must be positive")
+	}
+	if o.asJSON {
+		o.scanLimit = 0
+	}
+	if flags.Changed("depth") {
+		query["depth"] = o.depth
+	}
+	if flags.Changed("after") {
+		query["after"] = o.after
+	}
+	if flags.Changed("follow-links") {
+		query["followLinks"] = o.followLinks
+	}
+	if flags.Changed("name") {
+		query["name"] = o.name
+	}
+	if flags.Changed("kind") {
+		query["kind"] = o.kind
+	}
+	if flags.Changed("entry-type") {
+		query["entryType"] = o.entryType
+	}
+	if flags.Changed("offset") {
+		query["offset"] = o.offset
+	}
+	if flags.Changed("expected-version") {
+		query["expectedVersion"] = o.expectedVersion
+	}
+	return query, nil
 }

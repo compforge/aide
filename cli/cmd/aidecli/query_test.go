@@ -2,15 +2,55 @@ package main
 
 import (
 	"bytes"
-	"errors"
-	"flag"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/spf13/pflag"
 )
+
+func parseQuery(op string, args []string) (map[string]any, fsOptions, error) {
+	flags := pflag.NewFlagSet(op, pflag.ContinueOnError)
+	var options fsOptions
+	options.bind(op, flags)
+	if err := flags.Parse(args); err != nil {
+		return nil, options, err
+	}
+	query, err := options.query(op, flags, flags.Args())
+	return query, options, err
+}
+
+func TestHelpFollowsCommandPath(t *testing.T) {
+	for _, tc := range []struct {
+		args         []string
+		want, absent string
+	}{
+		{[]string{"fs", "tree", "-h"}, "aidecli fs tree [PATH]", "input submit"},
+		{[]string{"fs", "tree", "--help"}, "--depth", "--scan-limit"},
+		{[]string{"help", "fs", "tree"}, "/topics", "--authenticated"},
+		{[]string{"fs", "-h"}, "Browse the Aide filesystem", "--authenticated"},
+		{[]string{"input", "submit", "-h"}, "--stdin", "--depth"},
+		{[]string{"version", "--help"}, "Print the aidecli version", "--depth"},
+	} {
+		var out bytes.Buffer
+		err := run(tc.args, nil, &out)
+		if err != nil || !strings.Contains(out.String(), tc.want) || strings.Contains(out.String(), tc.absent) {
+			t.Errorf("%v: %q, error %v", tc.args, out.String(), err)
+		}
+	}
+}
+
+func TestUnknownSubcommandsReturnAnError(t *testing.T) {
+	for _, args := range [][]string{{"typo"}, {"fs", "typo"}, {"input", "typo"}} {
+		var out bytes.Buffer
+		if err := run(args, nil, &out); err == nil {
+			t.Errorf("accepted %v", args)
+		}
+	}
+}
 
 func TestQueryArguments(t *testing.T) {
 	for _, tc := range []struct {
@@ -29,9 +69,6 @@ func TestQueryArguments(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s %v: got %v, %v; want %v", tc.op, tc.args, got, err, tc.want)
 		}
-	}
-	if _, _, err := parseQuery("rg", []string{"--help"}); !errors.Is(err, flag.ErrHelp) {
-		t.Fatalf("help: %v", err)
 	}
 }
 

@@ -48,7 +48,6 @@ type fsPage struct {
 	Scanned    int
 }
 
-// @spec Text ls consumes directory cursors internally, even when a page has no visible entries.
 func (page fsPage) writeText(out, hints io.Writer, op string, long bool) error {
 	var text strings.Builder
 	var hint string
@@ -103,9 +102,6 @@ func (page fsPage) writeText(out, hints io.Writer, op string, long bool) error {
 			case "rg":
 				fmt.Fprintf(&text, "%s: %s\n", e.Path, strings.Join(strings.Fields(e.Excerpt), " "))
 			}
-		}
-		if op == "tree" && page.Next != "" {
-			hint = "--after " + page.Next
 		}
 	}
 	if _, err := io.WriteString(out, text.String()); err != nil {
