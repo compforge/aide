@@ -120,8 +120,8 @@ test("Unattached Inputs expose searchable text and metadata within the role scop
   assert.throws(() => dir.read("/topics/Example/README.md"), /unavailable/);
 });
 
-test("HTTP FS admits loopback readers with a token and searches only the external Topic view", async t => {
-  const { aide, topic, client } = await fixture(t);
+test("HTTP FS admits loopback readers with a token and searches the external Topic, Person and Output view", async t => {
+  const { aide, topic, client, person } = await fixture(t);
   const token = "fixture-token";
   assert.equal(hasLocalBearer(undefined, "::1", "Bearer undefined"), false);
   assert.equal(hasLocalBearer(token, "192.0.2.1", "Bearer " + token), false);
@@ -134,12 +134,33 @@ test("HTTP FS admits loopback readers with a token and searches only the externa
   const post = (body: object, credential = token) => fetch(`http://127.0.0.1:${address.port}/fs/query`, {
     method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + credential }, body: JSON.stringify(body),
   });
-  await seedNotes(client, topic, [{ id: "external", text: "accepted decision" }]);
+  await seedNotes(client, topic, [{ id: "external", text: "accepted decision", people: [personRef(person)] }]);
   await writeSummary(client, topic, { text: "project overview" });
   const path = "/topics/Example/notes/accepted decision";
   assert.equal((await post({ op: "ls" }, "wrong")).status, 403);
   assert.equal((await post({ op: "write", path })).status, 400);
-  assert.equal((await post({ op: "stat", path: "/persons", followLinks: true })).status, 404);
+  await writeSummary(client, person, { text: "profile overview", people: [personRef(person)] });
+  composeMail(aide.topics.outputStore, "fixture", "report", {
+    topic: resourceRef(topic), topicId: topic.spec.id, target: webAddress("example"), content: { kind: "text", text: "final report" },
+  });
+  for (const hidden of ["/addresses", "/inputs", "/topics/Example/works"]) {
+    assert.equal((await post({ op: "stat", path: hidden, followLinks: true })).status, 404);
+  }
+  for (const [path, expected] of [
+    ["/persons/Lee", "profile overview"], ["/persons/Lee/README.md", "profile overview"],
+    ["/persons/Lee/notes/accepted decision", "accepted decision"],
+    ["/outputs/report", "final report"], ["/topics/Example/report", "final report"],
+  ]) {
+    const response = await post({ op: "read", path });
+    assert.equal(response.status, 200, path);
+    assert.equal((await response.json() as { text: string }).text, expected, path);
+  }
+  for (const [path, query] of [["/outputs", "final report"], ["/persons", "profile overview"]]) {
+    const response = await post({ op: "rg", path, query });
+    assert.equal(response.status, 200);
+    assert.ok((await response.json() as { items: unknown[] }).items.length);
+  }
+  assert.equal((await post({ op: "read", path: "/outputs/report", expectedVersion: "stale" })).status, 409);
   assert.equal((await post({ op: "read", path: "/topics/Example/inputs" })).status, 404);
   const read = await (await post({ op: "read", path })).json() as { text: string; contentVersion: string };
   assert.equal(read.text, "accepted decision");
@@ -179,7 +200,7 @@ test("aidecli reads the authenticated FS from a different cwd and preserves page
     cwd: home, env: { ...process.env, AIDE_HOME: home, AIDE_BASE_URL: "", AIDE_PORT: String(address.port), AIDE_FS_TOKEN: credential },
   });
   const page = async (...args: string[]) => JSON.parse((await run([...args, "--json"])).stdout);
-  assert.equal((await run(["ls", "/"])).stdout, "topics/\n");
+  assert.equal((await run(["ls", "/"])).stdout, "outputs/\npersons/\ntopics/\n");
   assert.ok((await page("ls")).items.some((item: { name: string }) => item.name === "Example"));
   const first = await page("tree", "/topics", "--depth", "2", "--limit", "1");
   assert.ok(first.next);
