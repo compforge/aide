@@ -1,3 +1,4 @@
+import { FSQueryError } from "./fs-error.ts";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
 // A cursor may include a filtered storage key. Keep the continuation
@@ -17,5 +18,5 @@ export function decodeCursor<T>(token: string, binding: string): T {
     decipher.setAAD(Buffer.from(binding));
     decipher.setAuthTag(data.subarray(12, 28));
     return JSON.parse(Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString());
-  } catch { throw new Error("Invalid or expired cursor; restart the query"); }
+  } catch { throw new FSQueryError("invalid", "Invalid or expired cursor; restart the query"); }
 }

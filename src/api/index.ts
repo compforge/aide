@@ -38,6 +38,8 @@ import { usageRoles } from "../../plugins/personal/observation/usage-store.ts";
 import { usageReport, sessionCalls } from "../../plugins/personal/observation/usage.ts";
 import { inputObservation, ObservationQuery } from "./observation.ts";
 import { outputList, outputFilters, outputDetail, outputSession } from "./outputs.ts";
+import { canQueryFS, FSQuerySchema, queryFS } from "./fs.ts";
+import { FSQueryError } from "../host/resource/fs-error.ts";
 import { PushedInputSchema, acceptPushedInput } from "../../plugins/personal/source/push.ts";
 import { inputList, inputFilters, inputDetail } from "./inputs.ts";
 
@@ -110,7 +112,7 @@ function json(response: ServerResponse, status: number, value: unknown): void {
 }
 
 /** Local channel bridge: accept messages/events and let adapters poll the durable outgoing log. */
-export function httpChannel(aide: WebService, log: Logger, settings?: ChannelSettings) {
+export function httpChannel(aide: WebService, log: Logger, settings?: ChannelSettings, fsToken?: string) {
   const receive = bindChannelInput(CHANNELS.web, (input) => aide.receive(input));
   const assets = createWebAssets();
   function listJson(response: ServerResponse, value: { items: unknown[]; total: number; page: number; pageSize: number }, query: string, started: number) {
@@ -385,6 +387,21 @@ export function httpChannel(aide: WebService, log: Logger, settings?: ChannelSet
         response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
           "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" });
         response.end(renderHTML(view)); return;
+      }
+      if (request.method === "POST" && url.pathname === "/fs/query") {
+        if (!canQueryFS(fsToken, request.socket.remoteAddress, request.headers.authorization)) {
+          json(response, 403, { error: "FS access denied" }); return;
+        }
+        const q = FSQuerySchema.safeParse(await body(request));
+        if (!q.success) { json(response, 400, { error: "Invalid FS query", fields: q.error.issues.map(issue => issue.path.join(".")) }); return; }
+        await aide.start();
+        try { json(response, 200, queryFS(aide.topics, q.data)); }
+        catch (error) {
+          if (error instanceof URIError) json(response, 400, { error: "Invalid FS path encoding" });
+          else if (error instanceof FSQueryError) json(response, { invalid: 400, unavailable: 404, changed: 409 }[error.code], { error: error.message });
+          else throw error;
+        }
+        return;
       }
       if (request.method === "POST" && url.pathname === "/inputs") {
         const parsed = PushedInputSchema.safeParse(await body(request));
