@@ -31,6 +31,7 @@ PATH defaults to /topics. Each command prints one JSON response page.
 Connects to 127.0.0.1 on AIDE_PORT (default 7433), or to an HTTPS origin
 set by AIDE_BASE_URL. AIDE_FS_TOKEN is required for FS and for remote Input.
 AIDE_CA_FILE optionally selects a PEM CA bundle for HTTPS verification.
+Defaults can be stored in ~/.aide/cli.json (or $AIDE_HOME/cli.json).
 `
 
 func main() {
