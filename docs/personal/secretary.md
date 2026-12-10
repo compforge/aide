@@ -65,3 +65,7 @@ Gate 保存全局的 15 分钟时钟。每到整刻钟，优先选有 Summary �
 `status.agent.promptTokens` 是当前 Chief session 最近一次普通模型调用的完整输入 token 数，包含缓存读写。默认严格超过 128,000 时，Stow 具备触发条件。它以 Normal 与其他候选共同参选。同一窗口可以有多个空档，每份实测值最多派一次。
 
 运行时接到 Stow 后核对工作窗口、session、预留该观测的 Input 与当前读数，直接调用 Pi compact。Stow 的压缩用量归入 Usage 的辅助调用；投递 Stow 不增加 Curate 工作量。失败保留原读数与此次尝试记录；新的普通调用提供新的观测，压缩成功和会话更换清除旧读数。[Stow 选单](../../plugins/personal/secretary/stow.ts) · [Chief 会话](../../plugins/personal/chief/agent/session.ts)
+
+### 有证据的归位请求
+
+Curate 发现某项材料或整个子树的归属已变化时，用 `request_organization` 指明对象、支持该判断的业务 Input 或 Topic Note，以及可选的建议目的地。Secretary 在工作窗口内按对象派发 `aide:organize`，对象、归属和证据版本共同标识一次复核，派单与登记回执原子完成。Weave 接入的子树携带分组理由，在组织冷却期结束后参加同一选单。Chief 重读事实，整篇 Note 按完整含义归位，Work 按完整职责归位。跨域子树经原 Chief 提升为独立 Topic、Weave 归组、目标 Chief 域内归位完成交接。

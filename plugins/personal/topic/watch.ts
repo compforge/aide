@@ -18,6 +18,7 @@ export function topicWatch(context: PluginContext): Watch {
     update: async ({ oldObject, newObject }) => {
       const a = oldObject as TopicResource, b = newObject as TopicResource;
       if (a.spec.parentRef?.uid !== b.spec.parentRef?.uid || a.status.weaveRevision !== b.status.weaveRevision
+        || !isDeepStrictEqual(a.status.placements, b.status.placements)
         || !isDeepStrictEqual(a.status.notePressure, b.status.notePressure)
         || a.metadata.deletionTimestamp !== b.metadata.deletionTimestamp) return rootRequests(b, a);
       return a.status.execution?.id !== b.status.execution?.id || a.status.lastInputAt !== b.status.lastInputAt

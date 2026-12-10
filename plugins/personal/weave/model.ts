@@ -6,7 +6,7 @@ export const WEAVE_TYPE = { apiVersion: "aide.dev/v1alpha2", kind: "Weave" } as 
 export const WEAVE_NAME = "global";
 const topicVersion = z.object({ uid: z.string(), version: z.string() }).strict();
 export const GroupSchema = z.object({
-  topics: z.array(topicVersion).min(1).max(8), parent: topicVersion.optional(),
+  reason: z.string().trim().min(1).max(2000), topics: z.array(topicVersion).min(1).max(8), parent: topicVersion.optional(),
   people: z.array(PersonRefSchema).optional(), name: z.string().min(1).max(200).optional(), summary: z.string().min(1).max(16000).optional(),
 }).strict().superRefine((group, ctx) => {
   if (!group.parent && (group.topics.length < 2 || !group.name || !group.summary))

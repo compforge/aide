@@ -145,7 +145,7 @@ test("Detaching preserves a subtree, releases its root responsibility and preven
   assert.equal((await readTopicSubtree(f.resources, resourceRef(independent))).length, 2);
   assert.equal((await readTopicSubtree(f.resources, resourceRef(f.root()))).length, 1);
   const weave = await f.resources.create(WEAVE_TYPE, { name: "global", spec: {}, status: {} });
-  await assert.rejects(groupTopics(f.resources, weave, { topics: [{ uid: independent.metadata.uid, version: understandingVersion(independent) }],
+  await assert.rejects(groupTopics(f.resources, weave, { reason: "A shared investigation uses both sources", topics: [{ uid: independent.metadata.uid, version: understandingVersion(independent) }],
     parent: { uid: f.root().metadata.uid, version: understandingVersion(f.root()) } }, 4000), /cooling down/);
 });
 
@@ -306,4 +306,60 @@ test("Moving unclaimed material invalidates its processing cache atomically", as
   const moved = await moveMaterial(f.resources, f.root(), { kind: "Input", id: "pending-move", topicUid: child.metadata.uid, reason: "File" });
   assert.equal((moved.status as import("../plugins/personal/input/model.ts").InputStatus).assess!.topic, undefined);
   assert.equal(f.aide.topics.inputStore.query("unassigned", child.metadata.uid).length, 1);
+});
+
+test("Curate files a cloud-app finding once and the destination Chief resumes the same source subtree", async t => {
+  const f = await fixture(t);
+  const { requestPlacement } = await import("../plugins/personal/topic/placement.ts");
+  const { listInternalCandidates } = await import("../plugins/personal/secretary/reconcile.ts");
+  const { topicPolicy } = await import("../plugins/personal/topic/config.ts");
+  const { routeByRules } = await import("../plugins/personal/route/rules.ts");
+  const { ORGANIZATION_COOLDOWN_MS } = await import("../plugins/personal/weave/config.ts");
+  const context = { resources: f.resources, logger, instance: { config: {} } } as unknown as import("@compforge/aide-plugin").PluginContext;
+  const source = await ensureSourceTopic(f.resources, "cloud-app", "Workplace collaboration");
+  const misplaced = await f.resources.replace(source, { ...source.spec, parentRef: resourceRef(f.root()) }, source.status);
+  const read = () => f.aide.topics.resource(source.spec.id)!;
+  const evidence = await f.input("workplace-design");
+  const finding = { kind: "Topic" as const, id: source.metadata.uid, evidenceId: evidence.metadata.name,
+    reason: "The collaboration flow uses cloud-app workbench design", target: "AgentSphere workbench" };
+  const request = await requestPlacement(f.aide.personal.store, f.root(), finding);
+  assert.deepEqual(await requestPlacement(f.aide.personal.store, f.root(), finding), request);
+  const dispatch = async (actor: TopicResource, since: string) => {
+    const agenda = await listInternalCandidates(context, actor, topicPolicy(), false);
+    const candidate = agenda.candidates.find(c => c.createdAt === since);
+    assert.ok(candidate);
+    const input = await candidate.dispatch();
+    assert.equal(input?.spec.observation?.trigger, "placement_review");
+    return input!;
+  };
+  const organize = await dispatch(f.root(), request.dueAt);
+  assert.equal((organize.spec.observation!.facts as typeof request).target, finding.target);
+  assert.ok((await requestPlacement(f.aide.personal.store, f.root(), finding)).dispatchedAt);
+  // The old Chief releases the misplaced subtree after its maintenance Input has been handled.
+  const { deliverInput } = await import("./input-state-fixture.ts");
+  await deliverInput(f.resources, f.root(), "chief", organize.metadata.name);
+  const independent = await moveTopic(f.resources, f.root(), { uid: misplaced.metadata.uid, parentUid: null, reason: finding.reason });
+  const destination = await f.aide.topics.ensure("AgentSphere");
+  const weave = await f.resources.create(WEAVE_TYPE, { name: "global", spec: {}, status: {} });
+  const now = Date.now;
+  let clock = now() + ORGANIZATION_COOLDOWN_MS + 1000;
+  Date.now = () => clock;
+  try {
+    await groupTopics(f.resources, weave, { topics: [{ uid: independent.metadata.uid, version: understandingVersion(independent) }],
+      parent: { uid: destination.metadata.uid, version: understandingVersion(destination) }, reason: finding.reason }, 4000);
+    const received = read().status.placements![source.metadata.uid]!;
+    assert.equal(received.ownerUid, destination.metadata.uid);
+    assert.equal(received.reason, finding.reason);
+    clock += ORGANIZATION_COOLDOWN_MS + 1000;
+    const destinationChief = await f.resources.patchStatus(f.aide.topics.resource("AgentSphere")!, { execution: { id: "workbench-chief", startedAt: new Date().toISOString() } });
+    const workbench = await createChildTopic(f.resources, destinationChief, { name: "Workbench", reason: "Workbench features" }, "workbench");
+    const filing = await dispatch(destinationChief, received.dueAt);
+    await deliverInput(f.resources, destinationChief, "workbench-chief", filing.metadata.name);
+    await moveTopic(f.resources, f.aide.topics.resource("AgentSphere")!, { uid: source.metadata.uid, parentUid: workbench.metadata.uid, reason: "Workbench collaboration" });
+    const input = await f.aide.topics.submit("next-collaboration", { origin: "source", originId: "fixture", topicKey: "cloud-app", text: "The collaboration change shipped" });
+    await routeByRules(context, input);
+    const routed = f.aide.topics.inputStore.get("next-collaboration")!;
+    assert.equal(routed.status.topic?.uid, source.metadata.uid);
+    assert.equal(routed.status.assess?.topic?.uid, destination.metadata.uid);
+  } finally { Date.now = now; }
 });

@@ -185,7 +185,7 @@ test("a long Summary splits into three readable parts and organizes into an exis
   assert.throws(() => weaveDir.read(".", 0, snapshot.contentVersion), /version changed/);
   const peer = await f.aide.topics.ensure("independent");
   const weave = await f.resources.create<Record<string, never>, WeaveStatus>(WEAVE_TYPE, { name: "global", spec: {}, status: {} });
-  await assert.rejects(groupTopics(f.resources, weave, {
+  await assert.rejects(groupTopics(f.resources, weave, { reason: "A shared investigation uses both sources",
     topics: [{ uid: f.root.metadata.uid, version: snapshot.contentVersion }],
     parent: { uid: peer.metadata.uid, version: weaveDir.read("/topics/" + (peer.spec.name ?? peer.spec.id)).contentVersion },
   }, 4000), /understanding changed/);
@@ -1001,4 +1001,32 @@ test("window expiry preserves pending Notes without forcing a final curation", a
   assert.equal((await selectChiefIntake(f.context, f.read(), policy)).intake, undefined);
   await f.resources.patchStatus(f.read(), { lastInputAt: new Date().toISOString() });
   assert.equal((await selectChiefIntake(f.context, f.read(), policy)).intake?.inputs[0]?.spec.origin, "aide:curate");
+});
+
+test("Environment-specific Ongoing follows its complete responsibility and its original appointment", async t => {
+  const f = await setup(t);
+  const { createChildTopic } = await import("../plugins/personal/topic/organize.ts");
+  const { moveOngoing } = await import("../plugins/personal/ongoing/service.ts");
+  const env = await createChildTopic(f.resources, f.read(), { name: "test", reason: "Track test environment workloads" }, "test");
+  const rootUid = f.read().metadata.uid;
+  const cross = await f.aide.work("knowledge").create({ kind: "ongoing", title: "kubevpn across environments" });
+  const matter = await f.aide.work("knowledge").create({ kind: "ongoing", topicUid: env.metadata.uid, title: "wiki-worker recovery", progress: "Awaiting readiness" });
+  assert.equal(cross.topic.uid, rootUid);
+  assert.equal(matter.topic.uid, env.metadata.uid);
+  const read = () => readOngoing(f.resources, f.read(), matter.id);
+  const args = { id: matter.id, topicUid: rootUid, reason: "Follow the responsibility shared by two environments" };
+  const policy = topicPolicy();
+  const due = Date.parse(matter.checkAt!);
+  const pending = await prepareOngoingCheck(f.context, await read(), policy, due);
+  assert.ok(pending?.input);
+  await assert.rejects(moveOngoing(f.resources, f.read(), { ...args, version: (await read()).metadata.resourceVersion }), /pending followup/);
+  await deliverInput(f.resources, f.read(), "live", pending.input.metadata.name);
+  const before = await read();
+  await assert.rejects(moveOngoing(f.resources, f.read(), { ...args, version: matter.version }), /version changed/);
+  const moved = await moveOngoing(f.resources, f.read(), { ...args, version: before.metadata.resourceVersion });
+  assert.equal(moved.metadata.uid, matter.uid);
+  assert.deepEqual(moved.spec, { ...before.spec, topic: resourceRef(f.read()) });
+  assert.deepEqual(moved.status, { ...before.status, organization: moved.status.organization });
+  assert.equal((await moveOngoing(f.resources, f.read(), args)).metadata.resourceVersion, moved.metadata.resourceVersion);
+  assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.observation?.ongoingUid === matter.uid).length, 1);
 });

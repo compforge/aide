@@ -33,7 +33,7 @@ export class OngoingInputUnavailable extends Error {
 }
 
 export type WorkDefinition = z.infer<typeof WorkDefinitionSchema>;
-type OngoingDefinition = { kind: "ongoing"; title: string; progress?: string; question?: string; checkAt?: string };
+type OngoingDefinition = { kind: "ongoing"; topicUid?: string; title: string; progress?: string; question?: string; checkAt?: string };
 const decisionText = z.string().trim().min(1).max(32000);
 const appendMaterial = z.object({ id: z.string().min(1).optional(), text: decisionText.optional() }).strict()
   .refine(input => input.id !== undefined || input.text !== undefined, "Supply input.id or input.text");

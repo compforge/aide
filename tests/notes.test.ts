@@ -285,7 +285,7 @@ test("Weave grouping rejects Note-only changes between review and commit", async
     await f.upsert({ nature: "semantic", text: "Evidence arrived after review" }, "weave-race");
     return f.resources.commit(writes);
   } };
-  await assert.rejects(groupTopics(race, weave, {
+  await assert.rejects(groupTopics(race, weave, { reason: "A shared investigation uses both sources",
     topics: [{ uid: root.metadata.uid, version: understandingVersion(root) }],
     parent: { uid: parent.metadata.uid, version: understandingVersion(parent) },
   }, 4000), /understanding changed/);

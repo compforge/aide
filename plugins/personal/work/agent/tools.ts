@@ -36,13 +36,14 @@ export function workTools(work: WorkService): ToolDefinition[] {
       async execute(callId, { text }, signal) { signal?.throwIfAborted(); return result(await work.createInput(text, callId)); },
     }),
     tool({ name: "upsert_work", label: "Maintain work",
-      description: "Create a delegated Task or Routine, or create/update an Ongoing for one evolving matter that needs continued follow-up. Look up existing Work first. To create a Task or Routine, supply title, instruction and trigger (null for Task; a cron or event trigger for Routine). For a Routine use sourceId for supporting material. To create an Ongoing, supply title, omit instruction and trigger, and optionally set progress, question and checkAt. sourceId identifies the Note, Work or business Input supporting creation. For an Ongoing created from a business Input, supply its inputId. For a Task supply its business inputId or a sourceId supporting a new Chief decision. To update Ongoing supply workId and version from read_work; outcome closes it, checkAt=null clears its timer. Append new material to any Work and control requests to delegated Work with append_input.",
-      parameters: Type.Object({ kind: workKindField, title: Type.Optional(workDefinitionFields.title), workId: Type.Optional(id), version: Type.Optional(id),
+      description: "Create a delegated Task or Routine, or create/update an Ongoing for one evolving matter that needs continued follow-up. Look up existing Work first. To create a Task or Routine, supply title, instruction and trigger (null for Task; a cron or event trigger for Routine). For a Routine use sourceId for supporting material. To create an Ongoing, supply title, omit instruction and trigger, and optionally choose a descendant topicUid covering the entire responsibility, or set progress, question and checkAt. sourceId identifies the Note, Work or business Input supporting creation. For an Ongoing created from a business Input, supply its inputId. For a Task supply its business inputId or a sourceId supporting a new Chief decision. To update Ongoing supply workId and version from read_work; outcome closes it, checkAt=null clears its timer. Append new material to any Work and control requests to delegated Work with append_input.",
+      parameters: Type.Object({ kind: workKindField, topicUid: Type.Optional(id), title: Type.Optional(workDefinitionFields.title), workId: Type.Optional(id), version: Type.Optional(id),
         instruction: Type.Optional(workDefinitionFields.instruction), trigger: Type.Optional(workDefinitionFields.trigger), inputId: Type.Optional(id), sourceId: Type.Optional(id),
         progress: Type.Optional(id), question: Type.Optional(Type.Union([id, Type.Null()])), outcome: Type.Optional(id),
         checkAt: Type.Optional(Type.Union([Type.String({ format: "date-time" }), Type.Null()])) }, { additionalProperties: false }),
-      async execute(callId, { kind, title, workId, version, inputId, sourceId, instruction, trigger, progress, question, outcome, checkAt }, signal) {
+      async execute(callId, { kind, topicUid, title, workId, version, inputId, sourceId, instruction, trigger, progress, question, outcome, checkAt }, signal) {
         signal?.throwIfAborted();
+        if (topicUid && (kind !== "ongoing" || workId)) throw new Error("topicUid applies only to new Ongoing matters");
         if (workId) {
           if (kind !== "ongoing" || !version || inputId || sourceId || instruction || trigger !== undefined) throw new Error("Updating requires an Ongoing workId and version");
           return result(await work.updateOngoing(workId, version, { title, progress, question, outcome, checkAt }, callId));
@@ -52,7 +53,7 @@ export function workTools(work: WorkService): ToolDefinition[] {
         const sourceUid = source?.uid;
         if (kind === "ongoing") {
           if (instruction !== undefined || trigger !== undefined || checkAt === null || question === null) throw new Error("Invalid initial Ongoing plan");
-          return result(await work.create({ kind, title, progress, question, checkAt }, inputId ?? source?.inputId, callId, sourceUid));
+          return result(await work.create({ kind, title, topicUid, progress, question, checkAt }, inputId ?? source?.inputId, callId, sourceUid));
         }
         if (progress !== undefined || question !== undefined || checkAt !== undefined) throw new Error("Only Ongoing accepts progress, question or checkAt");
         if (!instruction || trigger === undefined) throw new Error("Task and Routine require instruction and trigger");

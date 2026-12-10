@@ -63,3 +63,5 @@ Secretary 在所属领域工作窗口内、Chief 空闲时，根据 nextCheckAt 
 Chief 在业务 Input 或跟进轮次中调用 `ask_me({ workId, text })` 发起私聊问询。跟进 Input 指向 Ongoing，Chief 先读最新情况。同轮改题时先完成 upsert_work，再按新问题提问。写入 Output 时检查执行、事项归属、开放状态与问题是否在提交期间改变。Output 记录 Work 和触发材料，重复提交复用原 Output，实际发送沿用 Person 频控。
 
 Me 可以在 Web Gate 的 Work 列表里打开任一开放事项，补充最新进展、结论或对问询的答复。提交将原文作为用户 Input 追加到事项，Secretary 通知所属领域的 Chief。Chief 根据补充更新进展或记录结论并关闭。
+
+创建 Ongoing 时可传 `topicUid` 选择当前领域内承接完整职责的子题。省略时挂在当前 Chief；writer 保留实际执行者。Organize 用 `move_work` 调整 Ongoing 的归属，沿用同一 UID、进展、来源、结案记录和预约时间。已派发预约的 Ongoing 等当前回执处理后再移动。

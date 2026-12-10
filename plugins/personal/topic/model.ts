@@ -10,13 +10,14 @@ export const GATE_TOPIC_ID = "gate";
 export interface TopicSpec { maxNotes?: number; address?: import("../address/model.ts").AddressRef; id: string; name?: string; default?: boolean; review?: TopicReview;
   people?: import("../person/model.ts").PersonRefs; topicKey?: string; parentRef?: ResourceRef & { uid: string } }
 export interface TopicStatus extends ResourceContext {
-  weaveReview?: { version: string; at: string };
+  weaveReview?: { version: string; at: string; reason?: string };
   notePressure?: import("../note/pressure.ts").NotePressure;
   reclamation?: { version: string; reason: string; writer: NonNullable<import("../note/model.ts").NoteStatus["writer"]> };
   assignmentRefresh?: { version: string; cursor: string; complete: boolean };
   conditions?: import("../conditions.ts").Condition[];
   organization?: import("./ref.ts").Organization;
   lastInputAt?: string;
+  placements?: Record<string, import("./ref.ts").Placement>;
   organizeSince?: string;
   /** The first outstanding structure change and its acknowledgement survive Input retention. */
   weaveSince?: string;
@@ -26,7 +27,7 @@ export interface TopicStatus extends ResourceContext {
   agent?: import("@compforge/aide-plugin").AgentStatus & { promptTokens?: number; stowSince?: string; stowInputId?: string };
   chiefWorkload?: import("./workload.ts").ChiefWorkload;
   /** Secretary retains request identity and no-progress backoff independently of Input retention. */
-  maintenanceChecks?: Partial<Record<"aide:curate" | "aide:organize" | "material_distribution", { checkedAt: string; fingerprint: string; attempts: number }>>;
+  maintenanceChecks?: Partial<Record<"aide:curate" | "aide:organize" | "material_distribution" | "placement_review", { checkedAt: string; fingerprint: string; attempts: number }>>;
   yieldToInput?: boolean;
   summaryCheckAt?: string;
   reviewCheckedAt?: string | null;

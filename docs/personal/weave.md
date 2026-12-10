@@ -43,7 +43,7 @@ spec 为空对象；enabled、maxRoots、检查间隔、候选批量等策略来
 
 ### Status
 
-agent / execution 保存本轮原生会话与执行；nextAt / lastRunAt 保存检查计划与最近启动时间；Topic.status.weaveReview 保存各自已展示的候选版本和检查时间，Weave 不保存随目录增长的全局回执表。候选版本包含视图契约，旧的检查结果不能替代当前主题事实。
+agent / execution 保存本轮原生会话与执行；nextAt / lastRunAt 保存检查计划与最近启动时间；Topic.status.weaveReview 保存明确决定维持独立的候选版本、理由和检查时间，Weave 不保存随目录增长的全局回执表。候选版本包含视图契约，旧的检查结果不能替代当前主题事实。
 
 ## Reconciler
 
@@ -53,9 +53,9 @@ Weave Agent 判断关联价值，Controller 负责有界候选、扫描覆盖和
 
 每轮使用新的原生会话，当前知识来自 Topic CRD，各主题回执保存在 Topic.status.weaveReview；上轮会话只保留为执行证据，不承接下一批判断，避免历史压缩把旧规则和过期目录固化成约束。失败后的下一批同样读取当前资源，已生效的父子关系参与候选筛选。
 
-每轮通过 weaveRoot 索引读取至多 maxRoots+1 个 domain Topic 判断压力，通过 weavePending 有序索引读取至多 40 个候选；需要压力复查时再取至多 batchSize 个最久已检查的 domain Topic。成功只更新实际提供给推理的 Topic 回执，旧版本回执不会覆盖并发产生的新认识。调度不全量遍历目录。maxRoots 上限为 999，与单页 1000 上限一致。
+每轮通过 weaveRoot 索引读取至多 maxRoots+1 个 domain Topic 判断压力，通过 weavePending 有序索引读取至多 40 个候选；需要压力复查时再取至多 batchSize 个最久已检查的 domain Topic。keep_domain 逐项确认已判断的候选，按 reviewVersion 校验；未判断的候选继续参与选单，旧版本回执不会覆盖并发产生的新认识。调度不全量遍历目录。maxRoots 上限为 999，与单页 1000 上限一致。
 
-本轮上下文的 rootCount 在 rootCountExact 为 false 时仅为下界，pendingCount 仅为本页可处理数，candidates 是实际展示集，每项带有可直接打开的 `/topics/<name>` 路径。一条待检查候选也可以查找批外已有 domain Topic 并挂入其中，已有子节点的 domain Topic 可以继续组织。检查结果绑定候选视图契约与 Topic 认识版本；契约改变时，旧结果失效一次，存量主题重新获得检查机会。正常结束只确认本批已检查，不代表已经归组或达到数量目标。超过软目标时，已检查且未变化的 domain Topic 在 reviewIntervalMs 后重新获得检查机会；近期独立的子树保留 15 分钟观察期，归组时读取其拆分原因。已有父主题仍可继续接纳相关 domain Topic。
+本轮上下文的 rootCount 在 rootCountExact 为 false 时仅为下界，pendingCount 仅为本页可处理数，candidates 是实际展示集，每项带有可直接打开的 `/topics/<name>` 路径。一条待检查候选也可以查找批外已有 domain Topic 并挂入其中，已有子节点的 domain Topic 可以继续组织。检查结果绑定候选视图契约与 Topic 认识版本；契约改变时，旧结果失效一次，存量主题重新获得检查机会。批次结束时，实际提交的 keep_domain 回执与 group_topics 的父子关系分别记录决策。超过软目标时，已检查且未变化的 domain Topic 在 reviewIntervalMs 后重新获得检查机会；近期独立的子树保留 15 分钟观察期，归组时读取其拆分原因。已有父主题仍可继续接纳相关 domain Topic。
 
 主题树与 Chief 接管见 [Topic](README.md#角色与协作)。Weave 归组保留 Input 的当前归属，主题关系不产生通信目的地或外发授权。认识吸收和静默回收分别由 Topic / Chief 与生命周期协调负责，Weave 不替代它们。
 
@@ -63,7 +63,7 @@ Weave Agent 判断关联价值，Controller 负责有界候选、扫描覆盖和
 
 Weave 的 Reconcile 按周期或 domain Topic 数量压力选择有界候选，再触发 Weave Agent。默认 maxRoots=20、reviewIntervalMs=3600000、intervalMs=300000、batchSize=12，压力触发的调用间隔至少为 min(30000, intervalMs)。每轮最多分组一次。
 
-扫描进度按 Topic UID 保存实际展示的名称/summary 与候选视图契约版本和检查时间；Note 单独变化不使已检查的版本失效。未检查的 Topic 优先，已变化的 Topic 按上次检查时间轮转；单个 Topic 的变化不重置其它进度。lastInputAt 只影响静默排序，不使已检查的认识失效。字符预算截掉的候选留给后续扫描。执行失败也保留检查资格。检查期间认识发生变化的 Topic 会再次进入候选，离开 domain Topic 集合的记录被清理。
+扫描进度按 Topic UID 保存明确判断时的候选版本、理由和检查时间；Note 单独变化不使已检查的版本失效。未检查的 Topic 优先，已变化的 Topic 按上次检查时间轮转；单个 Topic 的变化不重置其它进度。lastInputAt 只影响静默排序，不使已检查的认识失效。字符预算截掉的候选留给后续扫描。中断前成功提交的逐项决定可以回查，余下候选继续参与选单。检查期间认识发生变化的 Topic 会再次进入候选，离开 domain Topic 集合的记录被清理。
 
 ## Agent
 
@@ -98,7 +98,7 @@ Weave 通过 Aide FS 比较分支，把候选放回现有 Topic 树中判断。�
 
 ### 当前操作：组织 Topic 关系
 
-`group_topics` 支持将 1–8 个 domain Topic 挂到已有 domain Topic，或为 2–8 个 domain Topic 创建共同父 Topic。已有父节点保留名称、认识和 review 开关；新父节点使用默认 review 配置和 Weave 提供的综合认识。Default 不参与分组。
+`group_topics` 支持将 1–8 个 domain Topic 挂到已有 domain Topic，或为 2–8 个 domain Topic 创建共同父 Topic。已有父节点保留名称、认识和 review 开关；新父节点使用默认 review 配置和 Weave 提供的综合认识。Default 不参与分组。分组理由说明共同办理的事项及可复用的事实、方法或职责，记录在 organization.reason。新父题按稳定职责命名。接入的子树在冷却结束后进入目标域的 organize 选单。
 
 Input、Task、Routine 通过 status.topic 保存当前归属。初次路由确定 Input 归属，Chief 创建 Work 时使用自己的 Topic；空闲整理可在树内调整归属。domain Topic 只表示当前处理入口。例如 topic1 的 Chief 因 input1 创建 task1，二者都留在 topic1；topic1 挂到 topic2 后，topic2 的 Chief 根据 topic1 的新 Input 创建 task2，task2 属于 topic2。父 Chief 可以查看、操作子树已有 Work，并在 Work 空闲时调整其归属。
 

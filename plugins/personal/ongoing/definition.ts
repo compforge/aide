@@ -3,7 +3,7 @@ import type { ResourceDefinition, ResourceValidationContext } from "@compforge/a
 import { equalResourceValue } from "../../../src/resource/value.ts";
 import { requireContentWriter } from "../context-write.ts";
 import { INPUT_TYPE, type InputSpec, type InputStatus } from "../input/model.ts";
-import { requireProcessingRoot, requireTopic } from "../topic/ownership.ts";
+import { requireOrganization, requireProcessingRoot, requireTopic } from "../topic/ownership.ts";
 import { nextCheckAfterRetention, nextCheckAfterDelivery, ONGOING_TYPE, OngoingSpecSchema, OngoingStatusSchema, followupInputId, type OngoingResource, type OngoingSpec, type OngoingStatus } from "./model.ts";
 
 function validateMatter(matter: OngoingResource, context: ResourceValidationContext) {
@@ -46,7 +46,17 @@ export const OngoingDefinition: ResourceDefinition<OngoingSpec, OngoingStatus> =
           throw new Error("Ongoing check receipt must match the scheduled Input");
         return;
       }
-      if (before.status.closure || !equalResourceValue(before.spec.topic, after.spec.topic)
+      if (!equalResourceValue(before.spec.topic, after.spec.topic)) {
+        const change = after.status.organization;
+        if (before.status.followupInputId || !change || change.fromUid !== before.spec.topic.uid || change.toUid !== after.spec.topic.uid
+          || !equalResourceValue({ ...before.spec, topic: after.spec.topic }, after.spec)
+          || !equalResourceValue({ ...before.status, organization: change }, after.status))
+          throw new Error("Ongoing move must preserve its plan and wait for the pending followup");
+        requireOrganization(change, context, [requireTopic(before.spec.topic, context), requireTopic(after.spec.topic, context)]);
+        return;
+      }
+      if (!equalResourceValue(before.status.organization, after.status.organization)) throw new Error("Organization requires an ownership change");
+      if (before.status.closure
         || before.spec.initialInputId !== after.spec.initialInputId || before.spec.sourceUid !== after.spec.sourceUid)
         throw new Error("Ongoing is closed or its origin changed");
       const revised = before.status.nextCheckAt !== after.status.nextCheckAt || before.spec.question !== after.spec.question || !!after.status.closure;

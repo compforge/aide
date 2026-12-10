@@ -27,7 +27,7 @@ import type { PluginContext } from "@compforge/aide-plugin";
 import { Aide } from "../src/app.ts";
 import { fakeOptions } from "./fake-harness.ts";
 import { WEAVE_TYPE, type WeaveStatus } from "../plugins/personal/weave/model.ts";
-import { groupTopics } from "../plugins/personal/weave/service.ts";
+import { groupTopics, keepDomain } from "../plugins/personal/weave/service.ts";
 import { TOPIC_TYPE, type TopicResource } from "../plugins/personal/topic/model.ts";
 import { ensureSourceTopic, summaryVersion, topicPath, understandingVersion } from "../plugins/personal/topic/tree.ts";
 import { reconcileChief } from "../plugins/personal/chief/reconcile.ts";
@@ -46,7 +46,7 @@ function fixture(t: { after(fn: () => Promise<void>): void }) {
   const weave = async () => (await resources.get<Record<string, never>, WeaveStatus>({ ...WEAVE_TYPE, namespace: "v1", name: "global" }))!;
   const initialize = () => resources.create(WEAVE_TYPE, { name: "global", spec: {}, status: {} });
   const refresh = (t: TopicResource) => aide.topics.resource(t.spec.id)!;
-  const group = async (...topics: TopicResource[]) => groupTopics(resources, await weave(), {
+  const group = async (...topics: TopicResource[]) => groupTopics(resources, await weave(), { reason: "A shared investigation uses both sources",
     topics: topics.map(t => ({ uid: t.metadata.uid, version: understandingVersion(refresh(t)) })), name: "Shared subject", summary: "Preserved child findings",
   }, 4000);
   const input = async (id: string, key: string) => {
@@ -60,7 +60,10 @@ function fixture(t: { after(fn: () => Promise<void>): void }) {
     for (const topic of aide.topics.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE))
       if (entries[topic.metadata.uid]) await resources.patchStatus(topic, { weaveReview: entries[topic.metadata.uid] });
   };
-  return { aide, resources, context, weave, initialize, refresh, group, input, reviewed, mark };
+  const keep = async (batch: { candidates: { uid: string; reviewVersion: string }[] }) => {
+    for (const candidate of batch.candidates) await keepDomain(resources, await weave(), candidate.uid, candidate.reviewVersion, "Independent responsibility");
+  };
+  return { keep, aide, resources, context, weave, initialize, refresh, group, input, reviewed, mark };
 }
 
 test("Weave reparents a running Chief immediately; materials and old Work stay while new Work belongs to the new root", async t => {
@@ -73,7 +76,7 @@ test("Weave reparents a running Chief immediately; materials and old Work stay w
   const execution: any = { executionId: "old-chief", withContext() { return this; }, verbs: { action: continueTopicSession, async harness(args: any) {
     if (args.operation === "create") return { state: "success", value: { outcome: "accepted" }, agent: { harness: "chief", sessionId: "native-a" } };
     task1 = (await f.aide.work(a.spec.id).create(definition, "first")).id;
-    await groupTopics(f.resources, await f.weave(), { topics: [{ uid: a.metadata.uid, version: understandingVersion(f.refresh(a)) }],
+    await groupTopics(f.resources, await f.weave(), { reason: "A shared investigation uses both sources", topics: [{ uid: a.metadata.uid, version: understandingVersion(f.refresh(a)) }],
       parent: { uid: b.metadata.uid, version: understandingVersion(f.refresh(b)) } }, 4000);
     assert.equal(f.refresh(a).status.execution?.id, "old-chief");
     assert.equal(f.refresh(a).spec.parentRef?.uid, b.metadata.uid);
@@ -117,7 +120,7 @@ test("Weave reparents a running Chief immediately; materials and old Work stay w
 test("Weave rejects stale understanding and cycles but does not wait for uncertain Chief effects", async t => {
   const f = fixture(t); await f.initialize();
   const a = await ensureSourceTopic(f.resources, "a", "A"), b = await ensureSourceTopic(f.resources, "b", "B");
-  const stale = { topics: [a, b].map(t => ({ uid: t.metadata.uid, version: understandingVersion(t) })), name: "Shared", summary: "Old facts" };
+  const stale = { reason: "Shared investigation", topics: [a, b].map(t => ({ uid: t.metadata.uid, version: understandingVersion(t) })), name: "Shared", summary: "Old facts" };
   await patchSummary(f.resources, f.refresh(a), { summary: "A late finding", lastError: "Inspect prior effects" });
   await assert.rejects(groupTopics(f.resources, await f.weave(), stale, 4000), /understanding changed/);
   await f.group(a, b);
@@ -163,7 +166,7 @@ test("Nested Weave preserves the full path and propagates Input activity through
   const c = await ensureSourceTopic(f.resources, "c", "C");
   const grouped = f.aide.topics.resource(parent.id)!;
   await assert.rejects(f.group(grouped, c), /Topic name already exists under this parent/);
-  await groupTopics(f.resources, await f.weave(), { name: "Combined subject", summary: "Combined evidence",
+  await groupTopics(f.resources, await f.weave(), { reason: "A shared investigation uses both sources", name: "Combined subject", summary: "Combined evidence",
     topics: [grouped, c].map(t => ({ uid: t.metadata.uid, version: understandingVersion(t) })) }, 4000);
   const input = await f.input("fresh", "a");
   const all = await f.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE);
@@ -213,6 +216,7 @@ test("Weave advances only the bounded snapshot and retries interrupted analysis"
     if (args.operation === "close") return { state: "success", value: { outcome: "accepted" } };
     if (fail) throw newHarnessError("harness_execution_failed", "interrupted");
     const batch = JSON.parse(args.prompt.split("\n").at(-1));
+    await f.keep(batch);
     batch.candidates.forEach((item: any) => seen.add(item.uid));
     return { state: "success", value: { result: { stopReason: "end_turn" } } };
   } } };
@@ -306,7 +310,7 @@ test("Weave retains independent child Notes without copying them into the parent
     assert.equal("version" in page.items[0]!, false, "Discovery cannot supply a version that omits unread Notes");
   }
   const currentB = f.aide.topics.resource("noted-b")!;
-  const grouped = await groupTopics(f.resources, await f.weave(), { name: "Shared", summary: "Durable", topics: [currentA, currentB].map(t => ({ uid: t.metadata.uid, version: understandingVersion(t, notes(f.aide.topics.resources, t.metadata.uid, "subject")) })) }, 4000);
+  const grouped = await groupTopics(f.resources, await f.weave(), { reason: "A shared investigation uses both sources", name: "Shared", summary: "Durable", topics: [currentA, currentB].map(t => ({ uid: t.metadata.uid, version: understandingVersion(t, notes(f.aide.topics.resources, t.metadata.uid, "subject")) })) }, 4000);
   const parent = f.aide.topics.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE).find(t => t.metadata.uid === grouped.parentUid)!;
   assert.equal(summaryText(f.aide.topics.resources, parent), "Durable");
   assert.equal(notes(f.aide.topics.resources, parent.metadata.uid, "subject").length, 0);
@@ -335,6 +339,7 @@ test("Weave replaces legacy checks and sessions without repeatedly resetting cov
     if (args.operation === "create") return { state: "success", value: { outcome: "accepted" }, agent: { harness: "weave", sessionId: `fresh-${++created}` } };
     assert.equal(args.sessionId, `fresh-${created}`);
     prompts.push(JSON.parse(args.prompt.split("\n").at(-1)));
+    await f.keep(prompts.at(-1));
     return { state: "success", value: { result: { stopReason: "end_turn" } } };
   } } };
   for (let i = 0; i < 3; i++) {
@@ -373,7 +378,7 @@ test("Weave distinguishes a single candidate from its catalog and extends an exi
     const found = new NodeDirectory(f.aide.personal.store, "weave", candidate).find("/topics", { name: "Shared subject", depth: 1 });
     assert.equal(found.next, null);
     assert.deepEqual(found.items.map(c => c.uid), [parent.metadata.uid]);
-    await groupTopics(f.resources, await f.weave(), { topics: [{ uid: candidate.metadata.uid, version: understandingVersion(f.refresh(candidate)) }],
+    await groupTopics(f.resources, await f.weave(), { reason: "A shared investigation uses both sources", topics: [{ uid: candidate.metadata.uid, version: understandingVersion(f.refresh(candidate)) }],
       parent: { uid: parent.metadata.uid, version: understandingVersion(f.refresh(parent), notes(f.aide.topics.resources, parent.metadata.uid, "subject")) } }, 4000);
     return { state: "success", value: { result: { stopReason: "end_turn" } } };
   } } };
@@ -415,6 +420,7 @@ test("Weave revisits unchanged roots above its soft target without spinning betw
     if (args.operation === "close") return { state: "success", value: { outcome: "accepted" } };
     if (args.operation === "create") return { state: "success", value: { outcome: "accepted" }, agent: { harness: "weave", sessionId: "pressure" } };
     prompts.push(JSON.parse(args.prompt.split("\n").at(-1)));
+    await f.keep(prompts.at(-1));
     return { state: "success", value: { result: { stopReason: "end_turn" } } };
   } } };
   await reconcile(execution, await f.weave());
@@ -475,7 +481,7 @@ test("Weave does not list the full Topic catalog before or after a review", asyn
   } } };
   await reconcile(execution, await f.weave());
   assert.deepEqual(pages, [{ index: "weaveRoot", count: 21 }, { index: "weavePending", count: 40 }]);
-  assert.equal(Object.keys(f.reviewed()).length, 12);
+  assert.equal(Object.keys(f.reviewed()).length, 0, "finishing the batch alone does not acknowledge candidates");
 });
 
 test("Weave keyword search advances across empty index pages and matches summary text", async t => {
@@ -509,7 +515,7 @@ test("Weave FS evidence fences changed Notes at read continuation and grouping",
   await seedNotes(f.resources, a, [{ id: "new", text: "Changed since inspection" }]);
   assert.throws(() => dir.read("/topics/A", 0, first.contentVersion), /version changed/);
   assert.ok(dir.read("/topics/A").text.includes("Changed since inspection"));
-  await assert.rejects(groupTopics(f.resources, await f.weave(), {
+  await assert.rejects(groupTopics(f.resources, await f.weave(), { reason: "A shared investigation uses both sources",
     topics: [{ uid: a.metadata.uid, version: first.contentVersion }],
     parent: { uid: b.metadata.uid, version: parent.contentVersion },
   }, 4000), /understanding changed/);

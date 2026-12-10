@@ -3,13 +3,14 @@ import { isDomainTopic } from "../topic/boundary.ts";
 import { prepareSummary } from "../note/summary.ts";
 import { readNotes } from "../note/query.ts";
 import { commitStatus } from "../status.ts";
-import { separationCoolingDown } from "./config.ts";
+import { ORGANIZATION_COOLDOWN_MS, separationCoolingDown } from "./config.ts";
 import { randomUUID } from "node:crypto";
 import type { ResourceClient } from "@compforge/aide-plugin";
 import { digest } from "../identity.ts";
 import { TOPIC_TYPE, type TopicResource, type TopicSpec, type TopicStatus } from "../topic/model.ts";
 import { understandingVersion } from "../topic/tree.ts";
 import { resourceRef } from "../input/state.ts";
+import { candidateVersion } from "./candidates.ts";
 import { GroupSchema, type WeaveResource } from "./model.ts";
 
 /**
@@ -49,10 +50,13 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
       ...prepared.writes,
       ...children.map(resource => {
         return { operation: "replace" as const, resource, spec: { ...resource.spec, parentRef: resourceRef(parent) },
-        status: { ...resource.status, reviewCheckedAt: null, idleReviewCount: 0, idleReviewReset: null, organization: { at: new Date().toISOString(), actorUid: weave.metadata.uid,
-          reviewedVersion: versions.get(resource.metadata.uid), toUid: parent.metadata.uid, reason: `Weave grouped under ${parent.spec.name ?? parent.spec.id}` } } };
+        status: { ...resource.status, placements: { ...resource.status.placements, [resource.metadata.uid]: {
+          kind: "Topic", id: resource.spec.id, uid: resource.metadata.uid, ownerUid: parent.metadata.uid,
+          reason: group.reason, evidenceId: resource.metadata.uid, fingerprint: digest([resource.metadata.uid, parent.metadata.uid, resource.metadata.resourceVersion]),
+          dueAt: new Date(Date.now() + ORGANIZATION_COOLDOWN_MS).toISOString() } }, reviewCheckedAt: null, idleReviewCount: 0, idleReviewReset: null, organization: { at: new Date().toISOString(), actorUid: weave.metadata.uid,
+          reviewedVersion: versions.get(resource.metadata.uid), toUid: parent.metadata.uid, reason: group.reason } } };
       }),
-      { operation: "patchStatus", resource: parent, patch: { organization: { at: new Date().toISOString(), actorUid: weave.metadata.uid, ...(group.parent ? { reviewedVersion: versions.get(parent.metadata.uid) } : {}), reason: "Weave combined related roots" }, ...changedTree(parent.status, new Date().toISOString()),
+      { operation: "patchStatus", resource: parent, patch: { organization: { at: new Date().toISOString(), actorUid: weave.metadata.uid, ...(group.parent ? { reviewedVersion: versions.get(parent.metadata.uid) } : {}), reason: group.reason }, ...changedTree(parent.status, new Date().toISOString()),
         ...prepared.status,
         lastInputAt: (group.parent ? [parent, ...children] : children).flatMap(t => t.status.lastInputAt ? [t.status.lastInputAt] : []).sort().at(-1),
       } },
@@ -66,4 +70,19 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
     throw error;
   }
   return { parentUid: parent.metadata.uid, childUids: children.map(t => t.metadata.uid), state: "grouped" };
+}
+
+/** @spec A keep decision acknowledges only the candidate snapshot actually considered.
+ * @case tests/weave.test.ts
+ */
+export async function keepDomain(resources: ResourceClient, weave: WeaveResource, uid: string, version: string, reason: string) {
+  const topic = (await resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: 1, matchIndex: { name: "uid", value: uid } })).items[0];
+  if (!topic || topic.metadata.deletionTimestamp || !isDomainTopic(topic) || topic.spec.default || candidateVersion(topic) !== version)
+    throw new Error("Weave candidate changed; review the current domain");
+  const review = { version, reason, at: new Date().toISOString() };
+  await commitStatus(resources, [
+    { operation: "patchStatus", resource: topic, patch: { weaveReview: review } },
+    { operation: "patchStatus", resource: weave, patch: {} },
+  ]);
+  return { uid, ...review };
 }

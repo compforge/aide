@@ -69,7 +69,6 @@ export function registerWeave(context: PluginContext) {
       }
       const page = candidatePage(batch, policy.batchSize, t => summaries.get(t.metadata.uid), duplicates);
       const at = new Date().toISOString();
-      const versions = new Map(pending.map(t => [t.metadata.uid, candidateVersion(t)]));
       const owner = await patchStatus(context.resources, initial, { nextAt: new Date(Date.now() + policy.intervalMs).toISOString(),
         ...(shouldRun ? { lastRunAt: at } : {}) });
       if (shouldRun) {
@@ -77,18 +76,8 @@ export function registerWeave(context: PluginContext) {
         const completed = await runInput(context, execution, fresh, "weave",
           { customType: "aide.topic-directory", details: { scope: "pending", topicUids: page.items.map(t => t.uid) },
             content: `Review the supplied candidate paths in the context of /topics. Compare relevant branches, including already reviewed domains outside this batch. Respect recorded separation reasons. Leave independent responsibilities separate.\n${JSON.stringify({ rootCount: roots.items.length, rootCountExact: !roots.metadata.continue, maxRoots: policy.maxRoots, pendingCount: pending.length, candidates: page.items })}` });
-        const latest = await context.resources.get<Record<string, never>, WeaveResource["status"]>({ ...WEAVE_TYPE, ...owner.metadata });
-        if (completed && latest) {
-          for (const item of page.items) {
-            const candidate = pending.find(t => t.metadata.uid === item.uid)!;
-            const current = await context.resources.get<TopicSpec, TopicStatus>({ ...TOPIC_TYPE, ...candidate.metadata });
-            if (current && !current.metadata.deletionTimestamp) await context.resources.patchStatus(current, {
-              weaveReview: { version: versions.get(item.uid)!, at },
-            });
-          }
-          context.logger.info("Weave candidate batch reviewed", { attributes: { covered: page.items.length,
-            pendingInPage: pending.length, morePending: !!candidates.metadata.continue, maxRoots: policy.maxRoots } });
-        } else context.logger.warn("Weave batch retained for retry", { attributes: { covered: page.items.length, completed: !!completed } });
+        if (!completed) context.logger.warn("Weave batch interrupted; unreviewed candidates remain pending", {
+          attributes: { offered: page.items.length } });
       }
       return { requeueAfterMs: policy.intervalMs };
     },

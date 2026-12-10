@@ -1,3 +1,5 @@
+import { moveOngoing } from "../../ongoing/service.ts";
+import { requestPlacement } from "../../topic/placement.ts";
 import { directoryTools } from "../../node/tools.ts";
 import { readTopicMaterialCounts } from "../../topic/material-counts.ts";
 import { snapshotResult } from "../../messages.ts";
@@ -33,6 +35,13 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
   };
   return [...directoryTools(store, "domain", active).map(t => ({ ...t, inputOrigins: INPUT_ORIGINS })),
     ...noteTools(store, active, log, origin),
+    tool({ name: "request_organization", inputOrigins: ["aide:curate"], label: "Request placement review",
+      description: "Flag an in-scope object for Organize. For a Topic pass its UID, otherwise use its resource id. Cite a business Input or retained Topic Note id in this domain. Optionally suggest a destination by name.",
+      parameters: Type.Object({ kind: Type.Union([Type.Literal("Topic"), Type.Literal("Input"), Type.Literal("Note"), Type.Literal("Task"), Type.Literal("Routine"), Type.Literal("Ongoing")]),
+        id: Type.String(), evidenceId: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }), target: Type.Optional(Type.String({ maxLength: 200 })) }),
+      async execute(_id, args) { const placement = await requestPlacement(store, active(), args);
+        log?.info({ uid: placement.uid, ownerUid: placement.ownerUid, fingerprint: placement.fingerprint }, "Chief requested placement review");
+        return result(placement); } }),
     tool({ name: "release_topic", inputOrigins: ["aide:curate"], label: "Allow Topic reclamation", description: "Explicitly allow capacity reclamation of a Topic whose current knowledge is dispensable or safely retained elsewhere. Read this Topic first and supply its reclamationVersion and reason. Does not delete now. New knowledge invalidates the decision. Default, busy Topics and live dependencies remain protected.",
       parameters: Type.Object({ uid: Type.Optional(Type.String()), version: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }) }),
       async execute(_id, args) {
@@ -50,9 +59,10 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
     tool({ name: "move_input", inputOrigins: ["aide:organize"], label: "Move Input", description: "Move an Input's current ownership within this tree. Finish any admitted assessment first. Facts, routing history and processing receipts remain intact.",
       parameters: Type.Object({ inputId: Type.String(), topicUid: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }) }),
       async execute(_id, args) { return report(await moveMaterial(store.client, active(), { ...args, id: args.inputId, kind: "Input" })); } }),
-    tool({ name: "move_work", inputOrigins: ["aide:organize"], label: "Move Work", description: "Move an idle Task or Routine within this tree; preserves objective, schedule, identity and progress. Retry after running work finishes.",
-      parameters: Type.Object({ kind: Type.Union([Type.Literal("Task"), Type.Literal("Routine")]), id: Type.String(), topicUid: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }) }),
-      async execute(_id, args) { return report(await moveMaterial(store.client, active(), args)); } }),
+    tool({ name: "move_work", inputOrigins: ["aide:organize"], label: "Move Work", description: "Supply the version from read_work for an Ongoing. Move an Ongoing after pending followup settles, or an idle Task or Routine within this tree; preserves objective, schedule, identity and progress. Retry after running work finishes.",
+      parameters: Type.Object({ kind: Type.Union([Type.Literal("Task"), Type.Literal("Routine"), Type.Literal("Ongoing")]), id: Type.String(), version: Type.Optional(Type.String()), topicUid: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }) }),
+      async execute(_id, args) { return report(args.kind === "Ongoing" ? await moveOngoing(store.client, active(), args)
+        : await moveMaterial(store.client, active(), { ...args, kind: args.kind })); } }),
     tool({ name: "move_topic", inputOrigins: ["aide:organize"], label: "Reorganize Topic", description: "Move a descendant under another Topic in this tree, or use null parentUid to make its subtree independent. Wait for active processing in that subtree to finish. Explain the lasting boundary; Weave will see this reason.",
       parameters: Type.Object({ uid: Type.String(), parentUid: Type.Union([Type.String(), Type.Null()]), reason: Type.String({ minLength: 1, maxLength: 2000 }) }),
       async execute(_id, args) { return report(await moveTopic(store.client, active(), args)); } }),

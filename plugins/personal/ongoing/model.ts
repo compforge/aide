@@ -3,7 +3,7 @@ import type { Input } from "../input/state.ts";
 import { z } from "zod";
 import type { Resource } from "@compforge/aide-plugin";
 import { digest } from "../identity.ts";
-import { ResourceRefSchema } from "../topic/ref.ts";
+import { OrganizationSchema, ResourceRefSchema } from "../topic/ref.ts";
 
 export const DEFAULT_CHECK_INTERVAL_MS = 3_600_000;
 export const ONGOING_TYPE = { apiVersion: "aide.dev/v1alpha1", kind: "Ongoing" } as const;
@@ -12,7 +12,7 @@ export const OngoingSpecSchema = z.object({
   question: z.string().trim().min(1).max(1000).optional(), initialInputId: z.string().min(1).optional(),
 }).strict();
 export const OngoingStatusSchema = z.object({
-  updatedAt: z.iso.datetime(), progress: z.string().trim().min(1).max(4000).optional(),
+  organization: OrganizationSchema.optional(), updatedAt: z.iso.datetime(), progress: z.string().trim().min(1).max(4000).optional(),
   closure: z.object({ at: z.iso.datetime(), outcome: z.string().trim().min(1).max(2000) }).strict().optional(),
   writer: z.object({ resource: ResourceRefSchema, executionId: z.string().min(1) }).strict(),
   nextCheckAt: z.iso.datetime().optional(), followupInputId: z.string().optional(),

@@ -1,3 +1,4 @@
+import { InputAttention } from "../input/model.ts";
 import { summaryDemands } from "./summary-demand.ts";
 import { reviewAttention, type InternalCandidate } from "./candidate.ts";
 import { distributionCandidates } from "./distribution.ts";
@@ -55,6 +56,14 @@ export async function listInternalCandidates(context: PluginContext, initial: To
     if (result) next = Math.min(next, result.requeueAfterMs);
   }
   for (const member of topics) {
+    for (const placement of Object.values(member.status.placements ?? {})) {
+      if (placement.dispatchedAt) continue;
+      const delay = Date.parse(placement.dueAt) - now;
+      if (delay > 0) { next = Math.min(next, delay); continue; }
+      candidates.push({ attention: InputAttention.Normal, createdAt: placement.dueAt,
+        dispatch: () => tryCreateMaintenanceInput(context, member, placement.dueAt, placement, "aide:organize",
+          "placement_review", undefined, policy, placement.fingerprint) });
+    }
     const candidate = await organizationCandidate(context, member, policy);
     if (candidate) candidates.push(candidate);
   }
