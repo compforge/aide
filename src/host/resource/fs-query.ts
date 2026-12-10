@@ -1,3 +1,4 @@
+import { FSQueryError } from "./fs-error.ts";
 import { decodeCursor, encodeCursor } from "./cursor.ts";
 import { matchesGlob } from "node:path";
 import type { ResourceOwnerReference } from "@compforge/aide-plugin";
@@ -89,7 +90,7 @@ export function walk(source: WalkSource, scope: string, path: string, query: FSQ
     const location = childPath(paths[i - 1]!, frames[i]!.segment);
     const current = source.stat(location);
     if (entryId(current) !== frames[i]!.identity || !expandable(current, followLinks))
-      throw new Error("FS subtree changed; restart the query");
+      throw new FSQueryError("changed", "FS subtree changed; restart the query");
     paths.push(location);
   }
   while (frames.length && scanned < limit) {

@@ -76,7 +76,7 @@ await withAsyncFileLock(path, async () => {
         ...(target.harness === "chief" ? { chiefSession: aide.chiefSession(ports.scope, harnesses.chief) } : {}),
       }),
     }, log);
-    const server = httpChannel(aide, log, new ChannelSettings(file, config, log));
+    const server = httpChannel(aide, log, new ChannelSettings(file, config, log), process.env.AIDE_FS_TOKEN);
     server.listen(port, host);
     await once(server, "listening");
     aide.registerOutputTransport(requirementTransport(aide.outputStore, connectors));

@@ -4,6 +4,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pino from "pino";
+import { once } from "node:events";
+import { canQueryFS } from "../src/api/fs.ts";
+import { httpChannel } from "../src/api/index.ts";
 import { Aide } from "../src/app.ts";
 import { webAddress } from "../src/channel/address.ts";
 import { fsNameSegment } from "@compforge/aide-plugin";
@@ -112,4 +115,44 @@ test("Unattached Inputs expose searchable text and metadata within the role scop
   assert.equal(dir.find("/topics", { kind: "Input" }).items.length, 0);
   assert.deepEqual(dir.ls("/topics/Example/works").items.map(x => x.name), ["ongoings", "routines", "tasks"]);
   assert.throws(() => dir.read("/topics/Example/README.md"), /unavailable/);
+});
+
+test("HTTP FS admits loopback readers with a token and searches only the external Topic view", async t => {
+  const { aide, topic, client } = await fixture(t);
+  const token = "fixture-token";
+  assert.equal(canQueryFS(undefined, "::1", "Bearer undefined"), false);
+  assert.equal(canQueryFS(token, "192.0.2.1", "Bearer " + token), false);
+  const server = httpChannel(aide, pino({ level: "silent" }), undefined, token);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const post = (body: object, credential = token) => fetch(`http://127.0.0.1:${address.port}/fs/query`, {
+    method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + credential }, body: JSON.stringify(body),
+  });
+  await seedNotes(client, topic, [{ id: "external", text: "accepted decision" }]);
+  await writeSummary(client, topic, { text: "project overview" });
+  const path = "/topics/Example/notes/accepted decision";
+  assert.equal((await post({ op: "ls" }, "wrong")).status, 403);
+  assert.equal((await post({ op: "write", path })).status, 400);
+  assert.equal((await post({ op: "stat", path: "/persons", followLinks: true })).status, 404);
+  assert.equal((await post({ op: "read", path: "/topics/Example/inputs" })).status, 404);
+  const read = await (await post({ op: "read", path })).json() as { text: string; contentVersion: string };
+  assert.equal(read.text, "accepted decision");
+  assert.ok(read.contentVersion);
+  assert.equal((await post({ op: "read", path, expectedVersion: "stale" })).status, 409);
+  const summary = await (await post({ op: "read", path: "/topics/Example/README.md" })).json() as { text: string };
+  assert.match(summary.text, /project overview/);
+  const query = { op: "rg", path: "/topics", query: "decision", limit: 2, followLinks: true };
+  let after: string | null = null;
+  const paths: string[] = [];
+  do {
+    const response = await post({ ...query, ...(after && { after }) });
+    assert.equal(response.status, 200);
+    const page = await response.json() as { next: string | null; items: {path: string}[] };
+    paths.push(...page.items.map(item => item.path));
+    after = page.next;
+  } while (after);
+  assert.deepEqual(paths, [path]);
 });

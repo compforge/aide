@@ -140,6 +140,26 @@ curl -s http://127.0.0.1:7433/events \
 
 该接口唤醒匹配的 Routine，不自动创建 Work。接口面向本机可信调用，没有认证，不直接暴露公网；远程访问方式见 [部署](../deployment.md)。
 
+## 只读 FS
+
+Aide 进程设置 `AIDE_FS_TOKEN` 后，回环客户端可携带同一 Bearer token 向 `POST /fs/query` 提交 JSON。请用随机 token；跨机器调用使用 [SSH 转发](../deployment.md)。关闭入口只需移除变量并重启 Aide。路径属于 Aide 资源目录，省略时从 `/topics` 开始。Personal 开放 Topic、摘要 `README.md` 和以 Topic 为主要对象的普通 Note，搜索和跟随引用遵循同一视图。
+
+```sh
+curl --fail-with-body http://127.0.0.1:7433/fs/query -H "Authorization: Bearer ${AIDE_FS_TOKEN}" \
+  -H 'Content-Type: application/json' -d '{"op":"tree","path":"/topics","depth":2}'
+```
+
+| op | 参数及返回 |
+|---|---|
+| ls | 返回直属条目和 next，使用返回的 segment 拼接子路径 |
+| stat | 检查条目元信息，followLinks 可选 |
+| tree | 枚举子树路径，可给 depth、limit、followLinks |
+| find | 在 tree 的范围内按 name 通配符、kind、entryType 查找 |
+| rg | 在同一范围内按 query 做字面文本搜索，返回路径和摘录 |
+| read | 读取正文。使用 nextOffset 作为下一页 offset，并传回 contentVersion 作为 expectedVersion |
+
+列举和搜索用同一查询加 `after=next` 续页，空页也可能带 next。无效参数或游标返回 400，访问未获准返回 403，不可见或不存在的路径返回 404，续读版本变化返回 409。
+
 ## 外部推送 Input
 
 外部工具通过 `POST /inputs` 提交观察。入口沿用本机可信 HTTP 服务的访问边界。远程调用可使用 [部署文档](../deployment.md) 中的访问方式。

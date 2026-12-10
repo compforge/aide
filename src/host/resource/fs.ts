@@ -1,9 +1,10 @@
+import { FSQueryError } from "./fs-error.ts";
 import { decodeCursor, encodeCursor } from "./cursor.ts";
 import { entryId, walk, type DirectoryEntry, type DirectoryPage, type FindOptions, type FSQuery, type WalkOptions } from "./fs-query.ts";
 import { fsChildNameIndex, fsNameSegment, type FSReadContext, type Resource, type ResourceClient, type ResourceNamespace, type ResourceOwnerReference } from "@compforge/aide-plugin";
 import type { ResourceStorage } from "./storage.ts";
 
-const missing = () => new Error("Node is unavailable in this directory");
+const missing = () => new FSQueryError("unavailable", "Node is unavailable in this directory");
 const pageSize = 20;
 export interface FSEntry { ref: ResourceOwnerReference; name: string; parent: string; entryType: "file" | "directory"; resourceVersion: string }
 interface FSAccess {
@@ -125,7 +126,7 @@ export class ResourceFilesystem {
     const match = { name: parts[0]!, resource: parts.length === 4 ? { name: parts[1]!, kind: parts[2]!, apiVersion: parts[3]! } : undefined };
     const rows = this.matches(parent, match, kinds, exclude);
     const entry = rows.next();
-    if (rows.next().value) throw new Error("Ambiguous entry name; use the segment returned by ls");
+    if (rows.next().value) throw new FSQueryError("invalid", "Ambiguous entry name; use the segment returned by ls");
     return entry.done ? undefined : entry.value;
   }
 
@@ -309,7 +310,7 @@ export class ResourceFilesystem {
 
   private open({ at: entry, virtual }: Resolved) {
     if (virtual) throw new Error("Virtual entries have no write operation");
-    if (typeof entry === "string") throw new Error("Use ls to read a catalog");
+    if (typeof entry === "string") throw new FSQueryError("invalid", "Use ls to read a catalog");
     if (this.access.readable && !this.access.readable(entry)) throw missing();
     return this.load(entry);
   }
@@ -326,10 +327,10 @@ export class ResourceFilesystem {
       const resolved = this.resolve(path);
       if (resolved.virtual) {
         const owner = resolved.at;
-        if (typeof owner === "string" || resolved.virtual.type !== "file") throw new Error("Use ls to read a directory");
+        if (typeof owner === "string" || resolved.virtual.type !== "file") throw new FSQueryError("invalid", "Use ls to read a directory");
         const file = this.files(owner)[resolved.virtual.path];
         if (!file) throw missing();
-        if (expectedVersion !== undefined && expectedVersion !== file.version) throw new Error("FS content version changed; read again");
+        if (expectedVersion !== undefined && expectedVersion !== file.version) throw new FSQueryError("changed", "FS content version changed; read again");
         const { text, metadata } = file.read(this.context);
         return { ref: owner.ref, parentRef: owner.ref, name: resolved.virtual.path, virtualPath: resolved.virtual.path,
           resourceVersion: owner.resourceVersion, contentVersion: file.version, ...(metadata && { metadata }),
@@ -338,7 +339,7 @@ export class ResourceFilesystem {
       const { entry, node, resource } = this.open(resolved);
       const projection = this.access.project?.(resource)?.read();
       if (expectedVersion !== undefined && expectedVersion !== (projection?.version ?? resource.metadata.resourceVersion))
-        throw new Error("FS content version changed; read again");
+        throw new FSQueryError("changed", "FS content version changed; read again");
       const value = projection ? projection.content : node.read(this.context);
       const text = typeof value === "string" ? value : JSON.stringify(value);
       if (text === undefined) throw new Error("FS read must return text or a JSON value");
