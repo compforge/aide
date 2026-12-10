@@ -11,6 +11,7 @@ import (
 )
 
 func TestSubmitInput(t *testing.T) {
+	t.Setenv("AIDE_BASE_URL", "")
 	const input = `{"producer":"test","id":"1","text":"你好"}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
