@@ -172,6 +172,20 @@ aidecli fs read '/topics/开发/README.md'
 
 列举和搜索用同一查询加 `after=next` 续页，空页也可能带 next。无效参数或游标返回 400，访问未获准返回 403，不可见或不存在的路径返回 404，续读版本变化返回 409。
 
+### HTTPS 直连
+
+`AIDE_BASE_URL` 指向 HTTPS origin，例如 `https://aide.example.net:7443`。CLI 在这个模式下向 `/fs/query` 和 `/inputs` 都发送 `Authorization: Bearer <AIDE_FS_TOKEN>`，使用系统证书信任库验证 HTTPS。若代理使用私有 CA，可给 `AIDE_CA_FILE` 指定该 CA 的 PEM 文件作为该 CLI 的信任库。
+
+在 Aide 所在主机运行 HTTPS 反向代理，将已通过 Bearer token 校验的上述两个 POST 路径转发至 `127.0.0.1:7433`。转发 FS 请求时保留 Authorization header，Aide 仍验证 token 与回环来源。`POST /inputs` 由代理校验 token，因此公开代理时应把原始 Aide HTTP 监听放在回环或受信网络内。客户端凭证通过进程环境注入。
+
+```sh
+export AIDE_BASE_URL=https://aide.example.net:7443
+export AIDE_CA_FILE="$HOME/.config/aide/devbox-ca.pem" # 私有 CA 部署
+aidecli fs ls /
+```
+
+省略 `AIDE_BASE_URL` 时，CLI 使用 `127.0.0.1` 与 `AIDE_PORT`，可配合本机服务或 SSH 转发。
+
 ## 外部推送 Input
 
 外部工具通过 `POST /inputs` 提交观察。入口沿用本机可信 HTTP 服务的访问边界。远程调用可使用 [部署文档](../deployment.md) 中的访问方式。

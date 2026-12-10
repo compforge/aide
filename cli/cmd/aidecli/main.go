@@ -1,4 +1,4 @@
-// Command aidecli accesses Aide over the local HTTP API.
+// Command aidecli accesses Aide over HTTP or HTTPS.
 package main
 
 import (
@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -29,7 +28,9 @@ Submit accepts one POST /inputs JSON object on stdin and prints the receipt.
 
 Walk options: --depth N, --limit N, --after CURSOR, --follow-links
 PATH defaults to /topics. Each command prints one JSON response page.
-Connects to 127.0.0.1 on AIDE_PORT (default 7433) (FS queries require AIDE_FS_TOKEN).
+Connects to 127.0.0.1 on AIDE_PORT (default 7433), or to an HTTPS origin
+set by AIDE_BASE_URL. AIDE_FS_TOKEN is required for FS and for remote Input.
+AIDE_CA_FILE optionally selects a PEM CA bundle for HTTPS verification.
 `
 
 func main() {
@@ -63,7 +64,7 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		if trimmed := bytes.TrimSpace(body); !json.Valid(trimmed) || trimmed[0] != '{' {
 			return errors.New("expected one JSON object on stdin")
 		}
-		return post("/inputs", "", body, out)
+		return post("/inputs", body, out)
 	}
 	if args[0] != "fs" {
 		return errors.New("unknown command; run aidecli --help")
@@ -81,27 +82,19 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		return err
 	}
 
-	token := os.Getenv("AIDE_FS_TOKEN")
-	if token == "" {
-		return errors.New("set AIDE_FS_TOKEN to the token configured on your Aide server")
-	}
 	body, err := json.Marshal(query)
 	if err != nil {
 		return err
 	}
-	return post("/fs/query", token, body, out)
+	return post("/fs/query", body, out)
 }
 
-func post(path, token string, body []byte, out io.Writer) error {
-	port := os.Getenv("AIDE_PORT")
-	if port == "" {
-		port = "7433"
+func post(path string, body []byte, out io.Writer) error {
+	origin, token, transport, err := connection(path)
+	if err != nil {
+		return err
 	}
-	n, err := strconv.ParseUint(port, 10, 16)
-	if err != nil || n == 0 {
-		return errors.New("AIDE_PORT must be 1..65535")
-	}
-	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d%s", n, path), bytes.NewReader(body))
+	req, err := http.NewRequest(http.MethodPost, origin+path, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -109,8 +102,8 @@ func post(path, token string, body []byte, out io.Writer) error {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	// Redirects could leave the loopback endpoint carrying the user's credential.
-	client := http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+	// Keep credentials and Input bodies on the configured origin.
+	client := http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
 	resp, err := client.Do(req)
