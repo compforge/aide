@@ -142,7 +142,7 @@ curl -s http://127.0.0.1:7433/events \
 
 ## 只读 FS
 
-Aide 进程设置 `AIDE_FS_TOKEN` 后，回环客户端可携带同一 Bearer token 向 `POST /fs/query` 提交 JSON。请用随机 token；跨机器调用使用 [SSH 转发](../deployment.md)。关闭入口只需移除变量并重启 Aide。路径属于 Aide 资源目录，省略时从 `/topics` 开始。Personal 开放 Topic、摘要 `README.md` 和以 Topic 为主要对象的普通 Note，搜索和跟随引用遵循同一视图。
+Aide 进程设置 `AIDE_FS_TOKEN` 后，回环客户端可携带同一 Bearer token 向 `POST /fs/query` 提交 JSON。请用随机 token；跨机器调用使用 [SSH 转发](../deployment.md)。关闭入口只需移除变量并重启 Aide。路径属于 Aide 资源目录，省略时从 `/topics` 开始。Personal 对 CLI 和 Codex 开放 `/topics`、`/persons` 和 `/outputs`。Topic 和 Person 目录可读取摘要 `README.md` 和 `notes/` 下的普通 Note。Person 关联的 Topic Note 可从两处读取。Output 可按名称或从所属 Topic 的链接读取、搜索正文。关联链接仅展示主要对象在此视图中可见的材料。
 
 ```sh
 curl --fail-with-body http://127.0.0.1:7433/fs/query -H "Authorization: Bearer ${AIDE_FS_TOKEN}" \
