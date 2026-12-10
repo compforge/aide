@@ -49,7 +49,7 @@ func TestClientRejectsRedirect(t *testing.T) {
 	t.Setenv("AIDE_PORT", endpoint.Port())
 	t.Setenv("AIDE_FS_TOKEN", "test-token")
 	var stdout bytes.Buffer
-	err = run([]string{"fs", "ls"}, &stdout)
+	err = run([]string{"fs", "ls"}, nil, &stdout)
 	if err == nil || !strings.Contains(err.Error(), "HTTP 307") || stdout.Len() != 0 {
 		t.Fatalf("redirect: stdout=%q err=%v", stdout.String(), err)
 	}
