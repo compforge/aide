@@ -30,8 +30,9 @@ Submit accepts one POST /inputs JSON object on stdin and prints the receipt.
   read  [PATH]         [--offset N] [--expected-version VERSION]
 
 Walk options: --depth N, --limit N, --after CURSOR, --follow-links
-PATH defaults to /topics. FS commands print one text page. Use --json for the full response.
-Continuation flags are printed to stderr in text mode.
+PATH defaults to /topics. Text ls lists all direct entries, fetching pages as needed.
+Other FS commands print one page, with continuation flags on stderr when available.
+Use --json to print one full response page, including any continuation fields.
 Connects to 127.0.0.1 on AIDE_PORT (default 7433), or to an HTTPS origin
 set by AIDE_BASE_URL. AIDE_FS_TOKEN is required for FS and for remote Input.
 AIDE_CA_FILE optionally selects a PEM CA bundle for HTTPS verification.
@@ -79,7 +80,11 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		if trimmed := bytes.TrimSpace(body); !json.Valid(trimmed) || trimmed[0] != '{' {
 			return errors.New("expected one JSON object on stdin")
 		}
-		page, err := post("/inputs", body, *authenticated)
+		client, err := newAPIClient(*authenticated)
+		if err != nil {
+			return err
+		}
+		page, err := client.post("/inputs", body)
 		if err != nil {
 			return err
 		}
@@ -101,38 +106,64 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		return err
 	}
 
-	body, err := json.Marshal(query)
+	client, err := newAPIClient(true)
 	if err != nil {
 		return err
 	}
-	page, err := post("/fs/query", body, true)
-	if err != nil {
-		return err
+	for {
+		body, err := json.Marshal(query)
+		if err != nil {
+			return err
+		}
+		raw, err := client.post("/fs/query", body)
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			return writeJSON(out, raw)
+		}
+		var page fsPage
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return err
+		}
+		if err := page.writeText(out, os.Stderr, args[1]); err != nil {
+			return err
+		}
+		if args[1] != "ls" || page.Next == "" {
+			return nil
+		}
+		query["after"] = page.Next
 	}
-	if asJSON {
-		return writeJSON(out, page)
-	}
-	return writeFS(out, os.Stderr, args[1], page)
 }
 
-func post(path string, body []byte, requireToken bool) (json.RawMessage, error) {
+type apiClient struct {
+	origin     string
+	token      string
+	httpClient *http.Client
+}
+
+func newAPIClient(requireToken bool) (*apiClient, error) {
 	origin, token, transport, err := connection(requireToken)
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequest(http.MethodPost, origin+path, bytes.NewReader(body))
+	// Keep credentials and Input bodies on the configured origin across all pages.
+	client := &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	return &apiClient{origin: origin, token: token, httpClient: client}, nil
+}
+
+func (client *apiClient) post(path string, body []byte) (json.RawMessage, error) {
+	req, err := http.NewRequest(http.MethodPost, client.origin+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	if client.token != "" {
+		req.Header.Set("Authorization", "Bearer "+client.token)
 	}
-	// Keep credentials and Input bodies on the configured origin.
-	client := http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
-	resp, err := client.Do(req)
+	resp, err := client.httpClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
