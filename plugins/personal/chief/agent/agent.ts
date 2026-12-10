@@ -1,3 +1,4 @@
+import { hostname, networkInterfaces, platform } from "node:os";
 import { openWorld, type World } from "../../execution/world.ts";
 import { bindChiefInputs, type ChiefInputBinding } from "./input-tools.ts";
 import { assistantInstructions, attributionInstructions } from "../../execution/agent/identity.ts";
@@ -9,7 +10,10 @@ const chiefInstructions = `You are Chief, Aide's personal assistant working in t
  * @link docs/personal/world.md
  */
 export function createChiefAgent(world: World, options: Pick<PiAgentOptions, "cwd" | "config" | "sessionFile">, binding?: ChiefInputBinding) {
-  const systemPrompt = [assistantInstructions, attributionInstructions, chiefInstructions].join("\n\n");
+  const os = platform() === "darwin" ? "macos" : platform();
+  const name = hostname();
+  const host = name ? { os, hostname: name } : { os, ip: Object.values(networkInterfaces()).flat().find(address => address && !address.internal)?.address };
+  const systemPrompt = [assistantInstructions, attributionInstructions, chiefInstructions, `Aide runtime host: ${JSON.stringify(host)}`].join("\n\n");
   return openWorld(world, { ...options, systemPrompt },
     binding && (session => bindChiefInputs(session, world, binding)));
 }

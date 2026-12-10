@@ -1,13 +1,6 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { externalDirectory } from "../../plugins/personal/node/external.ts";
 import type { TopicStore } from "../../plugins/personal/topic/store.ts";
-
-export function canQueryFS(token: string | undefined, peer: string | undefined, authorization: string | undefined) {
-  if (!token || !authorization || !peer || !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(peer)) return false;
-  const digest = (s: string) => createHash("sha256").update(s).digest();
-  return timingSafeEqual(digest(authorization), digest(`Bearer ${token}`));
-}
 
 const path = z.string().startsWith("/").max(4096).default("/topics");
 const after = z.string().min(1).optional();

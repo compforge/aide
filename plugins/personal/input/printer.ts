@@ -36,6 +36,7 @@ export function describeInput({ metadata, spec, status }: Input, material = fals
   if (spec.sensitivity !== undefined) lines.push(`Sensitivity: ${spec.sensitivity}`);
   if (spec.visibility !== undefined) lines.push(`Visibility: ${spec.visibility}`);
   if (spec.sender) lines.push(`Sender Person: ${JSON.stringify(spec.sender)}`);
+  if (spec.receiver) lines.push(`Receiver Person: ${JSON.stringify(spec.receiver)}`);
   if (spec.timezone !== undefined) lines.push(`Timezone: ${spec.timezone}`);
   if (spec.originRef) lines.push(`${spec.origin === "comment" ? "Commented resource" : "Source resource"}: ${JSON.stringify(spec.originRef)}`);
   if (!includeObservation && spec.origin === "comment" && typeof spec.observation?.outputText === "string")

@@ -31,7 +31,7 @@ func TestFileConfigAndEnvironment(t *testing.T) {
 	t.Setenv("AIDE_BASE_URL", "")
 	t.Setenv("AIDE_PORT", "7434")
 	t.Setenv("AIDE_FS_TOKEN", "override")
-	origin, token, _, err := connection("/fs/query")
+	origin, token, _, err := connection(true)
 	if err != nil || origin != "http://127.0.0.1:7434" || token != "override" {
 		t.Fatalf("environment override failed: %q, %q, %v", origin, token, err)
 	}

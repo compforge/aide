@@ -15,7 +15,7 @@ import (
 )
 
 const usage = `Usage: aidecli fs <operation> [arguments]
-       aidecli input submit --stdin
+       aidecli input submit --stdin [--authenticated]
 
 Submit accepts one POST /inputs JSON object on stdin and prints the receipt.
 
@@ -51,8 +51,11 @@ func run(args []string, in io.Reader, out io.Writer) error {
 			_, err := io.WriteString(out, usage)
 			return err
 		}
-		if len(args) != 3 || args[1] != "submit" || args[2] != "--stdin" {
-			return errors.New("usage: aidecli input submit --stdin")
+		flags := flag.NewFlagSet("input submit", flag.ContinueOnError)
+		stdin := flags.Bool("stdin", false, "read Input JSON from stdin")
+		authenticated := flags.Bool("authenticated", false, "include the configured bearer on loopback")
+		if args[1] != "submit" || flags.Parse(args[2:]) != nil || !*stdin || flags.NArg() != 0 {
+			return errors.New("usage: aidecli input submit --stdin [--authenticated]")
 		}
 		const maxBody = 128 << 10
 		body, err := io.ReadAll(io.LimitReader(in, maxBody+1))
@@ -65,7 +68,7 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		if trimmed := bytes.TrimSpace(body); !json.Valid(trimmed) || trimmed[0] != '{' {
 			return errors.New("expected one JSON object on stdin")
 		}
-		return post("/inputs", body, out)
+		return post("/inputs", body, out, *authenticated)
 	}
 	if args[0] != "fs" {
 		return errors.New("unknown command; run aidecli --help")
@@ -87,11 +90,11 @@ func run(args []string, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return post("/fs/query", body, out)
+	return post("/fs/query", body, out, true)
 }
 
-func post(path string, body []byte, out io.Writer) error {
-	origin, token, transport, err := connection(path)
+func post(path string, body []byte, out io.Writer, requireToken bool) error {
+	origin, token, transport, err := connection(requireToken)
 	if err != nil {
 		return err
 	}

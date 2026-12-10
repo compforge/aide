@@ -19,6 +19,10 @@ function communication(input: InputSpec): string {
   if (input.origin === "aide:handoff") return "Gate forwarded a request from Me. The original user Input defines its authorization.\n";
   if (input.origin === "chief") return "Originating actor: Aide. This is an assistant decision within existing authority, not a new statement by Me.\n";
   if (input.origin === "comment") return "Private feedback from Me about the referenced resource. Apply corrections in context and retain lasting preferences when expressed. Reply to Me privately when useful. Contact the original recipients only if Me asks.\n";
+  if (input.originId === SOURCES.push.id && input.origin === "source" && input.sender && input.receiver && input.observation?.codexHost) {
+    const direction = input.relation === "sent" ? "Me → Codex" : "Codex → Me";
+    return `External conversation: ${direction}. Codex host at observation: ${JSON.stringify(input.observation.codexHost)}\n`;
+  }
   if (input.origin !== "channel") return "External observation. Identify its speakers and addressees; relation is relative to Me, not Aide.\n";
   if (input.originId === "web") return "Direct conversation: Me → Aide through the local Web channel.\n";
   if (input.originId !== "lark") return "";

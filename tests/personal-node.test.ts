@@ -8,7 +8,7 @@ import { once } from "node:events";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { canQueryFS } from "../src/api/fs.ts";
+import { hasLocalBearer } from "../src/api/access.ts";
 import { httpChannel } from "../src/api/index.ts";
 import { Aide } from "../src/app.ts";
 import { webAddress } from "../src/channel/address.ts";
@@ -123,8 +123,8 @@ test("Unattached Inputs expose searchable text and metadata within the role scop
 test("HTTP FS admits loopback readers with a token and searches only the external Topic view", async t => {
   const { aide, topic, client } = await fixture(t);
   const token = "fixture-token";
-  assert.equal(canQueryFS(undefined, "::1", "Bearer undefined"), false);
-  assert.equal(canQueryFS(token, "192.0.2.1", "Bearer " + token), false);
+  assert.equal(hasLocalBearer(undefined, "::1", "Bearer undefined"), false);
+  assert.equal(hasLocalBearer(token, "192.0.2.1", "Bearer " + token), false);
   const server = httpChannel(aide, pino({ level: "silent" }), undefined, token);
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -174,7 +174,7 @@ test("aidecli reads the authenticated FS from a different cwd and preserves page
   const module = fileURLToPath(new URL("../cli/", import.meta.url));
   await promisify(execFile)("go", ["build", "-o", binary, "./cmd/aidecli"], { cwd: module });
   const run = (args: string[], credential = token) => promisify(execFile)(binary, ["fs", ...args], {
-    cwd: home, env: { ...process.env, AIDE_PORT: String(address.port), AIDE_FS_TOKEN: credential },
+    cwd: home, env: { ...process.env, AIDE_HOME: home, AIDE_BASE_URL: "", AIDE_PORT: String(address.port), AIDE_FS_TOKEN: credential },
   });
   const page = async (...args: string[]) => JSON.parse((await run(args)).stdout);
   assert.ok((await page("ls")).items.some((item: { name: string }) => item.name === "Example"));

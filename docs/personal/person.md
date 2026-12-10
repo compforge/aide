@@ -20,13 +20,15 @@ participantSources 保存待迁移 Address 参与者的旧人物引用集合，�
 
 ### 身份、Me 与关系
 
-Chief 持续理解人，并围绕人的目标推进事。Person 是人物 CRD，包含“我”和其他人；Work 是需要持续推进的 Task / Routine。
+Chief 持续理解人，并围绕人的目标推进事。Person 是人物 CRD，可表示“我”、联系人以及有明确安装身份的 Codex；Work 是需要持续推进的 Task / Routine。
 
 Person 保存姓名、外部身份和人物认识。身份由 provider / scope / id 唯一确定，姓名只用于展示；同一人可绑定多个账号，跨应用的裸 ID 不作比较。外部资料同步只补全尚未识别的名字，不覆盖用户资料或认知。
 
 Person 是人物身份与认知的基础，Me 是附加的可选身份标记：它告诉 Aide，各个接入中的哪些账号代表“我”。Connector 与 Channel 带来的可识别人类身份都按 Person 组织；未配置该入口的 Me 时，仍正常接收和处理 Input、识别人并积累人物认知。配置 Me 后，Aide 才能将该入口中的身份认作本人，并结合其他已绑定身份形成跨入口的本人认知。
 
 访问授权与本人标记分别声明：Connector 的执行身份决定能访问哪些数据，每个 Channel / Connector 的 Me 配置在自己的平台身份范围内生效，Person 的 isMe 汇总这些标记。以 Lark 为例，外层 appId / userId 校验 CLI 使用的应用与已授权用户，实际凭证由 CLI 管理；me 中的 appId / openId 标记该应用下哪个人是本人，不授予访问权限。执行账号可能属于另一个人，不能从登录凭证推导本人。本地单人 Web 有固定身份 web / local / me。配置按接入分别保存，Person 按现实中的人归一。Lark、WeChat 等接入都配置 Me，就明确声明这些账号属于同一个人。启动时按平台身份查找已有档案，优先保留持有本地 Web 身份的 Person，否则保留最早创建的匹配档案；没有匹配档案时创建一个 Person，并绑定全部已配置身份。已有多个档案时，在同一事务中归并身份和 summary，再删除来源档案；重复启动不重写未变化的数据。历史引用沿用下述人物合并规则。未配置某个入口的 Me，不从登录凭证或其他入口的标记推断。合并后的 summary 或身份数量超过 Person 上限时，保留全部原档案、记录待归并错误并继续启动；用户精简认识或调整身份后可显式合并，不为自动归并丢弃已有认识。撤掉某个 Me 配置只停止该入口的本人识别，不自动拆开已经确认同一人的档案。
+
+经过认证的 Codex 插件将操作者关联到已有的本地 Me。每个插件安装用 `codex / installation / <installationId>` 标识一个 Person。首次观察按操作系统和主机名（缺省时用 IP）命名。后续主机信息保存在各条 Input 的来源证据里，历史引用和用户编辑的人物称呼继续有效。
 
 Person 目录属于 Personal 插件实例，由各 Topic 共享。资源与引用不携带 sessionId，目录不启动 Harness；Person Controller 分批迁移合并后待更新的 Address 参与者，并参与标准删除生命周期，无外部清理动作。人物资源受容量保护，ResourceClient 写入在同一存储事务内做版本、Schema、身份唯一性校验，包括批量 commit。唯一性通过 provider / scope / id 的精确身份索引校验，只查询新加入的身份；改名、summary 更新和移除身份不扫描人物目录。删除标记与索引移除同事务提交，后续身份转移校验可立即看到释放结果。
 

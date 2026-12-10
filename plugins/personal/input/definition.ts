@@ -26,7 +26,7 @@ export const InputSpecSchema = z.object({ ...InputClassificationFields, inputKey
   handoff: z.object({ requestId: z.string().min(1).optional(), gate: ResourceRefSchema, sourceInput: z.object({ apiVersion: z.string(), kind: z.literal("Input"), namespace: z.literal("v1"), name: z.string().min(1), uid: z.string().min(1) }) }).optional(),
   topicName: z.string().trim().min(1).max(80).optional(),
   originId: z.string().min(1), relation: z.enum(["sent", "received", "observed"]).optional(),
-  sender: PersonRefSchema.optional(),
+  sender: PersonRefSchema.optional(), receiver: PersonRefSchema.optional(),
   attention: z.enum(InputAttention).optional(),
   originRef: z.object({ apiVersion: z.string(), kind: z.string(), namespace: z.string().transform((value) => value === "v1" ? value : parseResourceNamespace(value)), name: z.string(), uid: z.string() }).strict().optional(),
   text: z.string().min(1).max(32_000), timezone: z.string().optional(),

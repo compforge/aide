@@ -64,6 +64,7 @@ export interface InputSpec extends MaterialDisclosure {
   relation?: InputRelation;
   /** Optional sender reference; the Person may have been deleted. System events and multi-author observations may have no sender. */
   sender?: ResourceRef;
+  receiver?: import("../person/model.ts").PersonRef;
   text: string;
   timezone?: string;
   observation?: Record<string, unknown>;

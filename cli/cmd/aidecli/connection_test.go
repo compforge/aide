@@ -55,7 +55,7 @@ func TestRejectInvalidHTTPSOrigin(t *testing.T) {
 	t.Setenv("AIDE_HOME", t.TempDir())
 	for _, origin := range []string{"http://example.com", "https://example.com/subpath", "https://user:pass@example.com", "https://example.com?q=1"} {
 		t.Setenv("AIDE_BASE_URL", origin)
-		if _, _, _, err := connection("/fs/query"); err == nil || !strings.Contains(err.Error(), "HTTPS origin") {
+		if _, _, _, err := connection(true); err == nil || !strings.Contains(err.Error(), "HTTPS origin") {
 			t.Errorf("unexpected validation result for %s: %v", origin, err)
 		}
 	}
