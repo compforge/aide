@@ -2,6 +2,7 @@ import { ONGOING_TYPE, type OngoingSpec, type OngoingStatus } from "../plugins/p
 import { appendOutputComment } from "../plugins/personal/output/comment.ts";
 import type { CommentTarget } from "../plugins/personal/input/comment.ts";
 import { OngoingInputUnavailable } from "../plugins/personal/work/service.ts";
+import { upgradeOutputPreviews } from "../plugins/personal/output/upgrade.ts";
 import { upgradeOngoingChecks } from "../plugins/personal/ongoing/upgrade.ts";
 import { TopicSessionPolicy, type AgentSessionMode } from "../plugins/personal/execution/session.ts";
 import { isMe } from "../plugins/personal/person/model.ts";
@@ -382,6 +383,8 @@ export class Aide {
       const upgraded = upgradeOngoingChecks(this.inputs.storage);
       if (upgraded) this.log.info({ upgraded }, "Ongoing appointments upgraded");
       await this.inputs.storage.prepare({ signal: this.startupAbort.signal, log: entry => this.log[entry.level]({ ...entry.attributes, err: entry.error }, entry.message) });
+      const previews = await upgradeOutputPreviews(this.outputStore, this.startupAbort.signal);
+      if (previews) this.log.info({ outputs: previews }, "Output filesystem previews prepared");
       await this.initializePeople();
       await this.personal.start();
     });

@@ -1,4 +1,5 @@
 import { isChannelAddress, larkEndpoint } from "../../../src/channel/address.ts";
+import { outputFilePreview, outputPreviewAnnotation } from "./view.ts";
 import { StreamStore } from "../../../src/host/stream/store.ts";
 import { INPUT_TYPE } from "../input/model.ts";
 import { Addresses } from "../address/service.ts";
@@ -76,10 +77,10 @@ export class OutputStore {
     }
     return result;
   }
-  create(owner: string, id: string, raw: OutputSubmission): Output {
-    return this.storage.transaction(() => this.createEnvelope(owner, id, raw));
+  create(owner: string, id: string, raw: OutputSubmission, preview = outputFilePreview("", raw.topicId)): Output {
+    return this.storage.transaction(() => this.createEnvelope(owner, id, raw, preview));
   }
-  private createEnvelope(owner: string, id: string, raw: OutputSubmission): Output {
+  private createEnvelope(owner: string, id: string, raw: OutputSubmission, preview: string): Output {
     if (!id || id.length > 200) throw new Error("Invalid Output ID");
     const addresses = new Addresses(this.storage.home);
     const endpoint = addresses.endpoint(raw.target);
@@ -104,6 +105,7 @@ export class OutputStore {
     const latest = this.storage.db.prepare("SELECT max(created) AS at FROM resources WHERE kind='aide.dev/Output'").get()?.at as string | null;
     const at = new Date(Math.max(Date.now(), latest ? Date.parse(latest) + 1 : 0)).toISOString();
     const output: Output = { ...OUTPUT_TYPE, metadata: { name: id, uid: `output:${id}`, namespace: "v1",
+      annotations: { [outputPreviewAnnotation]: preview },
       creationTimestamp: at, resourceVersion: "1", generation: 1,
       labels: { "aide.dev/topic-uid": spec.topic.uid, ...(spec.executionId ? { "aide.dev/execution-id": spec.executionId } : {}) } }, spec,
       status: { phase: "pending", attempts: 0 } };

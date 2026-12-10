@@ -11,6 +11,7 @@ import (
 type fsOptions struct {
 	asJSON    bool
 	long      bool
+	listLimit int
 	scanLimit int
 }
 
@@ -24,6 +25,7 @@ func parseQuery(op string, args []string) (map[string]any, fsOptions, error) {
 	switch op {
 	case "cat":
 	case "ls":
+		fs.IntVar(&options.listLimit, "limit", 0, "maximum entries in text output")
 		fs.BoolVar(&options.long, "l", false, "show entry types and link destinations")
 		fs.String("after", "", "page cursor")
 	case "stat":
@@ -90,9 +92,15 @@ func parseQuery(op string, args []string) (map[string]any, fsOptions, error) {
 	} else if op == "ls" {
 		query["path"] = "/"
 	}
+	listLimited := false
 	fs.Visit(func(f *flag.Flag) {
 		name := f.Name
 		switch name {
+		case "limit":
+			if op == "ls" {
+				listLimited = true
+				return
+			}
 		case "json", "l", "scan-limit":
 			return
 		case "follow-links":
@@ -104,6 +112,12 @@ func parseQuery(op string, args []string) (map[string]any, fsOptions, error) {
 		}
 		query[name] = f.Value.(flag.Getter).Get()
 	})
+	if listLimited && options.listLimit < 1 {
+		return nil, fsOptions{}, fmt.Errorf("--limit must be positive")
+	}
+	if options.listLimit > 0 && options.asJSON {
+		return nil, fsOptions{}, fmt.Errorf("use --limit with text ls")
+	}
 	if options.long && options.asJSON {
 		return nil, fsOptions{}, fmt.Errorf("use -l with text output")
 	}
