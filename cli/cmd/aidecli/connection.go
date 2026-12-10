@@ -12,9 +12,13 @@ import (
 )
 
 func connection(path string) (origin, token string, transport http.RoundTripper, err error) {
-	base := os.Getenv("AIDE_BASE_URL")
+	config, err := loadClientConfig()
+	if err != nil {
+		return "", "", nil, err
+	}
+	base := config.BaseURL
 	if base == "" {
-		port := os.Getenv("AIDE_PORT")
+		port := config.Port
 		if port == "" {
 			port = "7433"
 		}
@@ -37,13 +41,13 @@ func connection(path string) (origin, token string, transport http.RoundTripper,
 	// original loopback contract, including when the FS token is also set.
 	// @link docs/channel/web.md#https-直连
 	if base != "" || path == "/fs/query" {
-		token = os.Getenv("AIDE_FS_TOKEN")
+		token = config.FSToken
 		if token == "" {
-			return "", "", nil, errors.New("set AIDE_FS_TOKEN to query FS or use the HTTPS proxy")
+			return "", "", nil, errors.New("set fsToken in cli.json or AIDE_FS_TOKEN to query FS or use the HTTPS proxy")
 		}
 	}
-	if base != "" && os.Getenv("AIDE_CA_FILE") != "" {
-		transport, err = caTransport(os.Getenv("AIDE_CA_FILE"))
+	if base != "" && config.CAFile != "" {
+		transport, err = caTransport(config.CAFile)
 		if err != nil {
 			return "", "", nil, err
 		}

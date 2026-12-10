@@ -34,6 +34,7 @@ func TestQueryArguments(t *testing.T) {
 }
 
 func TestClientRejectsRedirect(t *testing.T) {
+	t.Setenv("AIDE_HOME", t.TempDir())
 	t.Setenv("AIDE_BASE_URL", "")
 	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("unexpected request to redirect target")

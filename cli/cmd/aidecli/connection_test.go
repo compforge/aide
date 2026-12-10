@@ -12,6 +12,7 @@ import (
 )
 
 func TestHTTPSProxyConnection(t *testing.T) {
+	t.Setenv("AIDE_HOME", t.TempDir())
 	received := make(chan string, 2)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer fixture-token" {
@@ -51,6 +52,7 @@ func TestHTTPSProxyConnection(t *testing.T) {
 }
 
 func TestRejectInvalidHTTPSOrigin(t *testing.T) {
+	t.Setenv("AIDE_HOME", t.TempDir())
 	for _, origin := range []string{"http://example.com", "https://example.com/subpath", "https://user:pass@example.com", "https://example.com?q=1"} {
 		t.Setenv("AIDE_BASE_URL", origin)
 		if _, _, _, err := connection("/fs/query"); err == nil || !strings.Contains(err.Error(), "HTTPS origin") {

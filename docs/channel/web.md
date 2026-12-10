@@ -172,6 +172,20 @@ aidecli fs read '/topics/开发/README.md'
 
 列举和搜索用同一查询加 `after=next` 续页，空页也可能带 next。无效参数或游标返回 400，访问未获准返回 403，不可见或不存在的路径返回 404，续读版本变化返回 409。
 
+### 本机 CLI 配置
+
+把 CLI 默认值放在 `~/.aide/cli.json`，设置 `AIDE_HOME` 时从该目录读取。保存了 token 的文件须设为 `0600`。示例中的 `caFile` 是相对于配置文件所在目录的路径，仅在使用私有 CA 时填写。
+
+```json
+{
+  "baseURL": "https://aide.example.net:7443",
+  "fsToken": "替换为你的 token",
+  "caFile": "devbox-ca.pem"
+}
+```
+
+配置完成后直接运行 `aidecli fs ls /`。环境变量 `AIDE_BASE_URL`、`AIDE_FS_TOKEN`、`AIDE_CA_FILE` 和 `AIDE_PORT` 优先于文件中的 `baseURL`、`fsToken`、`caFile` 和 `port`。用本机 HTTP 服务时可以只设置 `port`（字符串）和 `fsToken`。
+
 ### HTTPS 直连
 
 `AIDE_BASE_URL` 指向 HTTPS origin，例如 `https://aide.example.net:7443`。CLI 在这个模式下向 `/fs/query` 和 `/inputs` 都发送 `Authorization: Bearer <AIDE_FS_TOKEN>`，使用系统证书信任库验证 HTTPS。若代理使用私有 CA，可给 `AIDE_CA_FILE` 指定该 CA 的 PEM 文件作为该 CLI 的信任库。
