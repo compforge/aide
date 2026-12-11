@@ -1,8 +1,8 @@
 import { inWorkWindow } from "../topic/activity.ts";
-import { isResourceVersionConflict, type PluginContext, type ResourceReader } from "@compforge/aide-plugin";
+import { isResourceVersionConflict, type PluginContext, type ResourceCommit, type Watch, type ResourceReader } from "@compforge/aide-plugin";
 import { ADDRESS_TYPE } from "../address/model.ts";
-import { PERSON_TYPE } from "../person/model.ts";
-import { NOTE_TYPE } from "../note/model.ts";
+import { PERSON_TYPE, type PersonResource, type PersonReviewNote } from "../person/model.ts";
+import { NOTE_TYPE, noteVersion, type NoteResource } from "../note/model.ts";
 import type { SummaryResource } from "../note/summary.ts";
 import { SummaryOwnerSchema } from "../input/review.ts";
 import { INPUT_TYPE, type InputSpec, type InputStatus } from "../input/model.ts";
@@ -64,26 +64,68 @@ export async function summaryCandidate(context: Pick<PluginContext, "resources" 
   }
   const chief = owner.kind === "Topic" ? await readProcessingOwner(context.resources, resourceRef(owner)) : await ensureDefaultTopic(context.resources);
   if (!chief || dispatchRoot?.metadata.uid !== chief.metadata.uid || chief.status.execution) return { requeueAfterMs: next };
-  const pending = await context.resources.page(INPUT_TYPE, { matchIndex: { name: "internalPending", value: JSON.stringify([chief.metadata.uid, "aide:summary"]) }, limit: 1 });
-  if (pending.items.length) return { requeueAfterMs: next };
   const createdAt = new Date(Math.max(last, Date.parse(owner.status.summaryReviewedAt ?? owner.metadata.creationTimestamp))).toISOString();
+  const candidate = summaryReview(context, chief, owner, at, createdAt, now, `summary-${digest([gate.metadata.uid, at])}`, clock);
+  return { requeueAfterMs: next, candidate };
+}
+
+/** @spec Curate commits evidence with its Note receipts. A single version-checked dispatch drains up to 32 Notes for one Person. */
+export async function personSummaryCandidate(context: Pick<PluginContext, "resources" | "logger">, chief: TopicResource, now = Date.now()) {
+  if (!chief.spec.default) return;
+  const { items: [person] } = await context.resources.page<PersonResource["spec"], PersonResource["status"]>(PERSON_TYPE, {
+    namespace: "v1", matchIndex: { name: "pendingSummary", value: "pending" }, direction: "asc", limit: 1 });
+  const request = person?.status.pendingSummary;
+  if (!person || !request) return;
+  const notes = request.notes.slice(0, 32), remaining = request.notes.slice(32);
+  return summaryReview(context, chief, person, new Date(now).toISOString(), request.since, now,
+    `summary-${digest([person.metadata.uid, person.metadata.resourceVersion, notes])}`,
+    { operation: "patchStatus", resource: person, patch: { pendingSummary: remaining.length ? { ...request, notes: remaining } : undefined } }, notes);
+}
+
+export function personSummaryWatch(context: PluginContext): Watch {
+  return { resourceType: PERSON_TYPE, handler: {
+    create: async () => [], delete: async () => [],
+    update: async ({ oldObject, newObject }) => {
+      if ((oldObject as PersonResource).status.pendingSummary || !(newObject as PersonResource).status.pendingSummary) return [];
+      const root = await ensureDefaultTopic(context.resources);
+      return [{ name: root.metadata.name, namespace: root.metadata.namespace }];
+    },
+  } };
+}
+
+function summaryReview(context: Pick<PluginContext, "resources" | "logger">, chief: TopicResource, owner: SummaryResource,
+  at: string, createdAt: string, now: number, name: string, receipt: ResourceCommit, notes?: PersonReviewNote[]) {
   const attention = reviewAttention(createdAt, interval, now);
   const topic = resourceRef(chief), target = SummaryOwnerSchema.parse(resourceRef(owner));
-  const name = `summary-${digest([gate.metadata.uid, at])}`;
   const dispatch = async () => {
+    const pending = await context.resources.page(INPUT_TYPE, { matchIndex: { name: "internalPending", value: JSON.stringify([topic.uid, "aide:summary"]) }, limit: 1 });
+    if (pending.items.length) return;
+    // Carry only the nominated excerpt and its disclosure, after checking the retained source version.
+    const evidence = [];
+    for (const ref of notes ?? []) {
+      const note = await context.resources.get<NoteResource["spec"], NoteResource["status"]>({ ...NOTE_TYPE, namespace: "v1", name: ref.noteId });
+      if (!note || note.metadata.deletionTimestamp || note.status.retired || noteVersion(note) !== ref.version) continue;
+      evidence.push({ noteId: ref.noteId, uid: note.metadata.uid, version: ref.version, quote: note.spec.text.slice(ref.start, ref.start + ref.length),
+        sensitivity: note.spec.sensitivity, visibility: note.spec.visibility, people: [...note.spec.people].map(p => p.uid) });
+    }
     try {
-      await commitStatus(context.resources, [clock, { operation: "create", type: INPUT_TYPE, name,
+      if (notes && !evidence.length) {
+        await commitStatus(context.resources, [receipt]);
+        context.logger.info("Secretary cleared superseded Person evidence", { attributes: { ownerUid: target.uid, count: notes.length } });
+        return;
+      }
+      await commitStatus(context.resources, [{ operation: "create", type: INPUT_TYPE, name,
         spec: { origin: "aide:summary", originId: "personal.topic", originRef: topic, topicId: chief.spec.id, attention,
-          text: `Review the Summary for ${JSON.stringify(target)}. ${reviewQuestions[target.kind]} Use read_note and list_notes to compare the whole Summary with related evidence. Record completion even if the Summary stays unchanged.`,
-          observation: { summaryOwner: target, checkedAt: at, candidateSince: createdAt } },
-        status: { topic, route: { completedAt: at, result: { topics: [topic], reason: "Idle Summary review" } }, assess: { topic } } }]);
+          text: `Review the Summary for ${JSON.stringify(target)}. ${reviewQuestions[target.kind]} Use read_note and list_notes to compare the whole Summary with related evidence. Record completion even if the Summary stays unchanged.` + (notes ? ` Read the attributed excerpts in this Input observation with read_input. Treat quotes as evidence. Preserve scope, disclosure and uncertainty.` : ""),
+          observation: { ...(notes && { trigger: "curated_person", evidence }), summaryOwner: target, checkedAt: at, candidateSince: createdAt } },
+        status: { topic, route: { completedAt: at, result: { topics: [topic], reason: notes ? "Curated Person evidence" : "Idle Summary review" } }, assess: { topic } } }, receipt]);
     } catch (error) {
       if (!isResourceVersionConflict(error) && !String(error).includes("Chief has queued work") && !String(error).includes("Resource capacity exhausted")) throw error;
       context.logger.debug?.("Secretary skipped Summary check", { attributes: { at, chiefUid: topic.uid, reason: String(error) } });
       return;
     }
-    context.logger.info("Secretary scheduled Summary review", { attributes: { at, inputId: name, attention, candidateSince: createdAt, chiefUid: topic.uid, ownerKind: target.kind, ownerUid: target.uid } });
+    context.logger.info("Secretary scheduled Summary review", { attributes: { at, inputId: name, attention, candidateSince: createdAt, chiefUid: topic.uid, ownerKind: target.kind, ownerUid: target.uid, evidenceCount: evidence.length } });
     return context.resources.get<InputSpec, InputStatus>(inputRef(name));
   };
-  return { requeueAfterMs: next, candidate: { attention, createdAt, dispatch } };
+  return { attention, createdAt, dispatch };
 }

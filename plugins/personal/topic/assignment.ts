@@ -9,7 +9,7 @@ import type { TopicResource } from "./model.ts";
 
 const batchSize = 40;
 /** Include ancestor generations so A→B→A between checks still invalidates the cache. */
-async function ancestryVersion(context: PluginContext, topic: TopicResource) {
+async function assignmentScope(context: PluginContext, topic: TopicResource) {
   const path: Array<[string, number]> = [], seen = new Set<string>();
   let current = topic;
   while (true) {
@@ -20,7 +20,7 @@ async function ancestryVersion(context: PluginContext, topic: TopicResource) {
     if (!parent) throw new Error("Topic assignment parent unavailable");
     current = parent;
   }
-  return createHash("sha256").update(JSON.stringify(path)).digest("hex");
+  return { ownerUid: current.metadata.uid, version: createHash("sha256").update(JSON.stringify(path)).digest("hex") };
 }
 
 /** @spec Each Topic converges its direct unclaimed Input assignments in bounded, restartable batches.
@@ -29,7 +29,7 @@ async function ancestryVersion(context: PluginContext, topic: TopicResource) {
  * @link docs/personal/input.md#挂载分派与执行
  */
 export async function reconcileAssignments(context: PluginContext, topic: TopicResource): Promise<boolean> {
-  const version = await ancestryVersion(context, topic);
+  const { ownerUid, version } = await assignmentScope(context, topic);
   let progress = topic.status.assignmentRefresh;
   if (progress?.version !== version) {
     progress = { version, cursor: "", complete: false };
@@ -40,7 +40,9 @@ export async function reconcileAssignments(context: PluginContext, topic: TopicR
     const page = await context.resources.page<InputSpec, InputStatus>(INPUT_TYPE, {
       namespace: topic.metadata.namespace, matchIndex: { name: "assignmentPending", value: topic.metadata.uid },
       consistency: "live", limit: batchSize, continue: progress.cursor });
-    for (const input of page.items) await invalidateAssignment(context, input);
+    for (const input of page.items) {
+      if (input.status.assess?.topic?.uid !== ownerUid) await invalidateAssignment(context, input);
+    }
     progress = { version, cursor: page.metadata.continue, complete: !page.metadata.continue };
     // CAS fences a concurrent parent/spec change or another refresh; failed pages are safe to repeat.
     topic = await patchStatus(context.resources, topic, { assignmentRefresh: progress });

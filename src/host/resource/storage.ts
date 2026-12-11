@@ -440,8 +440,13 @@ export class ResourceStorage {
   write(key: string, scope: string, stored: StoredResource, receipt?: { key: string; value: string }): void {
     this.assertPrepared(scope, stored.object);
     this.transaction(() => {
-      this.parse(scope, stored.object);
       const prior = this.read(key), old = prior?.object;
+      const definition = this.definition(scope, stored.object);
+      if (definition.statusForWrite) {
+        const at = old ? new Date().toISOString() : stored.object.metadata.creationTimestamp;
+        (stored.object as { status: unknown }).status = definition.statusForWrite(stored.object, old, at);
+      }
+      this.parse(scope, stored.object);
       // Host scheduling is outside the Resource object and cannot renew a historical content writer.
       const controlOnly = prior && !equalResourceValue(prior.control, stored.control)
         && equalResourceValue({ ...prior, control: undefined }, { ...stored, control: undefined });

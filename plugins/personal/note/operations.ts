@@ -21,18 +21,25 @@ export async function moveNote(resources: ResourceClient, actor: TopicResource, 
   if (asSummary && !["Topic", "Person", "Address"].includes(args.subject.kind)) throw new Error("Unsupported Summary destination");
   if (note.spec.summaryOf && !asSummary && !(args.nature ?? note.spec.nature)) throw new Error("Filing an ordinary Note requires nature");
   if (!actor.status.execution) throw new Error("Note move requires an active Chief");
-  if (note.spec.subject.uid === args.subject.uid && !!note.spec.summaryOf === asSummary) return { noteId: args.noteId, version: noteVersion(note) };
+  if (note.spec.parentRef.uid === args.subject.uid && !!note.spec.summaryOf === asSummary && note.status.parent?.reason === args.reason)
+    return { noteId: args.noteId, version: noteVersion(note) };
+  if (note.spec.parentRef.uid === args.subject.uid && !!note.spec.summaryOf === asSummary) {
+    const writer = { resource: WriterResourceSchema.parse(resourceRef(actor)), executionId: actor.status.execution.id };
+    const updated = await resources.replace(note, note.spec, { ...note.status, writer, parent: { ...note.status.parent, reason: args.reason },
+      organization: { at: new Date().toISOString(), from: note.spec.parentRef, to: args.subject, reason: args.reason, writer } });
+    return { noteId: args.noteId, version: noteVersion(updated) };
+  }
   const { summaryOf, ...material } = note.spec;
-  const spec = { ...material, subject: args.subject, ...(asSummary ? { summaryOf: args.subject } : {}),
+  const spec = { ...material, parentRef: args.subject, ...(asSummary ? { summaryOf: args.subject } : {}),
     ...(summaryOf && !asSummary && args.nature ? { nature: args.nature } : {}) };
-  const status = { ...clearCurationSchedule(note.status),
+  const status = { ...clearCurationSchedule(note.status), parent: { ...note.status.parent, reason: args.reason },
     pendingSince: pendingCuration(note) ?? new Date().toISOString(),
     writer: { resource: WriterResourceSchema.parse(resourceRef(actor)), executionId: actor.status.execution.id },
-    organization: { at: new Date().toISOString(), reason: args.reason, from: note.spec.subject, to: args.subject,
+    organization: { at: new Date().toISOString(), reason: args.reason, from: note.spec.parentRef, to: args.subject,
       writer: { resource: WriterResourceSchema.parse(resourceRef(actor)), executionId: actor.status.execution.id } } };
   if (!note.spec.summaryOf) {
     const moved = await resources.replace(note, spec, status);
-    return { noteId: args.noteId, version: noteVersion(moved), subject: moved.spec.subject };
+    return { noteId: args.noteId, version: noteVersion(moved), subject: moved.spec.parentRef };
   }
   const updated = { ...note, spec, status };
   const writes: ResourceCommit[] = [{ operation: "replace", resource: note, spec, status }];

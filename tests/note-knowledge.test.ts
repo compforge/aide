@@ -101,8 +101,9 @@ test("organize splits a mixed Note across Topics through its admitted tools", as
   const source = await f.note({ nature: "semantic", text: incident + " " + method }, "mixed");
   const tools = [...chiefTools(emptyConnectors), ...chiefNoteTools(f.note), ...topicTools(f.aide.personal.store, f.read, log, () => "aide:organize")];
   const available = toolsForInput(tools, "aide:organize");
-  for (const name of ["upsert_note", "prune_note", "retire_note", "split_note", "move_note", "move_input", "move_work", "create_topic", "move_topic"])
+  for (const name of ["upsert_note", "prune_note", "retire_note", "split_note", "move_note", "move_input", "move_work", "request_organization"])
     assert.ok(available.includes(name), name);
+  assert.ok(!available.includes("create_topic") && !available.includes("move_topic"));
   const curate = toolsForInput(tools, "aide:curate");
   assert.ok(!curate.includes("move_topic"));
   assert.ok(curate.includes("upsert_note") && available.includes("upsert_note"));
@@ -186,7 +187,7 @@ test("a long Summary splits into three readable parts and organizes into an exis
   const peer = await f.aide.topics.ensure("independent");
   const weave = await f.resources.create<Record<string, never>, WeaveStatus>(WEAVE_TYPE, { name: "global", spec: {}, status: {} });
   await assert.rejects(groupTopics(f.resources, weave, {
-    topics: [{ uid: f.root.metadata.uid, version: snapshot.contentVersion }],
+    topics: [{ reason: "A shared investigation uses both sources", uid: f.root.metadata.uid, version: snapshot.contentVersion }],
     parent: { uid: peer.metadata.uid, version: weaveDir.read("/topics/" + (peer.spec.name ?? peer.spec.id)).contentVersion },
   }, 4000), /understanding changed/);
   const placement = await (await demand())[0]!.dispatch();
@@ -294,13 +295,13 @@ test("move_note preserves matter identity and age, rejects stale versions and cr
   await assert.rejects(moveNote(f.resources, f.read(), { ...initial, subject: resourceRef(f.root), reason: "stale" }), /version conflict/);
   await assert.rejects(moveNote(f.resources, f.read(), { ...moved, subject: resourceRef(outsider), reason: "outside" }), /outside/);
   const latest = await f.get(initial.noteId);
-  await assert.rejects(f.resources.replace(latest, { ...latest.spec, subject: resourceRef(f.root) }, latest.status), /organization reason/);
+  await assert.rejects(f.resources.replace(latest, { ...latest.spec, parentRef: resourceRef(f.root) }, latest.status), /organization reason/);
 });
 
 test("move_note rechecks ancestor changes in the write transaction and supports Work subjects", async t => {
   const f = await setup(t);
   const child = await createWithSummary<TopicSpec, TopicStatus>(f.resources, TOPIC_TYPE, { name: "child", spec: { id: "child", parentRef: resourceRef(f.root) }, status: { summary: "", receipts: [] } });
-  const routine = await createWithSummary(f.resources, ROUTINE_TYPE, { name: "work", spec: { title: "Watch", instruction: "Watch", trigger: { cron: null, event: "tick", timezone: "UTC" } }, status: { topic: resourceRef(f.root), summary: "" } });
+  const routine = await createWithSummary(f.resources, ROUTINE_TYPE, { name: "work", spec: { parentRef: resourceRef(f.root), title: "Watch", instruction: "Watch", trigger: { cron: null, event: "tick", timezone: "UTC" } }, status: { summary: "" } });
   const initial = await f.note({ nature: "semantic", text: "A continuing matter" }, "start");
   const moved = await moveNote(f.resources, f.read(), { ...initial, subject: resourceRef(routine), reason: "Delegated" });
   const client: ResourceClient = { ...f.resources, async replace(resource, spec, status) {
@@ -308,7 +309,7 @@ test("move_note rechecks ancestor changes in the write transaction and supports 
     return f.resources.replace(resource, spec, status);
   } };
   await assert.rejects(moveNote(client, f.read(), { ...moved, subject: resourceRef(child), reason: "Scope changed" }), /outside/);
-  assert.equal((await f.get(initial.noteId)).spec.subject.uid, routine.metadata.uid);
+  assert.equal((await f.get(initial.noteId)).spec.parentRef.uid, routine.metadata.uid);
 });
 
 test("Topic silence retains knowledge; capacity evicts oldest safe candidates and protects new dependencies", async t => {
@@ -478,7 +479,7 @@ test("prune and retire enforce versions, active ownership and summary lifetime w
   assert.ok(!(await listNotes(f.resources, { subject: f.root.metadata.uid })).items.some(n => n.id === source.noteId));
   assert.ok(!notes(f.aide.topics.resources, f.root.metadata.uid).some(n => n.id === source.noteId));
   await assert.rejects(f.note({ noteId: source.noteId, version: retired.version, text: "revive" }, "revive"), /retired/);
-  const summary = await writeSummary(f.resources, f.read(), { text: "Stable summary with repeated detail", maxChars: 256 }, { resource: resourceRef(f.read()) as typeof before.spec.subject & { kind: "Topic" }, executionId: "live" });
+  const summary = await writeSummary(f.resources, f.read(), { text: "Stable summary with repeated detail", maxChars: 256 }, { resource: resourceRef(f.read()) as typeof before.spec.parentRef & { kind: "Topic" }, executionId: "live" });
   const summaryRef = { noteId: summary.summaryNote!.id, version: summary.summaryNote!.version };
   await assert.rejects(retireNote(f.resources, f.read(), { ...summaryRef, reason: "discard" }), /read-only/);
   const summaryPruned = await pruneNote(f.resources, f.read(), { ...summaryRef, text: "Stable summary", reason: "Remove duplication" }, "prune-summary");
@@ -1001,4 +1002,71 @@ test("window expiry preserves pending Notes without forcing a final curation", a
   assert.equal((await selectChiefIntake(f.context, f.read(), policy)).intake, undefined);
   await f.resources.patchStatus(f.read(), { lastInputAt: new Date().toISOString() });
   assert.equal((await selectChiefIntake(f.context, f.read(), policy)).intake?.inputs[0]?.spec.origin, "aide:curate");
+});
+
+test("Environment-specific Ongoing follows its complete responsibility and its original appointment", async t => {
+  const f = await setup(t);
+  const { createChildTopic } = await import("./fixtures/topic-organization.ts");
+  const { moveOngoing } = await import("../plugins/personal/ongoing/service.ts");
+  const env = await createChildTopic(f.resources, f.read(), { name: "test", reason: "Track test environment workloads" }, "test");
+  const rootUid = f.read().metadata.uid;
+  const cross = await f.aide.work("knowledge").create({ kind: "ongoing", title: "kubevpn across environments" });
+  const matter = await f.aide.work("knowledge").create({ kind: "ongoing", topicUid: env.metadata.uid, title: "wiki-worker recovery", progress: "Awaiting readiness" });
+  assert.equal(cross.topic.uid, rootUid);
+  assert.equal(matter.topic.uid, env.metadata.uid);
+  const read = () => readOngoing(f.resources, f.read(), matter.id);
+  const args = { id: matter.id, topicUid: rootUid, reason: "Follow the responsibility shared by two environments" };
+  const policy = topicPolicy();
+  const due = Date.parse(matter.checkAt!);
+  const pending = await prepareOngoingCheck(f.context, await read(), policy, due);
+  assert.ok(pending?.input);
+  await assert.rejects(moveOngoing(f.resources, f.read(), { ...args, version: (await read()).metadata.resourceVersion }), /pending followup/);
+  await deliverInput(f.resources, f.read(), "live", pending.input.metadata.name);
+  const before = await read();
+  await assert.rejects(moveOngoing(f.resources, f.read(), { ...args, version: matter.version }), /version changed/);
+  const moved = await moveOngoing(f.resources, f.read(), { ...args, version: before.metadata.resourceVersion });
+  assert.equal(moved.metadata.uid, matter.uid);
+  assert.deepEqual(moved.spec, { ...before.spec, parentRef: resourceRef(f.read()) });
+  assert.equal(moved.status.parent?.reason, args.reason);
+  assert.ok(moved.status.parent?.since);
+  assert.deepEqual(moved.status, { ...before.status, parent: moved.status.parent, organization: moved.status.organization });
+  assert.equal((await moveOngoing(f.resources, f.read(), args)).metadata.resourceVersion, moved.metadata.resourceVersion);
+  assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.observation?.ongoingUid === matter.uid).length, 1);
+});
+
+test("Curate nominates confirmed excerpts for one Person Summary outside the default work window", async t => {
+  const { prepareNoteMaintenance } = await import("./maintenance-fixture.ts");
+  const { selectChiefIntake } = await import("../plugins/personal/secretary/intake.ts");
+  const { ensureDefaultTopic } = await import("../plugins/personal/topic/default.ts");
+  const f = await setup(t), policy = topicPolicy({ curation: { count: 1 } });
+  const shared = await ensureDefaultTopic(f.resources);
+  const person = await f.aide.persons.observe({ provider: "test", scope: "summary", id: "owner" });
+  const people = [resourceRef(person)];
+  const first = await f.note({ nature: "semantic", people, text: "The owner prefers written decisions. Other domain material." }, "preference");
+  await prepareNoteMaintenance(f.context, await f.get(first.noteId), policy);
+  const curate = f.aide.topics.inputStore.list().find(i => i.spec.origin === "aide:curate")!;
+  await f.resources.patchStatus(curate, { assess: { ...curate.status.assess, executionId: "live" } });
+  await deliverInput(f.resources, f.read(), "live", curate.metadata.name);
+  const second = await f.note({ nature: "semantic", people, text: "The owner leads design reviews." }, "from-session");
+  const incidental = await f.note({ nature: "semantic", people, text: "Attended once." }, "attendance");
+  const changed = await f.note({ nature: "semantic", people, text: "Temporary responsibility." }, "old-role");
+  const nomination = (quote: string) => [{ personUid: person.metadata.uid, quote }];
+  const confirm = (quote: string) => confirmCuratedNotes(f.resources, f.read(), "live", { inputId: curate.metadata.name, curatedNotes: [
+    { ...first, personReviews: nomination(quote) }, { ...second, personReviews: nomination("The owner leads design reviews.") },
+    { ...changed, personReviews: nomination("Temporary responsibility.") }, incidental] });
+  await assert.rejects(confirm("invented evidence"), /exact Person evidence/);
+  assert.equal((await f.get(first.noteId)).status.curated, undefined);
+  await confirm("The owner prefers written decisions.");
+  await confirm("The owner prefers written decisions.");
+  await f.note({ ...changed, text: "The assignment was corrected." }, "correct-role");
+  assert.equal(shared.status.lastInputAt, undefined);
+  const select = () => selectChiefIntake(f.context, shared, policy);
+  const [request] = (await select()).intake!.inputs;
+  assert.equal(request!.spec.origin, "aide:summary");
+  assert.equal(request!.spec.observation?.trigger, "curated_person");
+  assert.equal((request!.spec.observation?.summaryOwner as { uid: string }).uid, person.metadata.uid);
+  const evidence = request!.spec.observation?.evidence as { quote: string }[];
+  assert.deepEqual(evidence.map(e => e.quote), ["The owner prefers written decisions.", "The owner leads design reviews."]);
+  assert.equal((await select()).intake?.inputs[0]?.metadata.uid, request!.metadata.uid, "recover the queued review after a restart");
+  assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.origin === "aide:summary").length, 1);
 });

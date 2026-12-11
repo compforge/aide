@@ -118,6 +118,17 @@ test("Missing assignment triggers only the Input watch and is repaired even when
   assert.equal(f.aide.topics.inputStore.get("deep")!.status.assess!.topic!.uid, f.root.metadata.uid);
 });
 
+test("Revising a parent rationale retains pending Input assignments through periodic reconciliation", async t => {
+  const f = await fixture(t);
+  await f.input("pending");
+  await reconcileAssignments(f.context, f.read(f.child));
+  const before = f.aide.topics.inputStore.get("pending")!;
+  const child = f.read(f.child);
+  await f.resources.replace(child, child.spec, { ...child.status, parent: { reason: "Handles delivery questions for this domain" } });
+  await reconcileAssignments(f.context, f.read(f.child));
+  assert.equal(f.aide.topics.inputStore.get("pending")!.metadata.resourceVersion, before.metadata.resourceVersion);
+});
+
 test("Periodic direct reconciliation notices ancestor moves, including an A-B-A move between checks", async t => {
   const f = await fixture(t); await f.input("deep");
   await reconcileAssignments(f.context, f.read(f.child));
@@ -235,7 +246,7 @@ test("Organize reviews subtree distribution once and leaves low-information Inpu
   for (let i = 0; i < 10; i++) await f.input(`ack-${i}`, nested, "source:repeat");
   assert.deepEqual(await candidates(), []);
   const addNote = (name: string, topic: TopicResource) => f.resources.create(NOTE_TYPE, { name,
-    spec: { nature: "semantic", subject: resourceRef(topic), text: "Shared decision" }, status: { updatedAt: new Date().toISOString() } });
+    spec: { nature: "semantic", parentRef: resourceRef(topic), text: "Shared decision" }, status: { updatedAt: new Date().toISOString() } });
   await addNote("parent-note-a", root);
   await addNote("parent-note-b", root);
   await addNote("unrelated-note", f.other);

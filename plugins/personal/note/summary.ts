@@ -99,7 +99,7 @@ export async function prepareSummary(resources: ResourceClient, owner: SummaryRe
     note = await resources.get<NoteSpec, NoteStatus>({ ...NOTE_TYPE, namespace: "v1", name });
     if (!note) {
       try { note = await resources.create(NOTE_TYPE, { name,
-        spec: { subject: SubjectSchema.parse(resourceRef(owner)), people: personRefs([]), addresses: addressRefs([]), text: "" },
+        spec: { parentRef: SubjectSchema.parse(resourceRef(owner)), people: personRefs([]), addresses: addressRefs([]), text: "" },
         status: { updatedAt: new Date().toISOString(), ...(writer ? { writer } : {}) } }); }
       catch (error) {
         if (!(error instanceof Error) || error.name !== "ResourceAlreadyExists") throw error;
@@ -108,7 +108,7 @@ export async function prepareSummary(resources: ResourceClient, owner: SummaryRe
       }
     }
   }
-  if (note.status.retired || note.metadata.deletionTimestamp || note.spec.subject.uid !== owner.metadata.uid) throw new Error("Summary Note owner changed");
+  if (note.status.retired || note.metadata.deletionTimestamp || note.spec.parentRef.uid !== owner.metadata.uid) throw new Error("Summary Note owner changed");
   const people = incomingPeople ?? note.spec.people;
   const visibility = update.visibility ?? note.spec.visibility ?? "people";
   const spec = NoteSpecSchema.parse({ ...note.spec, ...(update.name !== undefined ? { name: update.name } : {}), summaryOf: resourceRef(owner), text, people,

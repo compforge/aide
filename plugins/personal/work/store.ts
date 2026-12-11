@@ -27,7 +27,7 @@ export class Store {
     if (!topic) throw new Error(`Work Topic unavailable: ${ref.uid}`);
     return topic.spec.id;
   }
-  toWork(resource: WorkResource) { return toWork(resource, this.topicId(resource.status.topic), notes(this.resources, resource.metadata.uid, "subject"), summaryText(this.resources, resource), summaryReference(this.resources, resource)); }
+  toWork(resource: WorkResource) { return toWork(resource, this.topicId(resource.spec.parentRef), notes(this.resources, resource.metadata.uid, "subject"), summaryText(this.resources, resource), summaryReference(this.resources, resource)); }
   constructor(readonly resources: PluginResourceStore, readonly client: ResourceClient, readonly topics: TopicStore) {}
 
   read(): { works: Work[]; outputs: OutputView[] } {
@@ -88,13 +88,13 @@ export class Store {
     validateTrigger(work.kind, work.trigger, new Date());
     const { id, topicId, kind, title, instruction, trigger, revision, uid: _uid, ...observation } = work;
     const type = workType(kind);
-    const spec = { title, instruction, paused: work.status === "paused",
+    const c = await this.topics.ensure(topicId);
+    const spec = { parentRef: resourceRef(c), title, instruction, paused: work.status === "paused",
       ...(kind === "routine" ? { trigger: trigger! } : {}) };
     const current = this.findResource(id);
     if (current && current.kind !== type.kind) throw new Error("Work kind is immutable; create the other type and pause or delete the original work");
-    const c = await this.topics.ensure(topicId);
     const generation = current ? current.metadata.generation + Number(!equalResourceValue({ ...current.spec, ...spec }, current.spec)) : 1;
-    const status: WorkStatus = { ...current?.status, ...workObservation(work, generation), summaryRevision: current?.status.summaryRevision ?? "", topic: resourceRef(c) };
+    const status: WorkStatus = { ...current?.status, ...workObservation(work, generation), summaryRevision: current?.status.summaryRevision ?? "" };
     await commitStatus(this.client, [
       current ? { operation: "replace", resource: current, spec: { ...current.spec, ...spec }, status } : { operation: "create", type, name: id, spec, status },
       ...outputs.map((o) => outputWrite(c, o, { producer: current ? { ...type, name: id, namespace: current.metadata.namespace, uid: current.metadata.uid }

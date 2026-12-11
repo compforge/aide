@@ -179,7 +179,7 @@ export class TopicStore {
       const matter = this.resources.find<OngoingSpec, OngoingStatus>(ONGOING_TYPE, options.workId);
       const delegated = !matter && !asking ? DELEGATED_WORK_TYPES.map(t => this.resources.find<WorkResource["spec"], WorkResource["status"]>(t, options.workId!)).find(w => w) : undefined;
       const work = matter ?? delegated;
-      const topicUid = matter?.spec.topic.uid ?? delegated?.status.topic.uid;
+      const topicUid = matter?.spec.parentRef.uid ?? delegated?.spec.parentRef.uid;
       if (!work || work.metadata.deletionTimestamp || owner && owner.metadata.uid !== work.metadata.uid || !this.scope(initial.metadata.uid).some(t => t.metadata.uid === topicUid))
         throw new Error("Work is unavailable in this scope");
       if (asking && (!matter || matter.status.closure)) throw new Error("Question requires an open Ongoing");

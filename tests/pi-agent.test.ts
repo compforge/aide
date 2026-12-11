@@ -511,7 +511,7 @@ test("Replay SDK groups roots and routes subsequent source input to the new root
         reviewedRoots.push({ uid: value.ref.uid, version: value.contentVersion });
         if (pendingRoots.length) return { tool: "read_node", args: { path: "/topics/" + pendingRoots.shift()! } };
         return { tool: "group_topics", args: {
-          topics: reviewedRoots, name: "Related fixture evidence", summary: "Both source observations retained",
+          topics: reviewedRoots.map(t => ({ ...t, reason: "Both sources describe startup latency" })), name: "Related fixture evidence", summary: "Both source observations retained",
         } };
       }
       return { text: "Finished organizing" };
@@ -1325,15 +1325,16 @@ for (const related of [true, false]) {
     const { ConfigSchema } = await import("../src/config.ts");
     const { WEAVE_TYPE } = await import("../plugins/personal/weave/model.ts");
     const { candidateVersion } = await import("../plugins/personal/weave/candidates.ts");
-    let candidateUid = "", peerUid = "", peerPath = "";
+    let candidateUid = "", peerUid = "", peerPath = "", reviewVersion = "";
     let candidateRead: { uid: string; version: string };
     const fixture = await setup(t, (request, index) => {
       const messages = request.messages as Array<{ role: string; content: unknown }>;
       const last = messages.at(-1)!;
       if (index === 0) {
         const names = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name).sort();
-        assert.deepEqual(names, ["find_nodes", "group_topics", "ls_nodes", "read_node", "rg_nodes", "stat_node", "tree_nodes"]);
+        assert.deepEqual(names, ["find_nodes", "group_topics", "keep_domain", "ls_nodes", "read_node", "rg_nodes", "stat_node", "tree_nodes"]);
         const activation = JSON.parse(messageText(last.content).split("\n").at(-1)!);
+        reviewVersion = activation.candidates[0].reviewVersion;
         assert.deepEqual(activation.candidates.map((c: { path: string }) => c.path), ["/topics/Model startup latency"]);
         return { tool: "tree_nodes", args: { path: "/topics", depth: 2 } };
       }
@@ -1343,24 +1344,25 @@ for (const related of [true, false]) {
           const peer = view.items.find((item: { name: string }) => item.name === "Startup investigation");
           assert.equal(peer.ref, undefined);
           peerPath = peer.path;
-          const child = view.items.find((item: { path: string; depth: number }) => item.depth === 2 && item.path.startsWith(peerPath + "/"));
+          const child = view.items.find((item: { kind: string; path: string; depth: number }) => item.kind === "Topic" && item.depth === 2 && item.path.startsWith(peerPath + "/"));
           assert.equal(child.entryType, "directory");
           assert.equal(child.kind, "Topic");
           return { tool: "read_node", args: { path: child.path } };
         }
         case 2: {
           const summary = JSON.parse(view.text).summary;
-          if (summary === "Company formation and incorporation filings") return { text: "These domains have distinct responsibilities" };
+          if (summary === "Company formation and incorporation filings") return { tool: "keep_domain", args: { uid: candidateUid, reviewVersion, reason: "Legal filings do not inform model startup latency" } };
           assert.equal(summary, "Model loading and first request latency");
           return { tool: "read_node", args: { path: "/topics/Model startup latency" } };
         }
         case 3:
+          if (!related) { assert.equal(view.version, reviewVersion); return { text: "Reviewed independently" }; }
           assert.equal(view.ref.uid, candidateUid);
           candidateRead = { uid: view.ref.uid, version: view.contentVersion };
           return { tool: "read_node", args: { path: peerPath } };
         case 4:
           assert.equal(view.ref.uid, peerUid);
-          return { tool: "group_topics", args: { topics: [candidateRead], parent: { uid: view.ref.uid, version: view.contentVersion } } };
+          return { tool: "group_topics", args: { topics: [{ ...candidateRead, reason: "Both sources describe startup latency" }], parent: { uid: view.ref.uid, version: view.contentVersion } } };
         default:
           assert.equal(view.state, "grouped");
           return { text: "Reviewed the domain boundary" };
@@ -1386,7 +1388,7 @@ for (const related of [true, false]) {
     await client.patchStatus(current, { weaveReview: { version: candidateVersion(current), at: new Date().toISOString() } });
     await aide.start(); await aide.settled();
     assert.equal(aide.topics.resource("candidate")!.spec.parentRef!.uid, related ? peer.metadata.uid : candidate.spec.parentRef!.uid);
-    assert.equal(fixture.requests.length, related ? 6 : 3);
+    assert.equal(fixture.requests.length, related ? 6 : 4);
     const weave = (await client.list<Record<string, never>, import("../plugins/personal/weave/model.ts").WeaveStatus>(WEAVE_TYPE))[0]!;
     assert.equal(weave.status.agent?.harness, "weave");
     assert.ok(weave.status.agent?.sessionId);
@@ -1884,7 +1886,7 @@ test("Weave queues a review Input after busy Chief business without mixing tools
   await aide.topics.submit("first", { topicId: "parent", origin: "source", originId: "fixture", text: "first" });
   for (let n = 0; n < 200 && !fixture.requests.length; n++) await Bun.sleep(10);
   assert.equal(fixture.requests.length, 1);
-  await groupTopics(resources, weave, { topics: [{ uid: child.metadata.uid, version: understandingVersion(child) }],
+  await groupTopics(resources, weave, { topics: [{ reason: "A shared investigation uses both sources", uid: child.metadata.uid, version: understandingVersion(child) }],
     parent: { uid: parent.metadata.uid, version: understandingVersion(aide.topics.resource("parent")!) } }, 4000);
   await Bun.sleep(100);
   assert.equal(aide.topics.resource("parent")!.status.notifiedWeaveRevision ?? 0, 0);

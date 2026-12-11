@@ -34,7 +34,7 @@ async function fixture(t: TestContext, kind: "task" | "routine" = "task") {
   const topic = await resources.create(TOPIC_TYPE, { name: digest("me"), spec: { id: "me", parentRef: fixtureGateRef(store) }, status: {} });
   const work = newWork("me", { kind, title: "Follow up", instruction: "Check evidence", trigger: kind === "routine" ? { cron: "* * * * *", timezone: "UTC", event: null } : null });
   const { id, topicId, title, instruction, revision, kind: _kind, trigger: _trigger, ...status } = work;
-  const original = await resources.create<WorkSpec, WorkAgentStatus>(workType(kind), { name: id, spec: { title, instruction, paused: false, ...(kind === "routine" ? { trigger: work.trigger! } : { initialInputId: "fixture-initial" }) }, status: { ...workObservation(work, 1), topic: resourceRef(topic) } });
+  const original = await resources.create<WorkSpec, WorkAgentStatus>(workType(kind), { name: id, spec: { parentRef: resourceRef(topic), title, instruction, paused: false, ...(kind === "routine" ? { trigger: work.trigger! } : { initialInputId: "fixture-initial" }) }, status: { ...workObservation(work, 1) } });
   const context = { resources, logger: { info() {}, warn() {}, error() {} } } as unknown as PluginContext;
   const read = async () => (await resources.get<WorkSpec, WorkAgentStatus>(resourceRef(original)))!;
   const add = (name: string, text = name) => resources.create<InputSpec, InputStatus>(INPUT_TYPE, { name,

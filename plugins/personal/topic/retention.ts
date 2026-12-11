@@ -7,13 +7,13 @@ import { INPUT_TYPE } from "../input/model.ts";
 import { DELEGATED_WORK_TYPES } from "../work/resources.ts";
 import { NOTE_TYPE, noteView } from "../note/model.ts";
 import type { NoteReader } from "../note/query.ts";
-import { understandingVersion } from "./tree.ts";
+import { knowledgeVersion } from "./tree.ts";
 
 export function reclamationVersion(topic: TopicResource, reader: NoteReader): string {
   const all = reader.list<import("../note/model.ts").NoteSpec, import("../note/model.ts").NoteStatus>(NOTE_TYPE,
     { matchIndex: { name: "subject", value: topic.metadata.uid } }).filter(n => !n.metadata.deletionTimestamp).map(noteView)
     .sort((a, b) => a.uid.localeCompare(b.uid));
-  return understandingVersion(topic, all);
+  return knowledgeVersion(topic, all);
 }
 /** @spec Capacity rechecks current execution, dependencies and knowledge in the eviction transaction.
  * @why A release timestamp orders candidates; it cannot certify dependencies that may change independently.

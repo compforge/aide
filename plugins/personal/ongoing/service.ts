@@ -2,21 +2,21 @@ import { z } from "zod";
 import { ResourceAlreadyExists, type ResourceClient } from "@compforge/aide-plugin";
 import { digest } from "../identity.ts";
 import { resourceRef } from "../input/state.ts";
-import { ResourceRefSchema } from "../topic/ref.ts";
+import { OrganizationSchema, ResourceRefSchema } from "../topic/ref.ts";
 import { isRootTopic } from "../topic/boundary.ts";
 import { readTopicInScope } from "../topic/scope.ts";
 import type { TopicResource } from "../topic/model.ts";
 import { DEFAULT_CHECK_INTERVAL_MS, ONGOING_TYPE, OngoingSpecSchema, OngoingStatusSchema, ongoingView, type OngoingSpec, type OngoingStatus } from "./model.ts";
 
 const UpdateSchema = z.object({
-  ongoingId: z.string().min(1).optional(), uid: z.string().min(1).optional(), version: z.string().min(1).optional(), title: OngoingSpecSchema.shape.title.optional(),
+  topicUid: z.string().min(1).optional(), ongoingId: z.string().min(1).optional(), uid: z.string().min(1).optional(), version: z.string().min(1).optional(), title: OngoingSpecSchema.shape.title.optional(),
   question: OngoingSpecSchema.shape.question.nullable(), checkAt: OngoingStatusSchema.shape.nextCheckAt.nullable(),
   progress: OngoingStatusSchema.shape.progress, outcome: z.string().trim().min(1).max(2000).optional(),
 }).strict();
 
 export async function readOngoing(resources: ResourceClient, actor: TopicResource, id: string) {
   const matter = await resources.get<OngoingSpec, OngoingStatus>({ ...ONGOING_TYPE, namespace: "v1", name: id });
-  if (!matter || matter.metadata.deletionTimestamp || (!isRootTopic(actor) && !await readTopicInScope(resources, actor, matter.spec.topic.uid)))
+  if (!matter || matter.metadata.deletionTimestamp || (!isRootTopic(actor) && !await readTopicInScope(resources, actor, matter.spec.parentRef.uid)))
     throw new Error("Ongoing is unavailable in this Chief's scope");
   return matter;
 }
@@ -32,9 +32,11 @@ export async function upsertOngoing(resources: ResourceClient, actor: TopicResou
     if (!args.title || args.outcome || args.checkAt === null || args.version) throw new Error("Creating an Ongoing requires a title and an open check");
     const id = `ongoing-${digest(sourceUid ? [actor.metadata.uid, sourceUid, args.title] : [actor.metadata.uid, executionId, callId]).slice(0, 32)}`;
     const ref = { ...ONGOING_TYPE, namespace: "v1" as const, name: id };
-    const spec = { topic: writer.resource, ...(sourceUid ? { sourceUid } : {}), title: args.title, ...(args.question ? { question: args.question } : {}), ...(initialInputId ? { initialInputId } : {}) };
+    const target = await readTopicInScope(resources, actor, args.topicUid);
+    if (!target) throw new Error("Ongoing target is outside this Chief’s Topic subtree");
+    const spec = { parentRef: ResourceRefSchema.parse(resourceRef(target)), ...(sourceUid ? { sourceUid } : {}), title: args.title, ...(args.question ? { question: args.question } : {}), ...(initialInputId ? { initialInputId } : {}) };
     const existing = await resources.get<OngoingSpec, OngoingStatus>(ref);
-    if (existing) return ongoingView(existing);
+    if (existing) return ongoingView(await readOngoing(resources, actor, id));
     try {
       return ongoingView(await resources.create(ONGOING_TYPE, { name: id, spec, status: { writer, updatedAt, nextCheckAt: args.checkAt ?? new Date(now.getTime() + DEFAULT_CHECK_INTERVAL_MS).toISOString(), ...(args.progress ? { progress: args.progress } : {}) } }));
     } catch (error) {
@@ -42,6 +44,7 @@ export async function upsertOngoing(resources: ResourceClient, actor: TopicResou
       return ongoingView(await readOngoing(resources, actor, id));
     }
   }
+  if (args.topicUid) throw new Error("Use move_work to change Ongoing ownership");
   const matter = await readOngoing(resources, actor, args.ongoingId);
   if ((args.uid && matter.metadata.uid !== args.uid) || matter.status.closure || matter.metadata.resourceVersion !== args.version) throw new Error("Ongoing closed or version changed; read it again");
   if (args.outcome && (args.checkAt || args.question)) throw new Error("Close or schedule Ongoing separately");
@@ -54,4 +57,18 @@ export async function upsertOngoing(resources: ResourceClient, actor: TopicResou
   const status = { ...history, ...(checkAt ? { nextCheckAt: checkAt } : {}), ...(!revised && followupInputId ? { followupInputId } : {}), writer, updatedAt, ...(args.progress ? { progress: args.progress } : {}),
     ...(args.outcome ? { closure: { at: updatedAt, outcome: args.outcome } } : {}) };
   return ongoingView(await resources.replace(matter, spec, status));
+}
+
+/** @spec Filing an Ongoing changes its owner while preserving the appointment and original author.
+ * @case tests/note-knowledge.test.ts
+ */
+export async function moveOngoing(resources: ResourceClient, actor: TopicResource, args: { id: string; topicUid: string; reason: string; version?: string }) {
+  const matter = await readOngoing(resources, actor, args.id);
+  const target = await readTopicInScope(resources, actor, args.topicUid);
+  if (!target || !actor.status.execution || isRootTopic(actor)) throw new Error("Ongoing move requires an active domain Chief and an in-scope target");
+  if (matter.spec.parentRef.uid === target.metadata.uid && matter.status.parent?.reason === args.reason.trim()) return matter;
+  if (args.version !== matter.metadata.resourceVersion) throw new Error("Ongoing version changed; read it again");
+  const organization = OrganizationSchema.parse({ at: new Date().toISOString(), reason: args.reason, actorUid: actor.metadata.uid,
+    executionId: actor.status.execution.id, fromUid: matter.spec.parentRef.uid, toUid: target.metadata.uid });
+  return resources.replace(matter, { ...matter.spec, parentRef: ResourceRefSchema.parse(resourceRef(target)) }, { ...matter.status, parent: { ...matter.status.parent, reason: args.reason.trim() }, organization });
 }

@@ -10,9 +10,9 @@ import { resourceRef } from "../input/state.ts";
 const repairAfterMs = 15 * 60_000;
 
 export async function noteRoot(context: Pick<PluginContext, "resources">, note: NoteResource) {
-  const subject = await context.resources.get<unknown, { topic?: ResourceRef }>(note.spec.subject);
+  const subject = await context.resources.get<{ parentRef?: ResourceRef }, unknown>(note.spec.parentRef);
   if (!subject || subject.metadata.deletionTimestamp) return;
-  const ref = subject.kind === "Topic" ? resourceRef(subject) : subject.status.topic;
+  const ref = subject.kind === "Topic" ? resourceRef(subject) : subject.spec.parentRef;
   if (ref) return readProcessingOwner(context.resources, ref);
   const writer = note.status.writer?.resource;
   if (writer?.kind === "Topic") return readProcessingOwner(context.resources, writer);
@@ -36,7 +36,7 @@ export async function reconcileNote(context: PluginContext, note: NoteResource) 
   }
   if (pendingCuration(note) && note.status.curationDelivery?.material !== noteMaterial(note.spec)) {
     const root = await noteRoot(context, note);
-    if (root && root.metadata.uid !== (note.status.curationRoot ?? note.spec.subject.uid)) {
+    if (root && root.metadata.uid !== (note.status.curationRoot ?? note.spec.parentRef.uid)) {
       await context.resources.patchStatus(note, { curationRoot: root.metadata.uid }, { resourceVersion: note.metadata.resourceVersion });
     }
     return { requeueAfterMs: repairAfterMs };
@@ -52,7 +52,7 @@ export function notePressureWatch(context: PluginContext): Watch {
   } } };
   async function requests(note: NoteResource) {
     const root = await noteRoot(context, note);
-    const subject = note.spec.subject;
+    const subject = note.spec.parentRef;
     return [...(subject.kind === "Topic" ? [{ name: subject.name, namespace: subject.namespace }] : []),
       ...(root ? [{ name: root.metadata.name, namespace: root.metadata.namespace }] : [])];
   }

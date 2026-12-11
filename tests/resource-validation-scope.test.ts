@@ -116,8 +116,8 @@ test("Topic deletion reads indexed dependents, not retained history", async t =>
     spec: { origin: "source", originId: "fixture", text: "Retained evidence" },
     status: { topic: resourceRef(i % 2 ? other : leaf), assess: i % 2 ? {} : { completedAt: new Date().toISOString() } } });
   for (const type of [TASK_TYPE, ROUTINE_TYPE]) await f.resources.create(type, { name: type.kind,
-    spec: { title: "Unrelated work", instruction: "Observe", ...(type.kind === "Task" ? { initialInputId: "history-1" } : { trigger: { cron: null, timezone: "UTC", event: "changed" } }) },
-    status: { topic: resourceRef(other) } });
+    spec: { parentRef: resourceRef(other), title: "Unrelated work", instruction: "Observe", ...(type.kind === "Task" ? { initialInputId: "history-1" } : { trigger: { cron: null, timezone: "UTC", event: "changed" } }) },
+    status: {} });
   f.queries.length = 0;
   await f.resources.delete(TOPIC_TYPE, leaf.metadata.name);
   assert.ok((await f.resources.get(resourceRef(leaf)))!.metadata.deletionTimestamp);
@@ -134,8 +134,8 @@ for (const kind of ["Topic", "Input", "Task", "Routine"]) test(`Topic deletion s
   const type = types[kind as keyof typeof types];
   const spec = kind === "Topic" ? { id: "dependent", parentRef: resourceRef(parent) }
     : kind === "Input" ? { origin: "source", originId: "fixture", text: "Pending" }
-    : { title: "Pending work", instruction: "Observe", ...(kind === "Task" ? { initialInputId: "fact" } : { trigger: { cron: null, timezone: "UTC", event: "changed" } }) };
-  const status = kind === "Topic" ? {} : { topic: resourceRef(parent), ...(kind === "Input" ? { assess: {} } : {}) };
+    : { parentRef: resourceRef(parent), title: "Pending work", instruction: "Observe", ...(kind === "Task" ? { initialInputId: "fact" } : { trigger: { cron: null, timezone: "UTC", event: "changed" } }) };
+  const status = kind === "Input" ? { topic: resourceRef(parent), assess: {} } : {};
   await assert.rejects(f.resources.commit([
     { operation: "create", type, name: "dependent", spec, status },
     { operation: "delete", resource: parent },

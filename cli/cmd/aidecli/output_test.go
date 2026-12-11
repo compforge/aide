@@ -19,6 +19,7 @@ func TestTextPages(t *testing.T) {
 		{"rg", `{"items":[],"next":"cursor"}`, "", ""},
 		{"rg", `{"items":[{"path":"/topics/note","excerpt":"first\nsecond"}]}`, "/topics/note: first second\n", ""},
 		{"stat", `{"segment":"topics","entryType":"directory","kind":"Directory","uid":"123"}`, "Name: topics\nType: directory\nKind: Directory\nUID: 123\n", ""},
+		{"stat", `{"segment":"release","entryType":"directory","kind":"Topic","parent":{"reason":"Tracks delivery","since":"2026-02-03T09:00:00Z"}}`, "Name: release\nType: directory\nKind: Topic\nParent reason: Tracks delivery\nParent since: 2026-02-03T09:00:00Z\n", ""},
 		{"read", `{"text":"  original\ntext","contentVersion":"v2","resourceVersion":"r8","nextOffset":8000}`, "  original\ntext", "Continue with --offset 8000 --expected-version 'v2'\n"},
 		{"read", `{"text":"","resourceVersion":"r8","nextOffset":8000}`, "", "Continue with --offset 8000 --expected-version 'r8'\n"},
 	} {

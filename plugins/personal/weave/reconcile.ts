@@ -1,3 +1,5 @@
+import { fsNameSegment } from "@compforge/aide-plugin";
+import { isDomainTopic } from "../topic/boundary.ts";
 import { readSummary } from "../note/summary.ts";
 import { patchStatus } from "../status.ts";
 import { candidateVersion, candidatePage } from "./candidates.ts";
@@ -5,7 +7,7 @@ import type { PluginContext, ReconcileContext } from "@compforge/aide-plugin";
 import { WEAVE_TYPE, WEAVE_NAME, type WeaveResource } from "./model.ts";
 import { weavePolicy, separationCoolingDown } from "./config.ts";
 import { runInput, finalizeExecution } from "../execution/loop.ts";
-import { TOPIC_TYPE, topicName, type TopicSpec, type TopicStatus } from "../topic/model.ts";
+import { TOPIC_TYPE, topicName, type TopicSpec, type TopicStatus, type TopicResource } from "../topic/model.ts";
 const request = () => [{ name: WEAVE_NAME, namespace: "v1" as const }];
 /** @spec Each Weave batch starts a fresh native session; durable knowledge and scan progress stay in CRDs.
  * @why Old grouping rules and candidate snapshots must not become instructions through session compaction.
@@ -21,6 +23,20 @@ async function releasePreviousSession(context: PluginContext, execution: Reconci
   const updated = await context.resources.replace(owner, owner.spec, status);
   context.logger.info("Weave previous session released", { attributes: { weaveUid: owner.metadata.uid, sessionId } });
   return updated;
+}
+async function topicPath(context: PluginContext, topic: TopicResource) {
+  const segments: string[] = [], seen = new Set<string>();
+  let current = topic;
+  while (current.spec.parentRef) {
+    if (seen.has(current.metadata.uid)) throw new Error("Topic parent cycle");
+    seen.add(current.metadata.uid);
+    segments.push(fsNameSegment(topicName(current), { ...current, name: current.metadata.name }));
+    if (isDomainTopic(current)) break;
+    const parent = await context.resources.get<TopicSpec, TopicStatus>(current.spec.parentRef);
+    if (!parent || parent.metadata.uid !== current.spec.parentRef.uid) throw new Error("Topic path changed");
+    current = parent;
+  }
+  return "/topics/" + segments.reverse().join("/");
 }
 export function registerWeave(context: PluginContext) {
   const policy = weavePolicy(context.instance.config.weave);
@@ -38,19 +54,22 @@ export function registerWeave(context: PluginContext) {
       const roots = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
         limit: policy.maxRoots + 1, matchIndex: { name: "weaveRoot", value: "root" } });
       const aboveTarget = roots.items.length > policy.maxRoots;
+      const findings = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
+        limit: policy.batchSize, matchIndex: { name: "weavePlacement", value: "topic" } });
+      const requested = findings.items.filter(t => !separationCoolingDown(t) && Date.parse(t.status.placements![t.metadata.uid]!.dueAt) <= Date.now());
       const remaining = Date.parse(initial.status.nextAt ?? "") - Date.now();
       const cooldown = Date.parse(initial.status.lastRunAt ?? "") + Math.min(30_000, policy.intervalMs) - Date.now();
-      if (remaining > 0 && (!aboveTarget || cooldown > 0)) return { requeueAfterMs: aboveTarget ? Math.min(remaining, cooldown) : remaining };
+      if (remaining > 0 && !requested.length && (!aboveTarget || cooldown > 0)) return { requeueAfterMs: aboveTarget ? Math.min(remaining, cooldown) : remaining };
       const candidates = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
         limit: 40, matchIndex: { name: "weavePending", value: "root" } });
-      const pending = candidates.items.filter(t => !separationCoolingDown(t));
+      const pending = [...new Map([...requested, ...candidates.items.filter(t => !separationCoolingDown(t))].map(t => [t.metadata.uid, t])).values()];
       if (aboveTarget && pending.length < policy.batchSize) {
         const reviewed = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
           limit: policy.batchSize, matchIndex: { name: "weaveReviewed", value: "root" } });
         pending.push(...reviewed.items.filter(t => !separationCoolingDown(t)
           && Date.parse(t.status.weaveReview!.at) + policy.reviewIntervalMs <= Date.now()));
       }
-      const shouldRun = roots.items.length >= 2 && pending.length > 0;
+      const shouldRun = requested.length > 0 || roots.items.length >= 2 && pending.length > 0;
       const batch = pending.slice(0, policy.batchSize);
       const summaries = new Map(await Promise.all(batch.map(async t => [t.metadata.uid, await readSummary(context.resources, t)] as const)));
       const duplicates = new Set<string>();
@@ -67,9 +86,9 @@ export function registerWeave(context: PluginContext) {
           seen.add(name);
         }
       }
-      const page = candidatePage(batch, policy.batchSize, t => summaries.get(t.metadata.uid), duplicates);
+      const paths = new Map(await Promise.all(batch.filter(t => !isDomainTopic(t)).map(async t => [t.metadata.uid, await topicPath(context, t)] as const)));
+      const page = candidatePage(batch, policy.batchSize, t => summaries.get(t.metadata.uid), duplicates, paths);
       const at = new Date().toISOString();
-      const versions = new Map(pending.map(t => [t.metadata.uid, candidateVersion(t)]));
       const owner = await patchStatus(context.resources, initial, { nextAt: new Date(Date.now() + policy.intervalMs).toISOString(),
         ...(shouldRun ? { lastRunAt: at } : {}) });
       if (shouldRun) {
@@ -77,18 +96,8 @@ export function registerWeave(context: PluginContext) {
         const completed = await runInput(context, execution, fresh, "weave",
           { customType: "aide.topic-directory", details: { scope: "pending", topicUids: page.items.map(t => t.uid) },
             content: `Review the supplied candidate paths in the context of /topics. Compare relevant branches, including already reviewed domains outside this batch. Respect recorded separation reasons. Leave independent responsibilities separate.\n${JSON.stringify({ rootCount: roots.items.length, rootCountExact: !roots.metadata.continue, maxRoots: policy.maxRoots, pendingCount: pending.length, candidates: page.items })}` });
-        const latest = await context.resources.get<Record<string, never>, WeaveResource["status"]>({ ...WEAVE_TYPE, ...owner.metadata });
-        if (completed && latest) {
-          for (const item of page.items) {
-            const candidate = pending.find(t => t.metadata.uid === item.uid)!;
-            const current = await context.resources.get<TopicSpec, TopicStatus>({ ...TOPIC_TYPE, ...candidate.metadata });
-            if (current && !current.metadata.deletionTimestamp) await context.resources.patchStatus(current, {
-              weaveReview: { version: versions.get(item.uid)!, at },
-            });
-          }
-          context.logger.info("Weave candidate batch reviewed", { attributes: { covered: page.items.length,
-            pendingInPage: pending.length, morePending: !!candidates.metadata.continue, maxRoots: policy.maxRoots } });
-        } else context.logger.warn("Weave batch retained for retry", { attributes: { covered: page.items.length, completed: !!completed } });
+        if (!completed) context.logger.warn("Weave batch interrupted; unreviewed candidates remain pending", {
+          attributes: { offered: page.items.length } });
       }
       return { requeueAfterMs: policy.intervalMs };
     },

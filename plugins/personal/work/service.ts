@@ -33,7 +33,7 @@ export class OngoingInputUnavailable extends Error {
 }
 
 export type WorkDefinition = z.infer<typeof WorkDefinitionSchema>;
-type OngoingDefinition = { kind: "ongoing"; title: string; progress?: string; question?: string; checkAt?: string };
+type OngoingDefinition = { kind: "ongoing"; topicUid?: string; title: string; progress?: string; question?: string; checkAt?: string };
 const decisionText = z.string().trim().min(1).max(32000);
 const appendMaterial = z.object({ id: z.string().min(1).optional(), text: decisionText.optional() }).strict()
   .refine(input => input.id !== undefined || input.text !== undefined, "Supply input.id or input.text");
@@ -91,7 +91,7 @@ export class WorkService {
     const matter = this.store.resources.find<OngoingSpec, OngoingStatus>(ONGOING_TYPE, id);
     if (!matter) return this.read(id);
     const actor = this.store.topics.resource(this.topicId);
-    if (!actor || matter.metadata.deletionTimestamp || !await readTopicInScope(this.store.client, actor, matter.spec.topic.uid))
+    if (!actor || matter.metadata.deletionTimestamp || !await readTopicInScope(this.store.client, actor, matter.spec.parentRef.uid))
       throw new Error("Ongoing is unavailable in this Topic");
     return { ...ongoingView(matter),
       inputs: this.store.resources.page(INPUT_TYPE, { matchIndex: { name: "handle", value: matter.metadata.uid }, limit: 32 }).items.map(i => i.metadata.name),
@@ -101,7 +101,7 @@ export class WorkService {
 
   read(id: string) {
     const resource = this.store.findResource(id);
-    if (!resource || resource.metadata.deletionTimestamp || !this.scope().includes(resource.status.topic.uid))
+    if (!resource || resource.metadata.deletionTimestamp || !this.scope().includes(resource.spec.parentRef.uid))
       throw new Error(`Unknown work in this topic: ${id}`);
     return this.store.toWork(resource);
   }
@@ -159,8 +159,8 @@ export class WorkService {
     work.id = digest([topic.metadata.uid, work.kind, origin, inputId ?? null]);
     const type = workType(work.kind);
     if (this.store.resources.find(type, work.id)) return this.read(work.id);
-    const spec = { title: work.title, instruction: work.instruction, paused: false, ...(sourceUid ? { sourceUid } : {}) };
-    const status = { topic: resourceRef(topic), waiting: null };
+    const spec = { parentRef: resourceRef(topic), title: work.title, instruction: work.instruction, paused: false, ...(sourceUid ? { sourceUid } : {}) };
+    const status = { waiting: null };
     try {
       await commitStatus(this.store.client, work.kind === "task" ? [
         ...(!inputId ? [{ operation: "create" as const, type: INPUT_TYPE, name: initialInputId,
@@ -193,12 +193,12 @@ export class WorkService {
     const ref = resourceRef(actor);
     for (let attempt = 0; ; attempt++) {
       const matter = this.store.resources.find<OngoingSpec, OngoingStatus>(ONGOING_TYPE, id);
-      if (comment && (!matter || matter.metadata.uid !== comment.target.uid || matter.metadata.deletionTimestamp || matter.spec.topic.uid !== actor.metadata.uid))
+      if (comment && (!matter || matter.metadata.uid !== comment.target.uid || matter.metadata.deletionTimestamp || matter.spec.parentRef.uid !== actor.metadata.uid))
         throw new OngoingInputUnavailable("missing");
       const draft = text === undefined ? undefined : comment
         ? commentDraft(actor, resourceRef(matter!), text, comment.contact, at)
         : chiefDecision(actor, text, at);
-      if (matter && (matter.metadata.deletionTimestamp || !this.scope().includes(matter.spec.topic.uid))) throw new Error("Ongoing is outside this Topic");
+      if (matter && (matter.metadata.deletionTimestamp || !this.scope().includes(matter.spec.parentRef.uid))) throw new Error("Ongoing is outside this Topic");
       const work = matter ? ongoingView(matter) : this.read(id);
       const ongoing = work.kind === "ongoing";
       const target = work.kind === "ongoing" ? matter! : this.store.resources.get(workType(work.kind), id);

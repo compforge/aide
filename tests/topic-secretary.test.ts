@@ -225,7 +225,7 @@ test("Task and Routine status updates do not count as Chief workload", async t =
   const { ROUTINE_TYPE } = await import("../plugins/personal/routine/model.ts");
   for (const [type, id] of [[TASK_TYPE, "task"], [ROUTINE_TYPE, "routine"]] as const) {
     const work = await f.resources.create<unknown, import("../plugins/personal/work/agent-status.ts").WorkAgentStatus>(type, { name: id,
-      spec: { title: id, instruction: "Independent work", ...(id === "task" ? { initialInputId: "initial" } : { trigger: { cron: null, timezone: "UTC", event: "changed" } }) }, status: { topic: resourceRef(f.root()) } });
+      spec: { parentRef: resourceRef(f.root()), title: id, instruction: "Independent work", ...(id === "task" ? { initialInputId: "initial" } : { trigger: { cron: null, timezone: "UTC", event: "changed" } }) }, status: {} });
     await f.resources.patchStatus(work, { idleSince: new Date().toISOString() });
   }
   await selectChiefIntake(f.context, f.root(), f.policy);

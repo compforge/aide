@@ -24,7 +24,7 @@ export type NodeRef = ResourceOwnerReference;
  */
 export abstract class Node<R extends Resource<unknown, unknown>, W, V> implements FSNode<W> {
   readonly ref: NodeRef;
-  constructor(readonly resource: R, readonly parentRef: NodeRef | null, readonly name: string) {
+  constructor(readonly resource: R, readonly parentRef: NodeRef | null, readonly name: string, readonly parent?: import("./parent.ts").Parent) {
     this.ref = resourceRef(resource);
   }
   abstract read(store: FSReadContext): V;
@@ -61,7 +61,7 @@ function summaryFiles(owner: TopicResource | WorkResource | PersonResource | Add
 }
 
 export class TopicNode extends Node<TopicResource, SummaryWrite, ReturnType<typeof summary>> {
-  constructor(r: TopicResource) { super(r, r.spec.parentRef ?? null, topicName(r)); }
+  constructor(r: TopicResource) { super(r, r.spec.parentRef ?? null, topicName(r), r.status.parent); }
   get files() { return summaryFiles(this.resource); }
   read(store: FSReadContext) { return summary(store, this.resource); }
   searchText(store: FSReadContext) { return summaryText(store.resources, this.resource); }
@@ -76,7 +76,7 @@ interface NoteWrite {
 }
 export class NoteNode extends Node<NoteResource, NoteWrite, ReturnType<typeof noteView>> {
   get links() { return [...this.resource.spec.people, ...this.resource.spec.addresses]; }
-  constructor(r: NoteResource) { super(r, r.spec.subject, noteName(r.spec)); }
+  constructor(r: NoteResource) { super(r, r.spec.parentRef, noteName(r.spec), r.status.parent); }
   read() {
     const note = noteView(this.resource);
     return { ...note, citation: { kind: "Note", uid: note.uid, version: note.version } };
@@ -92,7 +92,7 @@ function workContent(store: FSReadContext, resource: WorkResource) {
     lastReport: resource.status.lastReport, ...summary(store, resource) };
 }
 export class WorkNode extends Node<WorkResource, SummaryWrite, ReturnType<typeof workContent>> {
-  constructor(r: WorkResource) { super(r, r.status.topic, r.spec.title); }
+  constructor(r: WorkResource) { super(r, r.spec.parentRef, r.spec.title, r.status.parent); }
   get files() { return summaryFiles(this.resource); }
   stat() { return { phase: workPhase(this.resource) }; }
   read(store: FSReadContext) { return workContent(store, this.resource); }
@@ -107,7 +107,7 @@ interface OngoingWrite {
   changes: { title?: string; progress?: string; question?: string | null; outcome?: string; checkAt?: string | null };
 }
 export class OngoingNode extends Node<OngoingResource, OngoingWrite, ReturnType<typeof ongoingView>> {
-  constructor(r: OngoingResource) { super(r, r.spec.topic, r.spec.title); }
+  constructor(r: OngoingResource) { super(r, r.spec.parentRef, r.spec.title, r.status.parent); }
   read() { return ongoingView(this.resource); }
   searchText() { return [this.resource.spec.title, this.resource.spec.question, this.resource.status.progress, this.resource.status.closure?.outcome].filter(Boolean).join("\n"); }
   write(client: ResourceClient, input: OngoingWrite) {

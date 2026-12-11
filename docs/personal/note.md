@@ -30,7 +30,7 @@ Chief 处理 `aide:curate` 时，对照相关 Input、Work 和其他 Note 核对
 | --- | --- |
 | metadata.name / uid | 稳定 Note ID 和具体资源实例 |
 | spec.name | 可维护的事项或知识名称，最长 200 字符；读取与更新使用稳定 ID |
-| spec.subject | 必填的 Topic / Task / Routine / Person / Address UID 引用；subject 表示认识的关联对象，people 表示相关人物 |
+| spec.parentRef | 必填的 Topic / Task / Routine / Person / Address UID 引用；subject 表示认识的关联对象，people 表示相关人物 |
 | spec.summaryOf | 可选的摘要对象引用，与 subject 一致；按对象 UID 索引，Topic、Person、Address 可有多份活跃摘要，Task 和 Routine 各至多一份 |
 | spec.people | 涉及的人物引用，按 UID 去重；默认空数组 |
 | spec.addresses | 涉及的 Address UID 集合，近期记录按此关联分页，不改变 subject |

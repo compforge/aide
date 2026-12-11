@@ -99,7 +99,7 @@ test("Domain Note tools resolve only visible ID prefixes and filter linked evide
   const prefix = own.noteId.slice(0, 13);
   const other = await f.resources.patchStatus(await f.aide.topics.ensure("neighbor"), { execution: { id: "foreign", startedAt: new Date().toISOString() } });
   const id = prefix + (own.noteId[13] === "0" ? "1" : "0") + "0".repeat(23);
-  const hidden = await f.resources.create(NOTE_TYPE, { name: id, spec: { subject: resourceRef(other), text: "Private evidence", nature: "semantic", ...links },
+  const hidden = await f.resources.create(NOTE_TYPE, { name: id, spec: { parentRef: resourceRef(other), text: "Private evidence", nature: "semantic", ...links },
     status: { updatedAt: new Date().toISOString(), writer: { resource: resourceRef(other), executionId: "foreign" } } });
   const visible = domainNoteFilter(f.aide.personal.store, f.root);
   assert.equal((await readNote(f.resources, prefix, visible)).uid, own.uid);
@@ -242,8 +242,8 @@ test("Notes outlive subjects and capacity evicts old Notes without recreating ev
 
 test("Work summary and Notes use content versions and enforce the bound subject", async t => {
   const f = await setup(t);
-  const original = await createWithSummary(f.resources, ROUTINE_TYPE, { name: "work", spec: { title: "Monitor", instruction: "Check", paused: false, trigger: { cron: null, event: "tick", timezone: "UTC" } },
-    status: { topic: resourceRef(f.root), summary: "", execution: { id: "work-live", startedAt: new Date().toISOString() } } }) as WorkResource;
+  const original = await createWithSummary(f.resources, ROUTINE_TYPE, { name: "work", spec: { parentRef: resourceRef(f.root), title: "Monitor", instruction: "Check", paused: false, trigger: { cron: null, event: "tick", timezone: "UTC" } },
+    status: { summary: "", execution: { id: "work-live", startedAt: new Date().toISOString() } } }) as WorkResource;
   const tools = workContextTools("routine", f.resources, () => original, log);
   const contextNote = await f.upsert({ nature: "semantic", name: "Root evidence", text: "Relevant domain evidence" }, "root-evidence");
   const readResult = await tools.find(t => t.name === "read_note")!.execute("read-root", { noteId: contextNote.noteId }, undefined, undefined, {} as never);
@@ -286,7 +286,7 @@ test("Weave grouping rejects Note-only changes between review and commit", async
     return f.resources.commit(writes);
   } };
   await assert.rejects(groupTopics(race, weave, {
-    topics: [{ uid: root.metadata.uid, version: understandingVersion(root) }],
+    topics: [{ reason: "A shared investigation uses both sources", uid: root.metadata.uid, version: understandingVersion(root) }],
     parent: { uid: parent.metadata.uid, version: understandingVersion(parent) },
   }, 4000), /understanding changed/);
   assert.equal(f.read().metadata.resourceVersion, root.metadata.resourceVersion, "Only the independent Note changed");

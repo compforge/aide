@@ -29,7 +29,7 @@ export function seedSummaryPatch(store: PluginResourceStore, type: ResourceType,
     if (text || summaryRevision) {
       const noteName = `summary-${current.metadata.uid}`;
       const previous = store.find<any, any>(NOTE_TYPE, noteName);
-      const spec = { subject: resourceRef(current), summaryOf: resourceRef(current), people: previous?.spec.people ?? [], text };
+      const spec = { parentRef: resourceRef(current), summaryOf: resourceRef(current), people: previous?.spec.people ?? [], text };
       const status = { updatedAt: new Date().toISOString() };
       const note = previous ? store.replace(NOTE_TYPE, noteName, spec, status, { expectedResourceVersion: previous.metadata.resourceVersion })
         : store.create({ type: NOTE_TYPE, name: noteName, spec, status });

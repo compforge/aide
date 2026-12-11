@@ -1,3 +1,4 @@
+import { personSummaryCandidate } from "./summary.ts";
 import { listInternalCandidates } from "./reconcile.ts";
 import { selectIntake, type DispatchCandidate } from "./candidate.ts";
 import { inWorkWindow } from "../topic/activity.ts";
@@ -16,8 +17,8 @@ export interface PreparedIntake { inputs: readonly Input[]; batch?: Batch }
 /** @spec Among eligible items of equal attention, the resource creation timestamp decides.
  * @case tests/input-batch.test.ts
  */
-export async function preparedIntake(resources: ResourceReader, topic: TopicResource, businessOnly = false, retryDelayMs = 60_000): Promise<PreparedIntake> {
-  const inputs = await preparedInputs(resources, topic, 10, businessOnly, retryDelayMs);
+export async function preparedIntake(resources: ResourceReader, topic: TopicResource, businessOnly = false, retryDelayMs = 60_000, allowInternal?: (input: Input) => boolean): Promise<PreparedIntake> {
+  const inputs = await preparedInputs(resources, topic, 10, businessOnly, retryDelayMs, allowInternal);
   if (!isDomainTopic(topic) || (inputs[0] && inputAttention(inputs[0].spec) === InputAttention.Immediate)) return { inputs };
   const active = await resources.page<BatchSpec, BatchStatus>(BATCH_TYPE, { matchIndex: { name: "active", value: topic.metadata.uid }, limit: 1 });
   if (active.items.length) return { inputs };
@@ -45,12 +46,16 @@ export async function selectChiefIntake(context: PluginContext, initial: TopicRe
   if (!topic || topic.metadata.deletionTimestamp || topic.status.execution || !isProcessingRoot(topic)) return { requeueAfterMs: interval };
   // Domain maintenance runs only within its own work window.
   const open = !isRootTopic(topic) && inWorkWindow(topic);
-  const ready = await preparedIntake(context.resources, topic, !open, interval);
+  const personReview = topic.spec.default ? await personSummaryCandidate(context, topic) : undefined;
+  // An older queued Summary must drain before the pending Person can take the single Summary slot.
+  const allowSummary = (input: Input) => !!topic.spec.default && input.spec.origin === "aide:summary"
+    && (!!personReview || input.spec.observation?.trigger === "curated_person");
+  const ready = await preparedIntake(context.resources, topic, !open, interval, allowSummary);
   const first = ready.inputs[0], attention = ready.batch?.spec.attention ?? (first && inputAttention(first.spec));
-  if (!open) return { requeueAfterMs: interval, intake: first ? ready : undefined };
-  const internal = await listInternalCandidates(context, topic, policy, !!first);
+  const internal = open ? await listInternalCandidates(context, topic, policy, !!first) : { candidates: [], requeueAfterMs: interval };
   const candidates: DispatchCandidate[] = [];
   if (first && attention) candidates.push({ attention, createdAt: (ready.batch ?? first).metadata.creationTimestamp, intake: ready });
+  if (personReview) candidates.push(personReview);
   candidates.push(...internal.candidates);
   return { requeueAfterMs: internal.requeueAfterMs, intake: await selectIntake(candidates) };
 }
