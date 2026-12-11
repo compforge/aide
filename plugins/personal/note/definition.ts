@@ -6,7 +6,7 @@ import type { InputSpec, InputStatus } from "../input/model.ts";
 import { isRootTopic } from "../topic/boundary.ts";
 import { equalResourceValue } from "../../../src/resource/value.ts";
 import { requireOrganization, requireProcessingRoot, requireTopic } from "../topic/ownership.ts";
-import { clearCurationSchedule, pendingCuration, noteMaterial, noteVersion, noteMaxChars } from "./model.ts";
+import { clearCurationSchedule, pendingCuration, noteMaterial, noteVersion, noteMaxChars, SUMMARY_SPLIT_CHARS } from "./model.ts";
 import { requireContentWriter } from "../context-write.ts";
 import type { ResourceDefinition, ResourceValidationContext } from "@compforge/aide-plugin";
 import { noteIdPrefix, NOTE_TYPE, WriterResourceSchema, NoteSpecSchema, NoteStatusSchema, type NoteSpec, type NoteStatus, type NoteResource } from "./model.ts";
@@ -62,7 +62,7 @@ function validateSplitPart(part: NoteResource, context: ResourceValidationContex
 }
 export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
   fs: { entryType: "file", open: r => r.status.retired ? undefined : new NoteNode(r) },
-  type: NOTE_TYPE, statusForWrite: parentStatusForWrite, indexVersion: 13, schema: { spec: NoteSpecSchema, status: NoteStatusSchema },
+  type: NOTE_TYPE, statusForWrite: parentStatusForWrite, indexVersion: 14, schema: { spec: NoteSpecSchema, status: NoteStatusSchema },
   validator: { create: (note, context) => {
     const owner = validate(note, context);
     const chiefDraft = note.status.writer?.resource.kind === "Topic" && !note.status.splitFrom && !!note.spec.text;
@@ -215,7 +215,7 @@ export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
     offeredCuration: note => note.status.curationDelivery?.material === noteMaterial(note.spec) && pendingCuration(note) && note.status.curateAt
       ? [{ value: note.spec.parentRef.uid, order: note.status.curateAt }] : [],
     oversizedSummary: r => r.spec.summaryOf && ["Topic","Person","Address"].includes(r.spec.summaryOf.kind)
-      && !r.metadata.deletionTimestamp && !r.status.retired && r.spec.text.length > noteMaxChars(r.spec) ? [{ value: r.spec.summaryOf.kind === "Topic" ? r.spec.summaryOf.uid : r.spec.summaryOf.kind, order: r.status.updatedAt }] : [],
+      && !r.metadata.deletionTimestamp && !r.status.retired && r.spec.text.length > SUMMARY_SPLIT_CHARS ? [{ value: r.spec.summaryOf.kind === "Topic" ? r.spec.summaryOf.uid : r.spec.summaryOf.kind, order: r.status.updatedAt }] : [],
     oversizedSubject: r => !(r.spec.summaryOf && ["Topic", "Person", "Address"].includes(r.spec.summaryOf.kind)) && !r.metadata.deletionTimestamp && !r.status.retired && r.spec.text.length > noteMaxChars(r.spec)
       ? [{ value: r.spec.parentRef.uid, order: r.metadata.uid }] : [],
     pressureSubject: r => r.spec.summaryOf || r.metadata.deletionTimestamp || r.status.retired ? [] : [{ value: r.spec.parentRef.uid, order: r.metadata.uid }],

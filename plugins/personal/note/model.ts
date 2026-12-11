@@ -11,6 +11,7 @@ export const NoteNameSchema = z.string().trim().min(1).max(200);
 export const noteName = (note: { name?: string; text: string }) => note.name ?? note.text.split(/\r?\n/).map(s => s.trim()).find(Boolean)?.slice(0, 200) ?? "Untitled Note";
 
 export const DEFAULT_MAX_CHARS = 4000;
+export const SUMMARY_SPLIT_CHARS = 1500;
 export const MaxCharsSchema = z.number().int().min(256).max(16000);
 export const NoteNatureSchema = z.enum(["semantic", "procedural"]);
 /** @why Resolve legacy budgets on read; persisting a default on decode would invalidate existing summary fingerprints. */

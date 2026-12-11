@@ -116,7 +116,7 @@ Input 保留大量短暂、步骤级证据；普通 Note 提炼事实与方法�
 
 每个 Topic 用 spec.maxNotes 覆盖全局 topic.maxNotes（默认 10），只统计直属活跃普通 Note，排除 summary、退役和正在删除的记录，子 Topic 独立计算。maxChars 属于 Note，普通 Note 与 summary 使用同一字段和规则。topic.maxChars 为新建 Topic Note 提供默认篇幅预算；其余入口缺省 4000，更新保留原预算。字符计量沿用正文上限的 JavaScript UTF-16 length。预算不自动截断正文，不拒绝超额保存；16000 字符仍是单篇存储上限。读取上下文的总字符预算独立管理。
 
-Topic Reconcile 在 Note 变化时检查压力，周期唤醒兜底。数量查询最多读取 maxNotes+1 条；普通 Note 的篇幅压力使用独立索引，最多取 20 条。Topic、Person、Address 的单篇摘要超过软预算时进入 aide:summary。Chief 核对能否删减重复内容，或将有独立含义的部分拆成多份摘要。同一对象出现多份摘要，Secretary 按对象和内容版本派发 aide:organize，供 Chief 逐篇判断最合适的归属。每个 Topic 持有有界压力快照，按当前 root 与下次尝试时间建立索引，Chief 每轮最多取得 8 个 Topic；不会在每次 root 唤醒时全量遍历 Note 历史。
+Topic Reconcile 在 Note 变化时检查压力，周期唤醒兜底。数量查询最多读取 maxNotes+1 条；普通 Note 的篇幅压力使用独立索引，最多取 20 条。Topic、Person、Address 的单篇摘要正文超过 1500 字符时进入 aide:summary。此拆分阈值对所有摘要一致，按篇保存的 maxChars 仍用于表达篇幅预算。Chief 核对能否删减重复内容，或将有独立含义的部分拆成多份摘要。同一对象出现多份摘要，Secretary 按对象和内容版本派发 aide:organize，供 Chief 逐篇判断最合适的归属。每个 Topic 持有有界压力快照，按当前 root 与下次尝试时间建立索引，Chief 每轮最多取得 8 个 Topic；不会在每次 root 唤醒时全量遍历 Note 历史。
 
 压力通过 `aide:curate`、`trigger=note_pressure` 安排 Chief 整理，独立于普通回顾开关；业务输入优先。Secretary 在创建请求时选取到期压力，已创建的请求保持快照，后来的需求留待下一次。请求创建时持久化冷却；完成结果不再修改压力调度。Secretary 根据剩余压力继续安排，同一需求逐步退避，新正文或预算变化恢复基础节奏。数量、长度降到预算内时清除压力。无法安全压缩时允许超额，并完成本轮回执。
 

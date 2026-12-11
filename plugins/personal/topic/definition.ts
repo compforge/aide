@@ -7,7 +7,7 @@ import { isRootTopic, isDomainTopic, isProcessingRoot } from "./boundary.ts";
 import { NotePressureSchema } from "../note/pressure.ts";
 import { PersonRefsSchema } from "../person/model.ts";
 import { validateSummary } from "../note/summary.ts";
-import { candidateVersion } from "../weave/candidates.ts";
+import { candidateVersion, placementReviewDueAt } from "../weave/candidates.ts";
 import { NoteWriterSchema } from "../note/model.ts";
 import { knowledgeReleased, canReclaimTopic, reclamationVersion } from "./retention.ts";
 import { isDeepStrictEqual } from "node:util";
@@ -67,7 +67,7 @@ function validateDefault(resource: Readonly<TopicResource>, context: ResourceVal
 }
 export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
   fs: { directories: topicDirectories, catalog: "topics", mountRoot: true, open: r => new TopicNode(r) },
-  type: TOPIC_TYPE, statusForWrite: parentStatusForWrite, indexVersion: 14,
+  type: TOPIC_TYPE, statusForWrite: parentStatusForWrite, indexVersion: 15,
   schema: { spec: z.object({ maxNotes: z.number().int().min(1).max(999).optional(), id: z.string(), address: AddressRefSchema.optional(), name: z.string().optional(), default: z.boolean().optional(),
     people: PersonRefsSchema(1000).optional(), review: TopicReviewSchema.optional(), topicKey: z.string().min(1).max(500).optional(), parentRef: ResourceRefSchema.optional() }).strict(),
     status: z.object({ parent: ParentSchema.optional(), conditions: ConditionsSchema, organization: OrganizationSchema.optional(), receipts: z.array(z.object({ key: z.string(), responseId: z.string() }).strict()).default([]),
@@ -133,9 +133,10 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
     summaryReview: r => !r.metadata.deletionTimestamp && !isRootTopic(r) ? [{ value: "owner", order: r.status.summaryReviewedAt ?? "0" }] : [],
     notePressure: r => !r.metadata.deletionTimestamp && r.status.notePressure
       ? [{ value: r.status.notePressure.rootUid, order: r.status.notePressure.nextAt }] : [],
-    weavePlacement: r => !r.metadata.deletionTimestamp && r.spec.parentRef && !r.spec.default
-      && r.status.placements?.[r.metadata.uid]?.kind === "Topic" && !r.status.placements[r.metadata.uid]!.dispatchedAt
-      ? [{ value: "topic", order: r.status.placements[r.metadata.uid]!.dueAt }] : [],
+    weavePlacementDue: r => {
+      const at = placementReviewDueAt(r);
+      return at ? [{ value: "topic", order: at }] : [];
+    },
     weavePending: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default && r.status.weaveReview?.version !== candidateVersion(r)
       ? [{ value: "root", order: r.status.weaveReview?.at ?? "" }] : [],
     weaveReviewed: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default && r.status.weaveReview?.version === candidateVersion(r)

@@ -1,3 +1,4 @@
+import { isDomainTopic } from "../topic/boundary.ts";
 import { ensureGateTopic } from "../topic/root.ts";
 import { changedTree } from "../topic/model.ts";
 import { readProcessingOwner } from "../topic/scope.ts";
@@ -22,6 +23,10 @@ import { GroupSchema, type WeaveResource } from "./model.ts";
  */
 export async function groupTopics(resources: ResourceClient, weave: WeaveResource, raw: unknown, maxChars: number) {
   const group = GroupSchema.parse(raw);
+  const review = weave.status.review;
+  if (review?.kind === "placement" && (group.topics.length !== 1 || group.topics[0]?.uid !== review.topicUid || group.parent === undefined))
+    throw new Error("Move only the Topic selected for placement review under a specified parent");
+  if (review?.kind === "domains" && group.parent === null) throw new Error("Domain review groups existing domains");
   const refs = [...group.topics, ...(group.parent ? [group.parent] : [])];
   if (new Set(refs.map(t => t.uid)).size !== refs.length) throw new Error("Distinct Topics required");
   const pages = await Promise.all(refs.map(ref => resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: 1, matchIndex: { name: "uid", value: ref.uid } })));
@@ -30,6 +35,7 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
   const resolve = (ref: { uid: string; version: string }) => {
     const topic = all.find(t => t.metadata.uid === ref.uid);
     if (!topic || topic.metadata.deletionTimestamp || !topic.spec.parentRef || topic.spec.default) throw new Error("Only available non-Default Topics can be grouped");
+    if (review?.kind === "domains" && !isDomainTopic(topic)) throw new Error("Domain review groups existing domains");
     if (versions.get(topic.metadata.uid) !== ref.version) throw new Error("Topic understanding changed; read again");
     return topic;
   };
@@ -49,6 +55,12 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
     const changes = children.filter(c => c.spec.parentRef?.uid !== parent.metadata.uid);
     if (changes.some(separationCoolingDown) || changes.length && separationCoolingDown(parent))
       throw new Error("Topic organization is cooling down; respect the recorded boundary and retry later");
+    if (review?.kind === "placement" && changes.length) {
+      const [currentDomain, targetDomain] = await Promise.all([readProcessingOwner(resources, resourceRef(changes[0]!)),
+        readProcessingOwner(resources, resourceRef(parent))]);
+      if (!currentDomain || !targetDomain) throw new Error("Topic processing owner changed");
+      if (currentDomain.metadata.uid === targetDomain.metadata.uid) throw new Error("Chief Organize moves Topics within their own domain");
+    }
     const at = new Date().toISOString();
     const owners = new Map<string, TopicResource>();
     for (const topic of [...changes, ...(changes.length && group.parent ? [parent] : [])]) {
@@ -98,7 +110,10 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
  * @case tests/weave.test.ts
  */
 export async function keepDomain(resources: ResourceClient, weave: WeaveResource, uid: string, version: string, reason: string) {
+  if (weave.status.review?.kind === "placement" && weave.status.review.topicUid !== uid)
+    throw new Error("Confirm only the Topic selected for placement review");
   const topic = (await resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: 1, matchIndex: { name: "uid", value: uid } })).items[0];
+  if (topic && weave.status.review?.kind === "domains" && !isDomainTopic(topic)) throw new Error("Confirm only domain Topics in a domain review");
   if (!topic || topic.metadata.deletionTimestamp || !topic.spec.parentRef || topic.spec.default || candidateVersion(topic) !== version)
     throw new Error("Weave candidate changed; review the current domain");
   const review = { version, reason, at: new Date().toISOString() };

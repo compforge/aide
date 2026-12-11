@@ -1,4 +1,4 @@
-import type { TopicResource } from "./model.ts";
+import { changedTree, type TopicResource, type TopicSpec, type TopicStatus } from "./model.ts";
 import { externalInput } from "./activity.ts";
 import { isDomainTopic } from "./boundary.ts";
 import { commitStatus } from "../status.ts";
@@ -7,7 +7,9 @@ import type { ResourceClient } from "@compforge/aide-plugin";
 import { INPUT_TYPE, type InputSpec, type InputStatus } from "../input/model.ts";
 import { resourceRef } from "../input/state.ts";
 import { DELEGATED_WORK_TYPES, type WorkResource } from "../work/resources.ts";
-import { readProcessingScope } from "./scope.ts";
+import { readProcessingScope, readTopicInScope } from "./scope.ts";
+import { understandingVersion } from "./tree.ts";
+import { readNotes } from "../note/query.ts";
 
 /** @spec Chief reorganizes only its current tree. Transaction validators check current ancestry and active execution.
  * @why Only changed resources are written; current dependency checks protect responsibility handoff without whole-tree fences.
@@ -20,6 +22,28 @@ async function scope(resources: ResourceClient, actor: TopicResource) {
   if (!root || !isDomainTopic(root) || !root.status.execution || root.status.execution.id !== actor.status.execution?.id)
     throw new Error("Organization requires the active domain Chief");
   return { root, topics };
+}
+export async function moveTopicWithinDomain(resources: ResourceClient, actor: TopicResource,
+  args: { uid: string; parentUid: string; version: string; reason: string }) {
+  const root = await resources.get<TopicSpec, TopicStatus>(resourceRef(actor));
+  if (!root || !isDomainTopic(root) || !root.status.execution || root.status.execution.id !== actor.status.execution?.id)
+    throw new Error("Organization requires the active domain Chief");
+  const [topic, target] = await Promise.all([readTopicInScope(resources, root, args.uid), readTopicInScope(resources, root, args.parentUid)]);
+  if (!topic?.spec.parentRef || topic.metadata.uid === root.metadata.uid || !target)
+    throw new Error("Move a child Topic to another parent within this domain");
+  if (understandingVersion(topic, await readNotes(resources, topic.metadata.uid, "subject")) !== args.version)
+    throw new Error("Topic understanding changed; read again");
+  if (topic.spec.parentRef.uid === target.metadata.uid) return topic;
+  const reason = ParentRationaleSchema.parse(args.reason);
+  const at = new Date().toISOString();
+  const organization = OrganizationSchema.parse({ at, reason, actorUid: root.metadata.uid, executionId: root.status.execution.id,
+    reviewedVersion: args.version, fromUid: topic.spec.parentRef.uid, toUid: target.metadata.uid });
+  await commitStatus(resources, [
+    { operation: "patchStatus", resource: root, patch: changedTree(root.status, at) },
+    { operation: "replace", resource: topic, spec: { ...topic.spec, parentRef: resourceRef(target) },
+      status: { ...topic.status, organization, parent: { reason } } },
+  ]);
+  return (await resources.get<TopicSpec, TopicStatus>(resourceRef(topic)))!;
 }
 export async function moveMaterial(resources: ResourceClient, actor: TopicResource, args: { kind: "Input" | "Task" | "Routine"; id: string; topicUid: string; reason: string }) {
   const { root, topics } = await scope(resources, actor);

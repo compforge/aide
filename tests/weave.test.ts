@@ -8,6 +8,8 @@ import { ownerSummary, summaryText } from "../plugins/personal/note/summary.ts";
 import { patchSummary } from "./summary-fixture.ts";
 import { assignInput } from "../plugins/personal/input/assignment.ts";
 import { seedNotes } from "./fixtures/notes.ts";
+import { deadlineClock } from "./fixtures/clock.ts";
+import { createChildTopic } from "./fixtures/topic-organization.ts";
 import { notes } from "../plugins/personal/note/query.ts";
 import { contentVersion } from "../plugins/personal/context-write.ts";
 import { continueTopicSession, deliverInput } from "./input-state-fixture.ts";
@@ -350,7 +352,7 @@ test("Weave replaces legacy checks and sessions without repeatedly resetting cov
   await f.mark(legacy);
   await f.resources.patchStatus(await f.weave(), { agent: { harness: "weave", sessionId: "obsolete-rules" } });
   let reconcile!: (execution: any, owner: any) => Promise<unknown>;
-  registerWeave({ ...f.context, instance: { config: { weave: { intervalMs: 1000, batchSize: 2 } } },
+  registerWeave({ ...f.context, instance: { config: { weave: { intervalMs: 1000, batchSize: 2, maxRoots: 2 } } },
     controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
   const closed: string[] = [], prompts: any[] = [];
   let created = 0;
@@ -390,10 +392,11 @@ test("Weave distinguishes a single candidate from its catalog and extends an exi
   await f.mark(Object.fromEntries([parent, other].map(topic =>
     [topic.metadata.uid, { at, version: candidateVersion(topic) }])));
   let reconcile!: (execution: any, owner: any) => Promise<unknown>;
-  registerWeave({ ...f.context, controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
+  registerWeave({ ...f.context, instance: { config: { weave: { maxRoots: 2, reviewIntervalMs: Number.MAX_SAFE_INTEGER } } }, controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
   const execution = { executionId: "single-candidate", verbs: { async harness(args: any) {
     if (args.operation === "create") return { state: "success", value: { outcome: "accepted" }, agent: { harness: "weave", sessionId: "fresh" } };
     const batch = JSON.parse(args.prompt.split("\n").at(-1));
+    assert.equal(batch.review, "domains");
     assert.equal(batch.rootCount, 3);
     assert.equal(batch.pendingCount, 1);
     assert.deepEqual(batch.candidates.map((c: any) => c.uid), [candidate.metadata.uid]);
@@ -419,7 +422,7 @@ test("Weave retains the old binding and coverage when session release fails", as
   const agent = { harness: "weave", sessionId: "previous-session" };
   await f.resources.patchStatus(await f.weave(), { agent });
   let reconcile!: (execution: any, owner: any) => Promise<unknown>;
-  registerWeave({ ...f.context, controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
+  registerWeave({ ...f.context, instance: { config: { weave: { maxRoots: 1, reviewIntervalMs: Number.MAX_SAFE_INTEGER } } }, controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
   const execution = { executionId: "release-failed", verbs: { async harness(args: any) {
     assert.equal(args.operation, "close", "do not start inference before the prior session is released");
     throw newHarnessError("harness_execution_failed", "close unavailable");
@@ -457,6 +460,44 @@ test("Weave revisits unchanged roots above its soft target without spinning betw
   await reconcile(execution, await f.weave());
   assert.equal(prompts.length, 2);
   assert.equal(f.aide.topics.list().filter(t => isDomainTopic({ spec: t })).length, 2, "soft pressure does not force a grouping");
+});
+
+/** @case An unchanged nested placement gets one age-based review, even below the domain pressure threshold. */
+test("Weave reviews a nested Topic after two hours under the same parent", async t => {
+  const f = fixture(t); await f.initialize();
+  const domain = await ensureSourceTopic(f.resources, "Domain", "age-domain");
+  const peer = await ensureSourceTopic(f.resources, "Peer", "age-peer");
+  const child = await createChildTopic(f.resources, domain, { name: "Group chat", reason: "Works on the release" }, "age-child");
+  const advance = deadlineClock(t);
+  let reconcile!: (execution: any, owner: any) => Promise<unknown>;
+  registerWeave({ ...f.context, controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
+  const offered: string[][] = [];
+  const execution = { executionId: "placement-age", verbs: { async harness(args: any) {
+    if (args.operation === "close") return { state: "success", value: { outcome: "accepted" } };
+    if (args.operation === "create") return { state: "success", value: { outcome: "accepted" }, agent: { harness: "weave", sessionId: "placement-age" } };
+    const prompt = JSON.parse(args.prompt.split("\n").at(-1));
+    assert.equal(prompt.review, "placement");
+    offered.push(prompt.candidates.map((t: { uid: string }) => t.uid));
+    const primary = f.refresh(domain);
+    await assert.rejects(keepDomain(f.resources, await f.weave(), primary.metadata.uid, candidateVersion(primary), "Outside selection"), /only the Topic selected/);
+    await f.keep({ candidates: prompt.candidates.filter((item: { uid: string }) => item.uid === child.metadata.uid) });
+    // Only deadline comparisons use the simulated clock. Record the review at that simulated time.
+    await f.mark({ [child.metadata.uid]: { ...f.refresh(child).status.weaveReview!, at: new Date(Date.now()).toISOString() } });
+    return { state: "success", value: { result: { stopReason: "end_turn" } } };
+  } } };
+  advance(2 * 60 * 60_000 - 10_000);
+  await reconcile(execution, await f.weave());
+  assert.equal(offered.length, 0);
+  advance(10_000);
+  await f.mark(Object.fromEntries([domain, peer].map(topic => [topic.metadata.uid,
+    { version: candidateVersion(topic), at: new Date(Date.now()).toISOString() }])));
+  await f.resources.patchStatus(await f.weave(), { nextAt: new Date(Date.now()).toISOString() });
+  await reconcile(execution, await f.weave());
+  assert.deepEqual(offered, [[child.metadata.uid]]);
+  assert.deepEqual(f.refresh(child).status.parent, child.status.parent);
+  advance(5 * 60_000);
+  await reconcile(execution, await f.weave());
+  assert.equal(offered.length, 1);
 });
 
 /** @case Weave resolves a candidate whose same-name sibling lies beyond the bounded root page. */
@@ -503,7 +544,8 @@ test("Weave does not list the full Topic catalog before or after a review", asyn
     return { state: "success", value: { result: { stopReason: "end_turn" } } };
   } } };
   await reconcile(execution, await f.weave());
-  assert.deepEqual(pages, [{ index: "weaveRoot", count: 21 }, { index: "weavePlacement", count: 0 }, { index: "weavePending", count: 40 }]);
+  assert.deepEqual(Object.fromEntries(pages.map(p => [p.index, p.count])),
+    { weaveRoot: 21, weavePlacementDue: 1, weavePending: 40 });
   assert.equal(Object.keys(f.reviewed()).length, 0, "finishing the batch alone does not acknowledge candidates");
 });
 

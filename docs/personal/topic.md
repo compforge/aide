@@ -24,7 +24,7 @@ Aide 也可以自行组织 Topic。没有明确定位线索的 Input 由 Route �
 
 Input 的 `status.initialTopic` 记录最初接收它的 Topic，`status.topic` 记录当前挂载点。从根转给 domain 时，原消息的身份、地址和回复坐标随它保留，根仍可按首次接收方查询。Task、Routine、Ongoing 用 `spec.parentRef` 指向所属 Topic。Note 通过 subject 或相关人物、地址提供认识；Output 使用实际回复地址或显式目标投递。树上的位置不赋予额外权限。[Input](input.md) · [Ongoing](work.md#ongoing) · [Output](output.md)
 
-Chief Organize 整理域内材料，Weave 按各 Topic 的职责调整子树。改变父子关系保留材料的直接归属；单独移动材料保留身份及回执，已完成的 Input 不会因此再次消费。结构写入在事务内核验操作者、祖先链、环和在途执行。Weave 移交已有子树时校验在途执行；归组领域时旧 Chief 可以收尾，后续处理由新 domain Chief 接手。[树内整理](chief.md#按-input-选择工具) · [跨领域组织](weave.md)
+Chief Organize 整理域内材料并调整域内子 Topic 的父节点。Weave 按各 Topic 的职责跨域调整子树。改变父子关系保留材料的直接归属；单独移动材料保留身份及回执，已完成的 Input 不会因此再次消费。结构写入在事务内核验操作者、祖先链、环和在途执行。Weave 移交已有子树时校验在途执行；归组领域时旧 Chief 可以收尾，后续处理由新 domain Chief 接手。[树内整理](chief.md#按-input-选择工具) · [跨领域组织](weave.md)
 
 ## 主题认识与汇总
 

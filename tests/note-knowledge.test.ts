@@ -103,7 +103,7 @@ test("organize splits a mixed Note across Topics through its admitted tools", as
   const available = toolsForInput(tools, "aide:organize");
   for (const name of ["upsert_note", "prune_note", "retire_note", "split_note", "move_note", "move_input", "move_work", "request_organization"])
     assert.ok(available.includes(name), name);
-  assert.ok(!available.includes("create_topic") && !available.includes("move_topic"));
+  assert.ok(!available.includes("create_topic") && available.includes("move_topic"));
   const curate = toolsForInput(tools, "aide:curate");
   assert.ok(!curate.includes("move_topic"));
   assert.ok(curate.includes("upsert_note") && available.includes("upsert_note"));
@@ -140,14 +140,18 @@ test("a long Summary splits into three readable parts and organizes into an exis
   const { NodeDirectory } = await import("../plugins/personal/node/directory.ts");
   const child = await createWithSummary<TopicSpec, TopicStatus>(f.resources, TOPIC_TYPE, { name: "smoke", spec: { id: "smoke", parentRef: resourceRef(f.root) }, status: { summary: "Child context." } });
   const getChild = async () => (await f.resources.get<TopicSpec, TopicStatus>(resourceRef(child)))!;
-  const original = await writeSummary(f.resources, f.read(), { text: "Long. ".repeat(60), maxChars: 256 });
   const demand = async () => summaryDemands(f.context, f.read(), [f.read(), await getChild()]);
+  const atLimit = "要".repeat(1500);
+  await writeSummary(f.resources, f.read(), { text: atLimit, maxChars: 256 });
+  assert.equal((await demand()).length, 0, "the Summary threshold is independent of its soft budget");
+  const original = await writeSummary(f.resources, f.read(), { text: atLimit + "点", maxChars: 6000 });
   const tool = (origin: "aide:summary" | "aide:organize", name: string, args: Record<string, unknown>) =>
     topicTools(f.aide.personal.store, f.read, log, () => origin).find(t => t.name === name)!.execute("call", args, undefined, undefined, {} as never);
   await f.resources.patchStatus(f.read(), { execution: null });
   const review = await (await demand())[0]!.dispatch();
   assert.equal(review?.spec.origin, "aide:summary");
   assert.equal(review?.spec.observation?.trigger, "oversized_summary");
+  assert.match(review!.spec.text, /at most 1500 characters per part/);
   assert.equal((await demand()).length, 0);
   await f.resources.patchStatus(f.read(), { execution: { id: "live", startedAt: new Date().toISOString() } });
   await deliverInput(f.resources, f.read(), "live", review!.metadata.name);

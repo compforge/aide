@@ -2,7 +2,7 @@ import { fsNameSegment } from "@compforge/aide-plugin";
 import { isDomainTopic } from "../topic/boundary.ts";
 import { readSummary } from "../note/summary.ts";
 import { patchStatus } from "../status.ts";
-import { candidateVersion, candidatePage } from "./candidates.ts";
+import { candidateVersion, candidatePage, placementReviewDueAt } from "./candidates.ts";
 import type { PluginContext, ReconcileContext } from "@compforge/aide-plugin";
 import { WEAVE_TYPE, WEAVE_NAME, type WeaveResource } from "./model.ts";
 import { weavePolicy, separationCoolingDown } from "./config.ts";
@@ -54,22 +54,32 @@ export function registerWeave(context: PluginContext) {
       const roots = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
         limit: policy.maxRoots + 1, matchIndex: { name: "weaveRoot", value: "root" } });
       const aboveTarget = roots.items.length > policy.maxRoots;
-      const findings = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
-        limit: policy.batchSize, matchIndex: { name: "weavePlacement", value: "topic" } });
-      const requested = findings.items.filter(t => !separationCoolingDown(t) && Date.parse(t.status.placements![t.metadata.uid]!.dueAt) <= Date.now());
-      const remaining = Date.parse(initial.status.nextAt ?? "") - Date.now();
-      const cooldown = Date.parse(initial.status.lastRunAt ?? "") + Math.min(30_000, policy.intervalMs) - Date.now();
-      if (remaining > 0 && !requested.length && (!aboveTarget || cooldown > 0)) return { requeueAfterMs: aboveTarget ? Math.min(remaining, cooldown) : remaining };
-      const candidates = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
-        limit: 40, matchIndex: { name: "weavePending", value: "root" } });
-      const pending = [...new Map([...requested, ...candidates.items.filter(t => !separationCoolingDown(t))].map(t => [t.metadata.uid, t])).values()];
-      if (aboveTarget && pending.length < policy.batchSize) {
-        const reviewed = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
-          limit: policy.batchSize, matchIndex: { name: "weaveReviewed", value: "root" } });
-        pending.push(...reviewed.items.filter(t => !separationCoolingDown(t)
-          && Date.parse(t.status.weaveReview!.at) + policy.reviewIntervalMs <= Date.now()));
+      const now = Date.now();
+      const remaining = Date.parse(initial.status.nextAt ?? "") - now;
+      const pressureInterval = Math.min(30_000, policy.intervalMs);
+      const cooldown = Date.parse(initial.status.lastRunAt ?? "") + pressureInterval - now;
+      if (remaining > 0 && (!aboveTarget || cooldown > 0)) return { requeueAfterMs: aboveTarget ? Math.min(remaining, cooldown) : remaining };
+
+      // Placement checks use the regular slot. Domain pressure can also use an earlier wake.
+      const placements = remaining > 0 ? [] : (await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
+        limit: 1, matchIndex: { name: "weavePlacementDue", value: "topic" } })).items;
+      const [candidate] = placements;
+      const dueAt = candidate && placementReviewDueAt(candidate);
+      const target = dueAt && Date.parse(dueAt) <= now ? candidate : undefined;
+      const pending: TopicResource[] = target ? [target] : [];
+      if (!target && aboveTarget) {
+        const candidates = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
+          limit: 40, matchIndex: { name: "weavePending", value: "root" } });
+        pending.push(...candidates.items.filter(t => !separationCoolingDown(t)));
+        if (pending.length < policy.batchSize) {
+          const reviewed = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
+            limit: policy.batchSize, matchIndex: { name: "weaveReviewed", value: "root" } });
+          pending.push(...reviewed.items.filter(t => !separationCoolingDown(t)
+            && Date.parse(t.status.weaveReview!.at) + policy.reviewIntervalMs <= now));
+        }
       }
-      const shouldRun = requested.length > 0 || roots.items.length >= 2 && pending.length > 0;
+      const shouldRun = pending.length > 0;
+      const review = target ? { kind: "placement" as const, topicUid: target.metadata.uid } : { kind: "domains" as const };
       const batch = pending.slice(0, policy.batchSize);
       const summaries = new Map(await Promise.all(batch.map(async t => [t.metadata.uid, await readSummary(context.resources, t)] as const)));
       const duplicates = new Set<string>();
@@ -90,16 +100,20 @@ export function registerWeave(context: PluginContext) {
       const page = candidatePage(batch, policy.batchSize, t => summaries.get(t.metadata.uid), duplicates, paths);
       const at = new Date().toISOString();
       const owner = await patchStatus(context.resources, initial, { nextAt: new Date(Date.now() + policy.intervalMs).toISOString(),
-        ...(shouldRun ? { lastRunAt: at } : {}) });
+        ...(shouldRun ? { lastRunAt: at, review } : {}) });
       if (shouldRun) {
         const fresh = await releasePreviousSession(context, execution, owner);
+        const instruction = review.kind === "placement"
+          ? "Review the current placement of the single supplied Topic. Compare suitable existing parents in /topics using its current responsibilities and any placement evidence. Move only this Topic when a better parent fits. Otherwise confirm that it should stay."
+          : "The number of domains exceeds the soft target. Compare existing domain Topics in /topics and group domains with durable shared responsibilities. Compare relevant domains outside this batch. Confirm independent domains that should stay.";
         const completed = await runInput(context, execution, fresh, "weave",
-          { customType: "aide.topic-directory", details: { scope: "pending", topicUids: page.items.map(t => t.uid) },
-            content: `Review the supplied candidate paths in the context of /topics. Compare relevant branches, including already reviewed domains outside this batch. Respect recorded separation reasons. Leave independent responsibilities separate.\n${JSON.stringify({ rootCount: roots.items.length, rootCountExact: !roots.metadata.continue, maxRoots: policy.maxRoots, pendingCount: pending.length, candidates: page.items })}` });
+          { customType: "aide.topic-directory", details: { scope: review.kind, topicUids: page.items.map(t => t.uid) },
+            content: instruction + "\n" + JSON.stringify({ review: review.kind, rootCount: roots.items.length, rootCountExact: !roots.metadata.continue,
+              maxRoots: policy.maxRoots, pendingCount: pending.length, candidates: page.items }) });
         if (!completed) context.logger.warn("Weave batch interrupted; unreviewed candidates remain pending", {
           attributes: { offered: page.items.length } });
       }
-      return { requeueAfterMs: policy.intervalMs };
+      return { requeueAfterMs: target && aboveTarget ? pressureInterval : policy.intervalMs };
     },
   });
 }

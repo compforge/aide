@@ -13,7 +13,7 @@ import type { ResourceClient } from "@compforge/aide-plugin";
 import { Aide } from "../src/app.ts";
 import { fakeOptions } from "./fake-harness.ts";
 import { createChildTopic, moveTopic } from "./fixtures/topic-organization.ts";
-import { moveMaterial } from "../plugins/personal/topic/organize.ts";
+import { moveMaterial, moveTopicWithinDomain } from "../plugins/personal/topic/organize.ts";
 import { maintenanceAgenda } from "../plugins/personal/secretary/maintenance.ts";
 import { resourceRef, assignmentWatch } from "../plugins/personal/input/state.ts";
 import { deliver } from "../plugins/personal/route/delivery.ts";
@@ -131,6 +131,27 @@ test("Work moves without changing objective, schedule or history, and running co
   }
   const outsider = await f.aide.topics.ensure("outside");
   await assert.rejects(moveMaterial(f.resources, f.root(), { kind: "Input", id: "busy", topicUid: outsider.metadata.uid, reason: "Cross tree" }), /outside/);
+});
+
+test("Chief can move a child Topic within its domain while Weave requires a domain change", async t => {
+  const f = await fixture(t), child = await f.child();
+  const target = await createChildTopic(f.resources, f.root(), { name: "Release", reason: "Release coordination" }, "release");
+  const outside = await f.aide.topics.ensure("outside");
+  const weave = await f.resources.create(WEAVE_TYPE, { name: "global", spec: {},
+    status: { review: { kind: "placement" as const, topicUid: child.metadata.uid } } });
+  const version = understandingVersion(child);
+  const reason = "Release planning belongs here";
+  const args = { uid: child.metadata.uid, parentUid: target.metadata.uid, version, reason };
+  await assert.rejects(groupTopics(f.resources, weave, { topics: [{ uid: child.metadata.uid, version, reason }],
+    parent: { uid: target.metadata.uid, version: understandingVersion(target) } }, 4000), /Chief Organize/);
+  await assert.rejects(moveTopicWithinDomain(f.resources, f.root(), { ...args, parentUid: outside.metadata.uid }), /within this domain/);
+  const moved = await moveTopicWithinDomain(f.resources, f.root(), args);
+  assert.equal(moved.metadata.uid, child.metadata.uid);
+  assert.equal(moved.spec.parentRef?.uid, target.metadata.uid);
+  assert.equal(moved.status.parent?.reason, reason);
+  assert.equal(moved.status.organization?.executionId, "chief");
+  await assert.rejects(moveTopicWithinDomain(f.resources, f.root(), { uid: target.metadata.uid,
+    parentUid: child.metadata.uid, version: understandingVersion(target), reason }), /parent cycle/);
 });
 
 test("Weave can clarify an edge without resetting its age or changing ownership", async t => {
@@ -346,8 +367,8 @@ test("Curate files a cloud-app finding once and the destination Chief resumes th
   assert.ok(!agenda.candidates.some(c => c.createdAt === request.dueAt));
   const destination = await f.aide.topics.ensure("AgentSphere");
   const weave = await f.resources.create(WEAVE_TYPE, { name: "global", spec: {}, status: {} });
-  const pending = await f.resources.page(TOPIC_TYPE, { matchIndex: { name: "weavePlacement", value: "topic" }, limit: 10 });
-  assert.ok(pending.items.some(t => t.metadata.uid === source.metadata.uid));
+  const requested = await f.resources.get<TopicResource["spec"], TopicResource["status"]>(resourceRef(source));
+  assert.equal(requested?.status.placements?.[source.metadata.uid]?.fingerprint, request.fingerprint);
   const { NOTE_TYPE, noteVersion, SubjectSchema } = await import("../plugins/personal/note/model.ts");
   const { moveNote } = await import("../plugins/personal/note/operations.ts");
   const { readNotes } = await import("../plugins/personal/note/query.ts");
