@@ -256,6 +256,6 @@ Inputs 提供全局输入目录，支持按 Connector、来源类型、具体观
 
 ### 主题组织
 
-详情页的“组织”tab 首次只展示当前 Topic 的直属孩子。使用独立接口 `GET /topics/{topicId}/children?page=1&pageSize=20`，返回 `items: [{ id, uid, name, hasChildren }]` 与 `total/page/pageSize/pages`；无名称时用 Topic ID 展示，主题不存在或正在删除时返回 404。按名称、ID、UID 稳定排序，默认每页 20 条、最多 100 条。查询使用当前父 Topic 的 UID 过滤直属孩子，先分页，再通过索引判断本页孩子是否可展开，不计算活动排序、对话预览、Note/Work 数量或祖先路径。
+详情页的“组织”tab 展示当前 Topic 的直属子主题。没有子主题时，可点击父主题名称进入父主题详情。顶层 Topic 显示空态。使用独立接口 `GET /topics/{topicId}/children?page=1&pageSize=20`，返回 `items: [{ id, uid, name, hasChildren }]` 与 `total/page/pageSize/pages`。没有子主题且有可导航的父主题时附带 `parent: { id, name }`。无名称时用 Topic ID 展示，当前主题不存在或正在删除时返回 404。按名称、ID、UID 稳定排序，默认每页 20 条、最多 100 条。查询使用当前父 Topic 的 UID 过滤直属孩子，先分页，再通过索引判断本页孩子是否可展开，不计算活动排序、对话预览、Note/Work 数量或祖先路径。
 
 点击名称进入对应主题详情，保留原生链接的新标签页打开与返回能力；展开箭头独立控制折叠，首次展开才请求该孩子的 children。同级数量较多时提供分页，手动刷新重新读取；切换主题后取消旧请求。树视图不混入 Input、Note 或 Work。
