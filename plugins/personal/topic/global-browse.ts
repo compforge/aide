@@ -14,11 +14,12 @@ const topicJoin = (uid: string) => `LEFT JOIN resources t ON t.uid = ${uid} AND 
   AND t.kind = 'aide.dev/Topic' AND ${field("t", "apiVersion")} = '${TOPIC_TYPE.apiVersion}' AND ${field("t", "metadata.deletionTimestamp")} IS NULL`;
 const topicColumns = `${field("t", "spec.id")} AS topicId, ${field("t", "spec.name")} AS topicName`;
 
+/** @why Start from the requested kinds. The scope prefix of resource_page alone reads unrelated resource payloads. */
 function selectPage<T>(storage: ResourceStorage, query: PageQuery, where: string, args: string[],
   order: string, joins: string, columns: string, project: (row: Record<string, unknown>) => T) {
   const size = pageSize(query);
   return storage.transaction(() => {
-    const matches = `FROM resources r WHERE ${live} AND ${where}`;
+    const matches = `FROM resources r INDEXED BY resource_kind WHERE ${live} AND ${where}`;
     const total = Number(storage.db.prepare(`SELECT count(*) AS n ${matches}`).get(...args)!.n);
     const bounds = pageBounds(total, size, query.page);
     const rows = storage.db.prepare(`WITH page AS MATERIALIZED (
