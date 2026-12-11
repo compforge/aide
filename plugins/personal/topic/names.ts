@@ -8,10 +8,10 @@ const conflict = "Topic name already exists under this parent";
  * @case tests/topic-ownership.test.ts
  */
 export function validateTopicName(current: TopicResource, context: ResourceValidationContext, previous?: TopicResource) {
-  const parent = current.spec.parentRef;
+  const parent = current.status.move?.parentRef;
   if (!parent || current.metadata.deletionTimestamp) return;
   const name = topicName(current);
-  if (previous?.spec.parentRef?.uid === parent.uid && topicName(previous) === name) return;
+  if (previous?.status.move?.parentRef.uid === parent.uid && topicName(previous) === name) return;
   const siblings = context.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { namespace: current.metadata.namespace,
     matchIndex: fsChildNameIndex(parent, name), limit: 1 });
   if (siblings.items.length) throw new Error(`${conflict}: ${JSON.stringify(name)}`);

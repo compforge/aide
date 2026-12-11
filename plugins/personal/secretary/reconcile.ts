@@ -97,7 +97,7 @@ export async function listInternalCandidates(context: PluginContext, initial: To
       reason: "no_review_demand", completed: work.completed, reviewed: work.reviewed, idleReviewCount: patch.idleReviewCount,
       nextAt: idleReviewSchedule({ ...topic, status: { ...topic.status, ...patch } }, policy.review).dueAt } });
   }
-  const gate = await context.resources.get<TopicResource["spec"], TopicResource["status"]>(topic.spec.parentRef!);
+  const gate = await context.resources.get<TopicResource["spec"], TopicResource["status"]>(topic.status.move!.parentRef);
   if (gate) {
     const summary = await summaryCandidate(context, gate, now, topic);
     if (summary.candidate) candidates.push(summary.candidate);

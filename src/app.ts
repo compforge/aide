@@ -3,6 +3,7 @@ import { appendOutputComment } from "../plugins/personal/output/comment.ts";
 import type { CommentTarget } from "../plugins/personal/input/comment.ts";
 import { OngoingInputUnavailable } from "../plugins/personal/work/service.ts";
 import { upgradeOutputPreviews } from "../plugins/personal/output/upgrade.ts";
+import { upgradeNodeMoves } from "../plugins/personal/node/upgrade.ts";
 import { upgradeOngoingChecks } from "../plugins/personal/ongoing/upgrade.ts";
 import { TopicSessionPolicy, type AgentSessionMode } from "../plugins/personal/execution/session.ts";
 import { isMe } from "../plugins/personal/person/model.ts";
@@ -278,7 +279,7 @@ export class Aide {
       result = appendOutputComment(this.topics, target, text, key, contact);
     } else {
       const matter = this.topics.resources.find<OngoingSpec, OngoingStatus>(ONGOING_TYPE, target.id);
-      const topic = matter && this.topics.byRef(matter.spec.parentRef);
+      const topic = matter && this.topics.byRef(matter.status.move!.parentRef);
       if (!matter || matter.metadata.uid !== target.uid || matter.metadata.deletionTimestamp || !topic || topic.metadata.deletionTimestamp)
         throw new OngoingInputUnavailable("missing");
       result = await this.work(topic.spec.id).appendOngoingComment(target, text, contact, key);
@@ -380,6 +381,8 @@ export class Aide {
   }
   start(): Promise<void> {
     return this.starting ??= Promise.resolve().then(async () => {
+      const moves = upgradeNodeMoves(this.inputs.storage);
+      if (moves) this.log.info({ moves }, "Current node placements upgraded");
       const upgraded = upgradeOngoingChecks(this.inputs.storage);
       if (upgraded) this.log.info({ upgraded }, "Ongoing appointments upgraded");
       await this.inputs.storage.prepare({ signal: this.startupAbort.signal, log: entry => this.log[entry.level]({ ...entry.attributes, err: entry.error }, entry.message) });

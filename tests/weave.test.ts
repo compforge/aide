@@ -2,7 +2,7 @@ import { NodeDirectory } from "../plugins/personal/node/directory.ts";
 import { topicTools } from "../plugins/personal/chief/agent/topic-tools.ts";
 import { reclamationVersion } from "../plugins/personal/topic/retention.ts";
 import { selectChiefIntake } from "../plugins/personal/secretary/intake.ts";
-import { isDomainTopic } from "../plugins/personal/topic/boundary.ts";
+import { isDomainTopic, isRootTopicRef } from "../plugins/personal/topic/boundary.ts";
 import { newHarnessError } from "@compforge/aide-plugin";
 import { ownerSummary, summaryText } from "../plugins/personal/note/summary.ts";
 import { patchSummary } from "./summary-fixture.ts";
@@ -17,7 +17,7 @@ import { runInput } from "../plugins/personal/execution/loop.ts";
 import { preparedInputs as nextInputs } from "../plugins/personal/chief/queue.ts";
 import { InputAttention } from "../plugins/personal/input/model.ts";
 import { registerWeave } from "../plugins/personal/weave/reconcile.ts";
-import { candidatePage, candidateVersion } from "../plugins/personal/weave/candidates.ts";
+import { candidatePage, candidateVersion, placementCandidate, selectPlacement } from "../plugins/personal/weave/candidates.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
@@ -71,8 +71,8 @@ function fixture(t: { after(fn: () => Promise<void>): void }) {
 test("Grouping preserves each child's own rationale and fences a previously read placement", async t => {
   const f = fixture(t); await f.initialize();
   const a = await f.aide.topics.ensure("chat"), b = await f.aide.topics.ensure("repo"), domain = await f.aide.topics.ensure("delivery");
-  const parent = await f.resources.replace(domain, domain.spec, { ...domain.status, parent: { reason: "Owns delivery across product teams" } });
-  const current = await f.resources.replace(a, a.spec, { ...a.status, parent: { reason: "Previously coordinated a different launch" } });
+  const parent = await f.resources.replace(domain, domain.spec, { ...domain.status, move: { ...domain.status.move!, reason: "Owns delivery across product teams" } });
+  const current = await f.resources.replace(a, a.spec, { ...a.status, move: { ...a.status.move!, reason: "Previously coordinated a different launch" } });
   const group = { parent: { uid: parent.metadata.uid, version: understandingVersion(parent) },
     topics: [{ uid: a.metadata.uid, version: understandingVersion(a), reason: "The chat coordinates this launch" },
       { uid: b.metadata.uid, version: understandingVersion(b), reason: "The repo implements the release checks" }] };
@@ -83,11 +83,11 @@ test("Grouping preserves each child's own rationale and fences a previously read
   await groupTopics(f.resources, weave, group, 4000);
   for (const [index, topic] of [a, b].entries()) {
     const updated = f.refresh(topic);
-    assert.equal(updated.spec.parentRef?.uid, parent.metadata.uid);
-    assert.equal(updated.status.parent?.reason, group.topics[index]!.reason);
+    assert.equal(updated.status.move?.parentRef.uid, parent.metadata.uid);
+    assert.equal(updated.status.move?.reason, group.topics[index]!.reason);
     assert.equal(updated.status.organization?.reason, group.topics[index]!.reason);
   }
-  assert.equal(f.refresh(parent).status.parent?.reason, parent.status.parent?.reason);
+  assert.equal(f.refresh(parent).status.move?.reason, parent.status.move?.reason);
   assert.equal(f.refresh(parent).status.organization?.reason, group.topics.map(t => t.reason).join("\n"));
 });
 
@@ -104,7 +104,7 @@ test("Weave reparents a running Chief immediately; materials and old Work stay w
     await groupTopics(f.resources, await f.weave(), { topics: [{ reason: "A shared investigation uses both sources", uid: a.metadata.uid, version: understandingVersion(f.refresh(a)) }],
       parent: { uid: b.metadata.uid, version: understandingVersion(f.refresh(b)) } }, 4000);
     assert.equal(f.refresh(a).status.execution?.id, "old-chief");
-    assert.equal(f.refresh(a).spec.parentRef?.uid, b.metadata.uid);
+    assert.equal(f.refresh(a).status.move?.parentRef.uid, b.metadata.uid);
     assert.equal(f.aide.topics.inputStore.get("first")!.status.assess?.executionId, "old-chief", "Weave preserves the original admission");
     await f.input("second", "source:a");
     const rootExecution: any = { executionId: "root-chief", withContext() { return this; }, verbs: { action: continueTopicSession, async harness(message: any) {
@@ -149,8 +149,8 @@ test("Weave rejects stale understanding and cycles but does not wait for uncerta
   await patchSummary(f.resources, f.refresh(a), { summary: "A late finding", lastError: "Inspect prior effects" });
   await assert.rejects(groupTopics(f.resources, await f.weave(), stale, 4000), /understanding changed/);
   await f.group(a, b);
-  const parent = f.aide.topics.resource(f.aide.topics.list().find(t => isDomainTopic({ spec: t }))!.id)!;
-  await assert.rejects(f.resources.replace(parent, { ...parent.spec, parentRef: resourceRef(a) }, parent.status), /cycle/);
+  const parent = f.aide.topics.resource(f.aide.topics.list().find(t => isRootTopicRef(t.parentRef))!.id)!;
+  await assert.rejects(f.resources.replace(parent, parent.spec, { ...parent.status, move: { parentRef: resourceRef(a) } }), /cycle/);
   assert.equal(f.refresh(a).status.lastError, "Inspect prior effects");
 });
 
@@ -159,7 +159,7 @@ test("Explicit Topic deletion checks explicit child release, releases source key
   const fact = await f.input("old", "a"), a = f.aide.topics.byKey("a")!, b = await ensureSourceTopic(f.resources, "b", "B");
   await f.resources.patchStatus(fact, { assess: { ...fact.status.assess, completedAt: new Date().toISOString() } });
   await f.group(a, b);
-  const parent = f.aide.topics.list().find(t => isDomainTopic({ spec: t }))!;
+  const parent = f.aide.topics.list().find(t => isRootTopicRef(t.parentRef))!;
   await patchSummary(f.resources, f.refresh(a), { summary: "Changed child finding", lastInputAt: "2000-01-01T00:00:00.000Z" });
   await collectTopic(f.context, f.refresh(a));
   assert.ok(f.aide.topics.resource(a.spec.id), "knowledge survives");
@@ -187,7 +187,7 @@ test("Nested Weave preserves the full path and propagates Input activity through
   const f = fixture(t); await f.initialize();
   const a = await ensureSourceTopic(f.resources, "a", "A"), b = await ensureSourceTopic(f.resources, "b", "B");
   await f.group(a, b);
-  const parent = f.aide.topics.list().find(t => isDomainTopic({ spec: t }))!;
+  const parent = f.aide.topics.list().find(t => isRootTopicRef(t.parentRef))!;
   const c = await ensureSourceTopic(f.resources, "c", "C");
   const grouped = f.aide.topics.resource(parent.id)!;
   await assert.rejects(f.group(grouped, c), /Topic name already exists under this parent/);
@@ -201,7 +201,7 @@ test("Nested Weave preserves the full path and propagates Input activity through
   assert.equal(new Set(path.slice(0, -1).map(t => t.status.lastInputAt)).size, 1);
   assert.ok(input.status.assess);
   const cyclic = f.refresh(path[2]!);
-  await assert.rejects(f.resources.replace(cyclic, { ...cyclic.spec, parentRef: resourceRef(a) }, cyclic.status), /cycle/);
+  await assert.rejects(f.resources.replace(cyclic, cyclic.spec, { ...cyclic.status, move: { parentRef: resourceRef(a) } }), /cycle/);
 });
 
 test("Weave groups a large backlog without moving any Input or batching migrations", { timeout: 15000 }, async t => {
@@ -211,7 +211,7 @@ test("Weave groups a large backlog without moving any Input or batching migratio
   const before = f.aide.topics.inputStore.list();
   await f.group(a, b);
   assert.deepEqual(f.aide.topics.inputStore.list(), before);
-  const root = f.aide.topics.resource(f.aide.topics.list().find(t => isDomainTopic({ spec: t }))!.id)!;
+  const root = f.aide.topics.resource(f.aide.topics.list().find(t => isRootTopicRef(t.parentRef))!.id)!;
   assert.equal(f.aide.topics.pending(root.metadata.uid).length, 120);
   assert.equal(f.aide.topics.pending(a.metadata.uid).length, 120);
   // The Input controller converges assignment after the structural transaction, without moving material.
@@ -298,7 +298,7 @@ test("Unfinished synthesis retries one review Input without refreshing business 
   const a = await ensureSourceTopic(f.resources, "retry:a", "A"), b = await ensureSourceTopic(f.resources, "retry:b", "B");
   const lastInputAt = new Date().toISOString();
   await f.group(await f.resources.patchStatus(a, { lastInputAt }), b);
-  const root = f.aide.topics.list().find(t => isDomainTopic({ spec: t }))!;
+  const root = f.aide.topics.list().find(t => isRootTopicRef(t.parentRef))!;
   await patchSummary(f.resources, f.refresh(a), { summary: "Changed after grouping" });
   let prompts = 0;
   const execution: any = { executionId: "retry", withContext() { return this; }, verbs: { action: continueTopicSession, async harness(args: any) {
@@ -385,7 +385,7 @@ test("Weave distinguishes a single candidate from its catalog and extends an exi
   const f = fixture(t); await f.initialize();
   const a = await ensureSourceTopic(f.resources, "existing-a", "A"), b = await ensureSourceTopic(f.resources, "existing-b", "B");
   await f.group(a, b);
-  const parent = f.aide.topics.resource(f.aide.topics.list().find(topic => isDomainTopic({ spec: topic }))!.id)!;
+  const parent = f.aide.topics.resource(f.aide.topics.list().find(topic => isRootTopicRef(topic.parentRef))!.id)!;
   const candidate = await ensureSourceTopic(f.resources, "new-child", "Related evidence");
   const other = await ensureSourceTopic(f.resources, "other", "Independent topic");
   const at = "2000-01-01T00:00:00.000Z";
@@ -409,9 +409,9 @@ test("Weave distinguishes a single candidate from its catalog and extends an exi
     return { state: "success", value: { result: { stopReason: "end_turn" } } };
   } } };
   await reconcile(execution, await f.weave());
-  assert.equal(f.refresh(candidate).spec.parentRef?.uid, parent.metadata.uid);
-  assert.equal(f.refresh(a).spec.parentRef?.uid, parent.metadata.uid);
-  assert.equal(f.refresh(b).spec.parentRef?.uid, parent.metadata.uid);
+  assert.equal(f.refresh(candidate).status.move?.parentRef.uid, parent.metadata.uid);
+  assert.equal(f.refresh(a).status.move?.parentRef.uid, parent.metadata.uid);
+  assert.equal(f.refresh(b).status.move?.parentRef.uid, parent.metadata.uid);
   assert.equal((await f.resources.page(TOPIC_TYPE, { limit: 3, matchIndex: { name: "weaveRoot", value: "root" } })).items.length, 2);
   assert.equal(f.reviewed()?.[candidate.metadata.uid], undefined, "grouped children leave the root scan");
 });
@@ -459,7 +459,7 @@ test("Weave revisits unchanged roots above its soft target without spinning betw
   await f.mark(Object.fromEntries(Object.entries(f.reviewed()).map(([uid, value]) => [uid, { ...value, at: old }])));
   await reconcile(execution, await f.weave());
   assert.equal(prompts.length, 2);
-  assert.equal(f.aide.topics.list().filter(t => isDomainTopic({ spec: t })).length, 2, "soft pressure does not force a grouping");
+  assert.equal(f.aide.topics.list().filter(t => isRootTopicRef(t.parentRef)).length, 2, "soft pressure does not force a grouping");
 });
 
 /** @case An unchanged nested placement gets one age-based review, even below the domain pressure threshold. */
@@ -489,12 +489,15 @@ test("Weave reviews a nested Topic after two hours under the same parent", async
   await reconcile(execution, await f.weave());
   assert.equal(offered.length, 0);
   advance(10_000);
+  await reconcile(execution, await f.weave());
+  assert.equal(offered.length, 0, "a newly eligible periodic candidate stays Low");
+  advance(3600_000);
   await f.mark(Object.fromEntries([domain, peer].map(topic => [topic.metadata.uid,
     { version: candidateVersion(topic), at: new Date(Date.now()).toISOString() }])));
   await f.resources.patchStatus(await f.weave(), { nextAt: new Date(Date.now()).toISOString() });
   await reconcile(execution, await f.weave());
   assert.deepEqual(offered, [[child.metadata.uid]]);
-  assert.deepEqual(f.refresh(child).status.parent, child.status.parent);
+  assert.deepEqual(f.refresh(child).status.move, child.status.move);
   advance(5 * 60_000);
   await reconcile(execution, await f.weave());
   assert.equal(offered.length, 1);
@@ -545,7 +548,7 @@ test("Weave does not list the full Topic catalog before or after a review", asyn
   } } };
   await reconcile(execution, await f.weave());
   assert.deepEqual(Object.fromEntries(pages.map(p => [p.index, p.count])),
-    { weaveRoot: 21, weavePlacementDue: 1, weavePending: 40 });
+    { weaveRoot: 21, weavePlacementDue: 12, weavePlacementRequest: 0, weavePending: 40 });
   assert.equal(Object.keys(f.reviewed()).length, 0, "finishing the batch alone does not acknowledge candidates");
 });
 
@@ -588,5 +591,91 @@ test("Weave FS evidence fences changed Notes at read continuation and grouping",
     topics: [{ reason: "A shared investigation uses both sources", uid: a.metadata.uid, version: first.contentVersion }],
     parent: { uid: b.metadata.uid, version: parent.contentVersion },
   }, 4000), /understanding changed/);
-  assert.equal(f.refresh(a).spec.parentRef?.uid, a.spec.parentRef?.uid);
+  assert.equal(f.refresh(a).status.move?.parentRef.uid, a.status.move?.parentRef.uid);
+});
+
+test("placement candidates age into priority tiers and ties preserve the oldest signal", async t => {
+  const f = fixture(t);
+  const topic = await f.aide.topics.ensure("candidate");
+  const hour = 3600000, now = Date.now();
+  const at = (hours: number) => new Date(now - hours * hour).toISOString();
+  function candidate(uid: string, attached: number, requested?: number): TopicResource {
+    return { ...topic, metadata: { ...topic.metadata, uid }, status: { ...topic.status, move: {
+      ...topic.status.move!, since: at(attached), ...(requested === undefined ? {} : { request: "Compare responsibilities", requestAt: at(requested) }) } } };
+  }
+  const low = candidate("low", 2), old = candidate("old", 4), young = candidate("young", 0, 0);
+  assert.equal(placementCandidate(candidate("early", 1), now, hour), undefined);
+  assert.equal(placementCandidate(low, now, hour)?.priority, "low");
+  assert.equal(placementCandidate(candidate("waiting", 3), now, hour)?.priority, "normal");
+  assert.equal(placementCandidate(old, now, hour)?.priority, "high");
+  assert.equal(placementCandidate(young, now, hour)?.priority, "normal");
+  assert.equal(placementCandidate(candidate("requested", 0, 1), now, hour)?.priority, "high");
+  assert.equal(placementCandidate(candidate("both", 3, 0), now, hour)?.since, at(1));
+  assert.equal(selectPlacement([low, young, old], now, hour)?.topic.metadata.uid, "old");
+  assert.equal(selectPlacement([candidate("b", 0, 0), candidate("a", 0, 0)], now, hour)?.topic.metadata.uid, "a");
+  assert.equal(selectPlacement([young], now, hour, new Map([["young", ["child"]]]))?.priority, "normal");
+  assert.equal(selectPlacement([young], now, hour, new Map([["young", ["a", "b"]]]))?.priority, "high");
+});
+
+test("a placement decision consumes only its snapshot and keeps the current edge age", async t => {
+  const f = fixture(t);
+  await f.initialize();
+  const topic = await f.aide.topics.ensure("candidate");
+  const at = new Date().toISOString();
+  const first = await f.resources.patchStatus(topic, { move: { ...topic.status.move!, request: "First finding", requestAt: at } });
+  const duplicate = await f.resources.patchStatus(first, { move: { ...first.status.move!, requestAt: new Date(Date.parse(at) + 1).toISOString() } });
+  assert.equal(duplicate.status.move!.requestAt, at);
+  const owner = await f.resources.patchStatus(await f.weave(), { review: { kind: "placement", topicUid: topic.metadata.uid, candidateVersion: candidateVersion(first) } });
+  const second = await f.resources.patchStatus(duplicate, { move: { ...duplicate.status.move!, request: "Another finding" } });
+  await assert.rejects(keepDomain(f.resources, owner, topic.metadata.uid, candidateVersion(first), "Stayed"), /changed/);
+  assert.equal(f.refresh(topic).status.move!.request, "Another finding");
+  const next = await f.resources.patchStatus(owner, { review: { kind: "placement", topicUid: topic.metadata.uid, candidateVersion: candidateVersion(second) } });
+  await keepDomain(f.resources, next, topic.metadata.uid, candidateVersion(second), "The present domain owns this work");
+  const fresh = f.refresh(topic);
+  assert.equal(fresh.status.move!.request, undefined);
+  assert.equal(fresh.status.move!.requestAt, undefined);
+  assert.equal(fresh.status.move!.since, topic.status.move!.since);
+  assert.equal(fresh.status.weaveReview!.version, candidateVersion(fresh));
+});
+
+test("a shared requested destination promotes the subtree and domain pressure still gets the next turn", async t => {
+  const f = fixture(t); await f.initialize();
+  const branch = await f.aide.topics.ensure("branch");
+  await f.aide.topics.ensure("peer");
+  const mark = async (topic: TopicResource, target: string, age: number) => {
+    const uid = topic.metadata.uid, reason = "Compare " + topic.spec.id;
+    return f.resources.patchStatus(topic, {
+      move: { ...topic.status.move!, request: reason, requestAt: new Date(Date.now() - age).toISOString() },
+      placements: { [uid]: { kind: "Topic", uid, id: topic.spec.id, reason, ownerUid: topic.status.move!.parentRef.uid,
+        fingerprint: uid, evidenceId: uid, target } },
+    });
+  };
+  const children = [];
+  for (const id of ["a", "b", "c"]) {
+    const child = await createChildTopic(f.resources, branch, { name: id, reason: "Part of this branch" }, id);
+    children.push(await mark(child, id === "c" ? "elsewhere" : "shared", 20000));
+  }
+  await mark(branch, "shared", 1000);
+  let reconcile!: (execution: any, owner: any) => Promise<unknown>;
+  registerWeave({ ...f.context, instance: { config: { weave: { maxRoots: 1 } } },
+    controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
+  const batches: any[] = [];
+  const execution = { executionId: "subtree", verbs: { async harness(args: any) {
+    if (args.operation === "create") return { state: "success", value: { outcome: "accepted" }, agent: { harness: "weave", sessionId: "subtree" } };
+    if (args.operation === "close") return { state: "success", value: { outcome: "accepted" } };
+    const batch = JSON.parse(args.prompt.split("\n").at(-1));
+    batches.push(batch);
+    if (batch.review === "placement") await f.keep(batch);
+    return { state: "success", value: { result: { stopReason: "end_turn" } } };
+  } } };
+  await reconcile(execution, await f.weave());
+  const first = batches[0];
+  assert.equal(first.review, "placement");
+  assert.equal(first.priority, "high");
+  assert.deepEqual(first.candidates.map((c: {uid: string}) => c.uid), [branch.metadata.uid]);
+  assert.deepEqual(first.supportingChildren.sort(), children.slice(0, 2).map(child => child.metadata.uid).sort());
+  assert.ok(children.every(child => f.refresh(child).status.move!.request));
+  await f.resources.patchStatus(await f.weave(), { nextAt: "2000-01-01T00:00:00.000Z" });
+  await reconcile(execution, await f.weave());
+  assert.equal(batches[1].review, "domains");
 });

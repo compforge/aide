@@ -16,7 +16,7 @@ const UpdateSchema = z.object({
 
 export async function readOngoing(resources: ResourceClient, actor: TopicResource, id: string) {
   const matter = await resources.get<OngoingSpec, OngoingStatus>({ ...ONGOING_TYPE, namespace: "v1", name: id });
-  if (!matter || matter.metadata.deletionTimestamp || (!isRootTopic(actor) && !await readTopicInScope(resources, actor, matter.spec.parentRef.uid)))
+  if (!matter || matter.metadata.deletionTimestamp || (!isRootTopic(actor) && !await readTopicInScope(resources, actor, matter.status.move!.parentRef.uid)))
     throw new Error("Ongoing is unavailable in this Chief's scope");
   return matter;
 }
@@ -66,9 +66,9 @@ export async function moveOngoing(resources: ResourceClient, actor: TopicResourc
   const matter = await readOngoing(resources, actor, args.id);
   const target = await readTopicInScope(resources, actor, args.topicUid);
   if (!target || !actor.status.execution || isRootTopic(actor)) throw new Error("Ongoing move requires an active domain Chief and an in-scope target");
-  if (matter.spec.parentRef.uid === target.metadata.uid && matter.status.parent?.reason === args.reason.trim()) return matter;
+  if (matter.status.move!.parentRef.uid === target.metadata.uid && matter.status.move?.reason === args.reason.trim()) return matter;
   if (args.version !== matter.metadata.resourceVersion) throw new Error("Ongoing version changed; read it again");
   const organization = OrganizationSchema.parse({ at: new Date().toISOString(), reason: args.reason, actorUid: actor.metadata.uid,
-    executionId: actor.status.execution.id, fromUid: matter.spec.parentRef.uid, toUid: target.metadata.uid });
-  return resources.replace(matter, { ...matter.spec, parentRef: ResourceRefSchema.parse(resourceRef(target)) }, { ...matter.status, parent: { ...matter.status.parent, reason: args.reason.trim() }, organization });
+    executionId: actor.status.execution.id, fromUid: matter.status.move!.parentRef.uid, toUid: target.metadata.uid });
+  return resources.replace(matter, matter.spec, { ...matter.status, move: { ...matter.status.move, parentRef: ResourceRefSchema.parse(resourceRef(target)), reason: args.reason.trim() }, organization });
 }

@@ -16,7 +16,7 @@ export async function consumeWorkInputs(context: PluginContext, original: WorkRe
   for (let attempt = 0; attempt < 20; attempt++) {
     const resource = await context.resources.get<WorkSpec, WorkStatus>(ref);
     if (!resource || resource.metadata.deletionTimestamp) return;
-    const work = toWork(resource, await assignedTopicId(context.resources, resource.spec.parentRef));
+    const work = toWork(resource, await assignedTopicId(context.resources, resource.status.move!.parentRef));
     const pending = await context.resources.list<InputSpec, InputStatus>(INPUT_TYPE, { matchIndex: { name: "handlePending", value: resource.metadata.uid } });
     const unapplied = pending.filter(fact => !fact.status.handle![resource.metadata.uid]!.appliedAt);
     if (!unapplied.length) return resource;

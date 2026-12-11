@@ -56,12 +56,12 @@ export async function upsertNote(resources: ResourceClient, actor: Resource<unkn
     ...(args.name !== undefined ? { name: args.name } : {}),
     ...(args.nature !== undefined ? { nature: args.nature } : {}),
     ...(args.maxChars !== undefined ? { maxChars: args.maxChars } : !previous ? { maxChars: noteMaxChars({}) } : {}), sensitivity: args.sensitivity ?? previous?.spec.sensitivity ?? "L3", visibility,
-    parentRef: args.subject ?? previous?.spec.parentRef ?? writer.resource, text: args.text ?? previous?.spec.text ?? "",
+    parentRef: previous ? previous.spec.parentRef : args.subject ?? writer.resource, text: args.text ?? previous?.spec.text ?? "",
     people: args.people ?? previous?.spec.people ?? personRefs([]), addresses: args.addresses ?? previous?.spec.addresses ?? addressRefs([]) };
   const now = Date.now();
-  if (previous && !equalResourceValue(previous.spec.parentRef, spec.parentRef)) throw new Error("Use move_note to change an existing Note subject");
+  if (previous && args.subject && !equalResourceValue(previous.status.move!.parentRef, args.subject)) throw new Error("Use move_note to change an existing Note subject");
   if (previous?.spec.summaryOf) {
-    const owner = await resources.get<SummaryResource["spec"], SummaryResource["status"]>(previous.spec.parentRef);
+    const owner = await resources.get<SummaryResource["spec"], SummaryResource["status"]>(previous.status.move!.parentRef);
     if (owner) {
       const updated = await writeSummary(resources, owner, { name: args.name, text: args.text ?? previous?.spec.text ?? "", people: args.people, addresses: args.addresses, sensitivity: spec.sensitivity, visibility, nature: spec.nature, maxChars: spec.maxChars, pruned: pruning }, writer,
         undefined, owner.kind === "Person" ? { updatedAt: new Date().toISOString(), updatedBy: "chief" } : {}, previous);
@@ -72,9 +72,9 @@ export async function upsertNote(resources: ResourceClient, actor: Resource<unkn
   }
   if (previous && equalResourceValue(previous.spec, spec)) return noteReceipt(previous);
   const updatedAt = new Date(now).toISOString();
-  const topic = actor.kind === "Topic" ? writer.resource : (actor.spec as import("../work/model.ts").WorkSpecFields).parentRef;
+  const topic = actor.kind === "Topic" ? writer.resource : (actor.status as import("../work/model.ts").WorkStatus).move?.parentRef;
   const root = topic && await readProcessingOwner(resources, topic);
-  const sameMaterial = previous && noteMaterial(previous.spec) === noteMaterial(spec);
+  const sameMaterial = previous && noteMaterial(previous.spec, previous.status.move!.parentRef) === noteMaterial(spec, previous.status.move!.parentRef);
   const status = { ...(previous && (sameMaterial ? previous.status : clearCurationSchedule(previous.status))), updatedAt, writer, curationRoot: root?.metadata.uid,
     pendingSince: sameMaterial ? previous.status.pendingSince : (previous && pendingCuration(previous)) ?? updatedAt, ...(pruning ? { pruned: pruning } : {}) };
   try {

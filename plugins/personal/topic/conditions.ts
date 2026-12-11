@@ -15,14 +15,14 @@ export async function refreshTopicActivity(resources: ResourceClient, topic: Top
 
 export function activityWatch(): Watch {
   const parents = (...topics: TopicResource[]) => [...new Map(topics.flatMap(topic =>
-    topic.spec.parentRef && !isRootTopicRef(topic.spec.parentRef) ? [topic.spec.parentRef] : [])
+    topic.status.move?.parentRef && !isRootTopicRef(topic.status.move?.parentRef) ? [topic.status.move?.parentRef] : [])
     .map(ref => [ref.uid, { name: ref.name, namespace: ref.namespace }])).values()];
   return { resourceType: TOPIC_TYPE, handler: {
     create: async ({ object }) => parents(object as TopicResource),
     delete: async ({ object }) => parents(object as TopicResource),
     update: async ({ oldObject, newObject }) => {
       const a = oldObject as TopicResource, b = newObject as TopicResource;
-      return a.status.lastInputAt !== b.status.lastInputAt || a.spec.parentRef?.uid !== b.spec.parentRef?.uid
+      return a.status.lastInputAt !== b.status.lastInputAt || a.status.move?.parentRef.uid !== b.status.move?.parentRef.uid
         || a.metadata.deletionTimestamp !== b.metadata.deletionTimestamp ? parents(a, b) : [];
     },
   } };

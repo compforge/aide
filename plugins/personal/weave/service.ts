@@ -34,12 +34,14 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
   const versions = new Map(await Promise.all(all.map(async t => [t.metadata.uid, understandingVersion(t, await readNotes(resources, t.metadata.uid, "subject"))] as const)));
   const resolve = (ref: { uid: string; version: string }) => {
     const topic = all.find(t => t.metadata.uid === ref.uid);
-    if (!topic || topic.metadata.deletionTimestamp || !topic.spec.parentRef || topic.spec.default) throw new Error("Only available non-Default Topics can be grouped");
+    if (!topic || topic.metadata.deletionTimestamp || !topic.status.move?.parentRef || topic.spec.default) throw new Error("Only available non-Default Topics can be grouped");
     if (review?.kind === "domains" && !isDomainTopic(topic)) throw new Error("Domain review groups existing domains");
     if (versions.get(topic.metadata.uid) !== ref.version) throw new Error("Topic understanding changed; read again");
     return topic;
   };
   const children = group.topics.map(resolve);
+  if (review?.kind === "placement" && review.candidateVersion && review.candidateVersion !== candidateVersion(children[0]!))
+    throw new Error("Weave candidate changed; review the current placement");
   let parent: TopicResource;
   if (group.parent === null) parent = await ensureGateTopic(resources);
   else if (group.parent) parent = resolve(group.parent);
@@ -52,8 +54,8 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
   }
   try {
     const prepared = group.parent !== undefined ? { writes: [], status: {} } : await prepareSummary(resources, parent, { maxChars, text: group.summary!, people: group.people });
-    const changes = children.filter(c => c.spec.parentRef?.uid !== parent.metadata.uid);
-    if (changes.some(separationCoolingDown) || changes.length && separationCoolingDown(parent))
+    const changes = children.filter(c => c.status.move?.parentRef.uid !== parent.metadata.uid);
+    if (changes.some(topic => separationCoolingDown(topic)) || changes.length && separationCoolingDown(parent))
       throw new Error("Topic organization is cooling down; respect the recorded boundary and retry later");
     if (review?.kind === "placement" && changes.length) {
       const [currentDomain, targetDomain] = await Promise.all([readProcessingOwner(resources, resourceRef(changes[0]!)),
@@ -74,20 +76,21 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
       ...Array.from(owners.values(), resource => ({ operation: "patchStatus" as const, resource, patch: changedTree(resource.status, new Date().toISOString()) })),
       ...children.map((resource, index) => {
         const { reason } = group.topics[index]!;
-        const moved = resource.spec.parentRef?.uid !== parent.metadata.uid;
+        const moved = resource.status.move?.parentRef.uid !== parent.metadata.uid;
+        const move = { parentRef: resourceRef(parent), since: resource.status.move?.since, reason };
         const requested = resource.status.placements?.[resource.metadata.uid];
         const placements = requested && !requested.dispatchedAt ? { ...resource.status.placements, [resource.metadata.uid]: { ...requested, dispatchedAt: at } } : undefined;
-        return { operation: "replace" as const, resource, spec: { ...resource.spec, parentRef: resourceRef(parent) },
-          status: { ...resource.status, parent: { ...resource.status.parent, reason }, ...(placements && { placements }),
-            ...(!moved && (placements || reason !== resource.status.parent?.reason) && {
-              weaveReview: { at, reason, version: candidateVersion({ ...resource, status: { ...resource.status, parent: { ...resource.status.parent, reason } } }),
+        return { operation: "replace" as const, resource, spec: resource.spec,
+          status: { ...resource.status, move, ...(placements && { placements }),
+            ...(!moved && (resource.status.move?.request || placements || reason !== resource.status.move?.reason) && {
+              weaveReview: { at, reason, version: candidateVersion({ ...resource, status: { ...resource.status, move } }),
                 reviewedVersion: versions.get(resource.metadata.uid) },
             }),
             ...(moved && { reviewCheckedAt: null, idleReviewCount: 0, idleReviewReset: null, idleSince: at, ...changedTree(resource.status, at),
               organization: { at, actorUid: weave.metadata.uid, reviewedVersion: versions.get(resource.metadata.uid),
-                fromUid: resource.spec.parentRef?.uid, ...(group.parent !== null && { toUid: parent.metadata.uid }), reason } }) } };
+                fromUid: resource.status.move?.parentRef.uid, ...(group.parent !== null && { toUid: parent.metadata.uid }), reason } }) } };
       }),
-      ...(group.parent && !changes.length && children.some((child, index) => child.status.parent?.reason !== group.topics[index]!.reason) ? [{
+      ...(group.parent && !changes.length && children.some((child, index) => child.status.move?.reason !== group.topics[index]!.reason) ? [{
         operation: "patchStatus" as const, resource: parent, patch: { weaveReview: { at, version: candidateVersion(parent), reviewedVersion: versions.get(parent.metadata.uid) } },
       }] : []),
       ...(group.parent !== null && changes.length ? [{
@@ -114,11 +117,12 @@ export async function keepDomain(resources: ResourceClient, weave: WeaveResource
     throw new Error("Confirm only the Topic selected for placement review");
   const topic = (await resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: 1, matchIndex: { name: "uid", value: uid } })).items[0];
   if (topic && weave.status.review?.kind === "domains" && !isDomainTopic(topic)) throw new Error("Confirm only domain Topics in a domain review");
-  if (!topic || topic.metadata.deletionTimestamp || !topic.spec.parentRef || topic.spec.default || candidateVersion(topic) !== version)
+  if (!topic || topic.metadata.deletionTimestamp || !topic.status.move?.parentRef || topic.spec.default || candidateVersion(topic) !== version || (weave.status.review?.kind === "placement" && weave.status.review.candidateVersion && weave.status.review.candidateVersion !== version))
     throw new Error("Weave candidate changed; review the current domain");
-  const review = { version, reason, at: new Date().toISOString() };
+  const { request, requestAt, ...move } = topic.status.move!;
+  const review = { version: candidateVersion({ ...topic, status: { ...topic.status, move } }), reason, at: new Date().toISOString() };
   await commitStatus(resources, [
-    { operation: "patchStatus", resource: topic, patch: { weaveReview: review, ...(topic.status.placements?.[uid] && { placements: { ...topic.status.placements, [uid]: { ...topic.status.placements[uid], dispatchedAt: review.at } } }) } },
+    { operation: "replace", resource: topic, spec: topic.spec, status: { ...topic.status, move, weaveReview: review, ...(topic.status.placements?.[uid] && { placements: { ...topic.status.placements, [uid]: { ...topic.status.placements[uid], dispatchedAt: review.at } } }) } },
     { operation: "patchStatus", resource: weave, patch: {} },
   ]);
   return { uid, ...review };

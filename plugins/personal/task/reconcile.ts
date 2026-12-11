@@ -50,7 +50,7 @@ export async function reconcileTask(context: PluginContext, execution: Reconcile
   const dueAt = workDueAt(task);
   const due = workPhase(task) === "scheduled" && !!dueAt && Date.parse(dueAt) <= Date.now();
   if (!blocked && (input || due)) {
-    const topicId = await assignedTopicId(context.resources, task.spec.parentRef);
+    const topicId = await assignedTopicId(context.resources, task.status.move!.parentRef);
     const prompt = `Use the current resource context for your entrusted work; read_task, read_input and read_topic supply missing or truncated evidence. Verify existing effects before handling failed inputs.
 Activation: ${JSON.stringify({ taskId: task.metadata.name, topicId, inputId: input?.metadata.name, kind: input ? "input" : "timer", ...(!input && { dueAt }) })}
 ${input ? inputPreview(input) : ""}

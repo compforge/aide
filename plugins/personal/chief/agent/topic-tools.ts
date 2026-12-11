@@ -36,7 +36,7 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
   return [...directoryTools(store, "domain", active).map(t => ({ ...t, inputOrigins: INPUT_ORIGINS })),
     ...noteTools(store, active, log, origin),
     tool({ name: "request_organization", inputOrigins: ["aide:curate", "aide:organize"], label: "Request placement review",
-      description: "Flag an in-scope object for Organize. For a Topic pass its UID, otherwise use its resource id. Cite a business Input or retained Topic Note id in this domain. Optionally suggest a destination by name.",
+      description: "Request a placement review. Weave considers a Topic for cross-domain placement; Chief Organize considers other objects. For a Topic pass its UID, otherwise use its resource id. Cite a business Input or retained Topic Note id in this domain. Optionally suggest a destination by name.",
       parameters: Type.Object({ kind: Type.Union([Type.Literal("Topic"), Type.Literal("Input"), Type.Literal("Note"), Type.Literal("Task"), Type.Literal("Routine"), Type.Literal("Ongoing")]),
         id: Type.String(), evidenceId: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }), target: Type.Optional(Type.String({ maxLength: 200 })) }),
       async execute(_id, args) { const placement = await requestPlacement(store, active(), args);

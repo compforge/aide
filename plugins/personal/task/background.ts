@@ -13,7 +13,7 @@ export class Background implements AgentBackground {
     const { objective, ...topic } = workParts(store, resource);
     this.parts = { ...topic, objective };
     this.messages = [
-      snapshotMessage({ kind: "topic", uid: resource.spec.parentRef.uid }, backgroundText(topic)),
+      snapshotMessage({ kind: "topic", uid: resource.status.move!.parentRef.uid }, backgroundText(topic)),
       snapshotMessage({ kind: "task", uid: resource.metadata.uid, version: resource.metadata.resourceVersion }, backgroundText({ objective })),
     ];
   }

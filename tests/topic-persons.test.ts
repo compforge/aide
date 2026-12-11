@@ -83,7 +83,7 @@ test("Topic people use only its own recent Notes and project names without Input
   const refs = await Promise.all(Array.from({ length: 10 }, (_, i) => f.person(`p${i}`)));
   await f.input("unnoted", root, { sender: refs[0], observation: { mentions: refs.map(ref => ref.uid) } });
   const at = new Date().toISOString();
-  await f.resources.replace(child, { ...child.spec, parentRef: resourceRef(root) }, child.status);
+  await f.resources.replace(child, child.spec, { ...child.status, move: { parentRef: resourceRef(root) } });
   await seedNotes(f.resources, child, [{ id: "child-note", text: "Child matter", people: refs }]);
   assert.deepEqual(topicPersons(f.store, root).items, [], "Neither Inputs nor child Notes implicitly populate the root");
   await seedNotes(f.resources, root, [{ id: "root-note", text: "Synthesized matter", people: refs }]);
@@ -122,7 +122,7 @@ test("Route enriches one preview page and domain Chief lists child paths without
   assert.equal(people, items.length + 1); assert.equal(activities, items.length + 1);
   const root = await f.aide.topics.ensure("chief");
   for (const child of f.store.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE).filter(t => !isRootTopic(t) && t.metadata.uid !== root.metadata.uid))
-    await f.resources.replace(child, { ...child.spec, parentRef: resourceRef(root) }, child.status);
+    await f.resources.replace(child, child.spec, { ...child.status, move: { parentRef: resourceRef(root) } });
   people = 0;
   const list = f.store.resources.list.bind(f.store.resources);
   f.store.resources.list = (type, options) => {

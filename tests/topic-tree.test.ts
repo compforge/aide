@@ -25,7 +25,7 @@ function fixture(t: { after(fn: () => Promise<void>): void }) {
   const current = (topic: TopicResource) => aide.topics.resource(topic.spec.id)!;
   const attach = async (child: TopicResource, parent: TopicResource) => {
     const value = current(child);
-    return resources.replace(value, { ...value.spec, parentRef: resourceRef(parent) }, value.status);
+    return resources.replace(value, value.spec, { ...value.status, move: { parentRef: resourceRef(parent) } });
   };
   return { aide, resources, current, attach };
 }
@@ -39,7 +39,7 @@ test("Topic reads follow the parent index in topological order within the select
   const allowed = new Set([root, a, b, leaf].map(topic => topic.metadata.uid));
   const gate = f.aide.topics.resource("gate")!;
   const all = await f.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE);
-  const descendants = topicSubtree(gate, parent => all.filter(t => t.spec.parentRef?.uid === parent.metadata.uid));
+  const descendants = topicSubtree(gate, parent => all.filter(t => t.status.move?.parentRef.uid === parent.metadata.uid));
   assert.deepEqual(new Set(descendants.map(t => t.metadata.uid)), new Set(all.map(t => t.metadata.uid)));
   assert.deepEqual((await readTopicSubtree(f.resources, resourceRef(gate))).map(t => t.metadata.uid).sort(),
     descendants.map(t => t.metadata.uid).sort());
@@ -57,7 +57,7 @@ test("Topic reads follow the parent index in topological order within the select
   const topics = await readTopicSubtree(reader, resourceRef(root));
   assert.equal(topics[0]!.metadata.uid, root.metadata.uid);
   assert.deepEqual(new Set(topics.map(topic => topic.metadata.uid)), allowed);
-  for (const topic of topics.slice(1)) assert.ok(topics.indexOf(topics.find(parent => parent.metadata.uid === topic.spec.parentRef!.uid)!) < topics.indexOf(topic));
+  for (const topic of topics.slice(1)) assert.ok(topics.indexOf(topics.find(parent => parent.metadata.uid === topic.status.move!.parentRef.uid)!) < topics.indexOf(topic));
   assert.equal(queried.length, allowed.size);
   assert.equal((await readProcessingOwner(reader, resourceRef(leaf)))!.metadata.uid, root.metadata.uid);
   assert.deepEqual(await readTopicSubtree(reader, { ...resourceRef(root), uid: "stale-uid" }), []);

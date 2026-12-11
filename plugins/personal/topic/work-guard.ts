@@ -8,14 +8,14 @@ import { requireOrganization, requireTopic } from "./ownership.ts";
  * @link docs/personal/topic.md#归属调整与责任交接
  */
 export function guardWork(current: Resource<import("../work/model.ts").WorkSpecFields, WorkAgentStatus>, context: ResourceValidationContext, previous?: Resource<import("../work/model.ts").WorkSpecFields, WorkAgentStatus>) {
-  if (previous && isDeepStrictEqual(previous.spec.parentRef, current.spec.parentRef)) {
-    if (previous.status.parent?.reason !== current.status.parent?.reason)
-      requireOrganization(current.status.organization, context, [requireTopic(current.spec.parentRef, context)]);
+  if (previous && isDeepStrictEqual(previous.status.move?.parentRef, current.status.move?.parentRef)) {
+    if (previous.status.move?.reason !== current.status.move?.reason)
+      requireOrganization(current.status.organization, context, [requireTopic(current.status.move?.parentRef, context)]);
     return;
   }
-  const target = requireTopic(current.spec.parentRef, context);
+  const target = requireTopic(current.status.move?.parentRef, context);
   if (!previous && isRootTopic(target) && current.kind !== "Routine") throw new Error("Gate delegates Tasks to domain Chiefs; it cannot own new Work of this kind");
-  if (previous) requireOrganization(current.status.organization, context, [requireTopic(previous.spec.parentRef, context), target]);
+  if (previous) requireOrganization(current.status.organization, context, [requireTopic(previous.status.move?.parentRef, context), target]);
   if (previous && (previous.status.execution || current.status.execution || workPhase(previous) === "running" || workPhase(current) === "running"))
     throw new Error("Finish Work execution before moving Topic ownership");
 }

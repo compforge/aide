@@ -12,12 +12,12 @@ import { requireOrganization, requireTopic } from "./ownership.ts";
  * @case tests/topic-ownership.test.ts
  */
 export function guardTopicOrganization(current: TopicResource, context: ResourceValidationContext, previous?: TopicResource) {
-  const changed = !previous || !isDeepStrictEqual(previous.spec.parentRef, current.spec.parentRef);
+  const changed = !previous || !isDeepStrictEqual(previous.status.move?.parentRef, current.status.move?.parentRef);
   if (!changed) return;
   const organization = current.status.organization;
   if (organization?.executionId && (!previous || !isDeepStrictEqual(previous.status.organization, organization))) {
     const topics = previous ? [previous] : [];
-    if (current.spec.parentRef && !isRootTopicRef(current.spec.parentRef)) topics.push(requireTopic(current.spec.parentRef, context));
+    if (current.status.move?.parentRef && !isRootTopicRef(current.status.move?.parentRef)) topics.push(requireTopic(current.status.move?.parentRef, context));
     const actor = requireOrganization(organization, context, topics);
     if (previous?.metadata.uid === actor.metadata.uid) throw new Error("Only a descendant may move or become independent");
   }

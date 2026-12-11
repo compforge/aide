@@ -10,9 +10,9 @@ import { resourceRef } from "../input/state.ts";
 const repairAfterMs = 15 * 60_000;
 
 export async function noteRoot(context: Pick<PluginContext, "resources">, note: NoteResource) {
-  const subject = await context.resources.get<{ parentRef?: ResourceRef }, unknown>(note.spec.parentRef);
+  const subject = await context.resources.get<unknown, { move?: { parentRef: ResourceRef } }>(note.status.move!.parentRef);
   if (!subject || subject.metadata.deletionTimestamp) return;
-  const ref = subject.kind === "Topic" ? resourceRef(subject) : subject.spec.parentRef;
+  const ref = subject.kind === "Topic" ? resourceRef(subject) : subject.status.move?.parentRef;
   if (ref) return readProcessingOwner(context.resources, ref);
   const writer = note.status.writer?.resource;
   if (writer?.kind === "Topic") return readProcessingOwner(context.resources, writer);
@@ -34,9 +34,9 @@ export async function reconcileNote(context: PluginContext, note: NoteResource) 
     }
     return { requeueAfterMs: repairAfterMs };
   }
-  if (pendingCuration(note) && note.status.curationDelivery?.material !== noteMaterial(note.spec)) {
+  if (pendingCuration(note) && note.status.curationDelivery?.material !== noteMaterial(note.spec, note.status.move!.parentRef)) {
     const root = await noteRoot(context, note);
-    if (root && root.metadata.uid !== (note.status.curationRoot ?? note.spec.parentRef.uid)) {
+    if (root && root.metadata.uid !== (note.status.curationRoot ?? note.status.move!.parentRef.uid)) {
       await context.resources.patchStatus(note, { curationRoot: root.metadata.uid }, { resourceVersion: note.metadata.resourceVersion });
     }
     return { requeueAfterMs: repairAfterMs };
@@ -52,7 +52,7 @@ export function notePressureWatch(context: PluginContext): Watch {
   } } };
   async function requests(note: NoteResource) {
     const root = await noteRoot(context, note);
-    const subject = note.spec.parentRef;
+    const subject = note.status.move!.parentRef;
     return [...(subject.kind === "Topic" ? [{ name: subject.name, namespace: subject.namespace }] : []),
       ...(root ? [{ name: root.metadata.name, namespace: root.metadata.namespace }] : [])];
   }

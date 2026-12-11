@@ -34,7 +34,7 @@ const replies = `SELECT source AS key, order_key AS created FROM (${reply("p.sou
 const facts = (predicate = "") => `, activity AS MATERIALIZED (SELECT c.*, max(created, coalesce(lastInputAt, ''),
     coalesce((${latest(INPUT_TYPE, "topicActivity", "c.uid")}), ''), coalesce((${reply("p.order_key")}), ''),
     coalesce((${forwarded("p.order_key")}), '')) AS updatedAt FROM candidates c ${predicate})`;
-const visibleParent = `CASE WHEN ${field("t", "spec.parentRef.name")} = '${digest(GATE_TOPIC_ID)}' THEN NULL ELSE ${field("t", "spec.parentRef.uid")} END`;
+const visibleParent = `CASE WHEN ${field("t", "status.move.parentRef.name")} = '${digest(GATE_TOPIC_ID)}' THEN NULL ELSE ${field("t", "status.move.parentRef.uid")} END`;
 const selection = `t.key, t.uid, t.created, ${field("t", "spec.id")} AS id, ${visibleParent} AS parentUid,
   coalesce(${field("t", "spec.default")}, 0) AS isDefault, ${field("t", "status.lastInputAt")} AS lastInputAt`;
 const columns = `t.key, t.uid, t.created, ${field("t", "spec.id")} AS id, ${field("t", "metadata.resourceVersion")} AS revision,

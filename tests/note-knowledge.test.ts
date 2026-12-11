@@ -96,7 +96,7 @@ test("Chief Note writes honor the selected Input for new and existing summaries"
 test("organize splits a mixed Note across Topics through its admitted tools", async t => {
   const f = await setup(t);
   const initial = await f.aide.topics.ensure("metrics");
-  const child = await f.resources.replace(initial, { ...initial.spec, parentRef: resourceRef(f.root) }, initial.status);
+  const child = await f.resources.replace(initial, initial.spec, { ...initial.status, move: { parentRef: { ...resourceRef(f.root), kind: "Topic", namespace: "v1" } } });
   const incident = "The oncall review is pending.", method = "Measure acknowledgement time from the first page.";
   const source = await f.note({ nature: "semantic", text: incident + " " + method }, "mixed");
   const tools = [...chiefTools(emptyConnectors), ...chiefNoteTools(f.note), ...topicTools(f.aide.personal.store, f.read, log, () => "aide:organize")];
@@ -299,7 +299,7 @@ test("move_note preserves matter identity and age, rejects stale versions and cr
   await assert.rejects(moveNote(f.resources, f.read(), { ...initial, subject: resourceRef(f.root), reason: "stale" }), /version conflict/);
   await assert.rejects(moveNote(f.resources, f.read(), { ...moved, subject: resourceRef(outsider), reason: "outside" }), /outside/);
   const latest = await f.get(initial.noteId);
-  await assert.rejects(f.resources.replace(latest, { ...latest.spec, parentRef: resourceRef(f.root) }, latest.status), /organization reason/);
+  await assert.rejects(f.resources.replace(latest, latest.spec, { ...latest.status, move: { parentRef: { ...resourceRef(f.root), kind: "Topic", namespace: "v1" } } }), /organization reason/);
 });
 
 test("move_note rechecks ancestor changes in the write transaction and supports Work subjects", async t => {
@@ -309,11 +309,11 @@ test("move_note rechecks ancestor changes in the write transaction and supports 
   const initial = await f.note({ nature: "semantic", text: "A continuing matter" }, "start");
   const moved = await moveNote(f.resources, f.read(), { ...initial, subject: resourceRef(routine), reason: "Delegated" });
   const client: ResourceClient = { ...f.resources, async replace(resource, spec, status) {
-    await f.resources.replace(child, { id: "child", parentRef: fixtureGateRef(f.aide.topics.resources) }, child.status);
+    await f.resources.replace(child, child.spec, { ...child.status, move: { parentRef: fixtureGateRef(f.aide.topics.resources) } });
     return f.resources.replace(resource, spec, status);
   } };
   await assert.rejects(moveNote(client, f.read(), { ...moved, subject: resourceRef(child), reason: "Scope changed" }), /outside/);
-  assert.equal((await f.get(initial.noteId)).spec.parentRef.uid, routine.metadata.uid);
+  assert.equal((await f.get(initial.noteId)).status.move!.parentRef.uid, routine.metadata.uid);
 });
 
 test("Topic silence retains knowledge; capacity evicts oldest safe candidates and protects new dependencies", async t => {
@@ -405,7 +405,7 @@ test(`review request rolls back on ${race} at commit`, async t => {
   const parent = await f.aide.topics.ensure("new-root");
   const agenda = await maintenanceAgenda(f.resources, []);
   const resources: ResourceClient = { ...f.resources, async commit(writes) {
-    if (race === "parent") await f.resources.replace(f.read(), { ...f.read().spec, parentRef: resourceRef(parent) }, f.read().status);
+    if (race === "parent") await f.resources.replace(f.read(), f.read().spec, { ...f.read().status, move: { parentRef: resourceRef(parent) } });
     if (race === "disabled") await f.resources.replace(f.read(), { ...f.read().spec, review: { enabled: false } }, f.read().status);
     return f.resources.commit(race === "schedule-failure" ? [...writes, { operation: "patchStatus", resource: f.read(), patch: { unknown: true } }] : writes);
   } };
@@ -1030,10 +1030,11 @@ test("Environment-specific Ongoing follows its complete responsibility and its o
   await assert.rejects(moveOngoing(f.resources, f.read(), { ...args, version: matter.version }), /version changed/);
   const moved = await moveOngoing(f.resources, f.read(), { ...args, version: before.metadata.resourceVersion });
   assert.equal(moved.metadata.uid, matter.uid);
-  assert.deepEqual(moved.spec, { ...before.spec, parentRef: resourceRef(f.read()) });
-  assert.equal(moved.status.parent?.reason, args.reason);
-  assert.ok(moved.status.parent?.since);
-  assert.deepEqual(moved.status, { ...before.status, parent: moved.status.parent, organization: moved.status.organization });
+  assert.deepEqual(moved.spec, before.spec);
+  assert.deepEqual(moved.status.move?.parentRef, resourceRef(f.read()));
+  assert.equal(moved.status.move?.reason, args.reason);
+  assert.ok(moved.status.move?.since);
+  assert.deepEqual(moved.status, { ...before.status, move: moved.status.move, organization: moved.status.organization });
   assert.equal((await moveOngoing(f.resources, f.read(), args)).metadata.resourceVersion, moved.metadata.resourceVersion);
   assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.observation?.ongoingUid === matter.uid).length, 1);
 });

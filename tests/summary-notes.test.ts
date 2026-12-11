@@ -68,8 +68,8 @@ test("Person summary is a Person subject and user edits share the Chief content 
   const f = await fixture(t), p = await f.aide.persons.observe({ provider: "test", scope: "summary", id: "one" });
   const edited = await f.aide.persons.edit(p.metadata.name, p.metadata.uid, p.metadata.resourceVersion, p.spec, "User correction");
   const note = (await singleSummary(f.client, edited))!;
-  assert.equal(note.spec.parentRef.kind, "Person");
-  assert.equal(note.spec.parentRef.uid, p.metadata.uid);
+  assert.equal(note.status.move!.parentRef.kind, "Person");
+  assert.equal(note.status.move!.parentRef.uid, p.metadata.uid);
   assert.equal(edited.summaryText, "User correction");
   assert.deepEqual(edited.recent, []);
   const updated = await f.aide.persons.summarize(p.metadata.name, p.metadata.uid, edited.summaryVersion, "User correction retained");

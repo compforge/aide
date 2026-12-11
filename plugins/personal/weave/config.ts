@@ -10,7 +10,7 @@ export const WeavePolicySchema = z.object({
 export const weavePolicy = (config?: unknown) => WeavePolicySchema.parse(config ?? {});
 
 /** A new independent root gets time to establish its boundary before global regrouping. */
-export function separationCoolingDown(topic: import("../topic/model.ts").TopicResource) {
+export function separationCoolingDown(topic: import("../topic/model.ts").TopicResource, now = Date.now()) {
   const change = topic.status.organization;
-  return !!change?.fromUid && !change.toUid && Date.parse(change.at) + ORGANIZATION_COOLDOWN_MS > Date.now();
+  return !!change?.fromUid && !change.toUid && Date.parse(change.at) + ORGANIZATION_COOLDOWN_MS > now;
 }

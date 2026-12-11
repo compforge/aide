@@ -65,7 +65,9 @@ Weave Agent 判断关联价值，Controller 负责有界候选、扫描覆盖和
 
 Reconcile 默认每 5 分钟检查一次。超过 `maxRoots`（默认 20）时，Weave 对现有 domain Topic 合并同类项。它优先读取未复核的 domain，每轮最多展示 12 个候选，只能调整 domain Topic。压力唤醒间隔至少为 `min(30000, intervalMs)`。
 
-当前挂靠满 2 小时后，周期检查可选中一个 Topic，包括域内子 Topic。Weave 只比较该 Topic 在其他 domain 的挂靠位置，也可确认保留；Chief 提交的跨域证据随候选提供。确认保留后结束该挂靠的两小时复核，换父后从新的 `status.parent.since` 重新计时。Chief Organize 负责同一 domain 内的 Topic 改挂。
+每轮从两个有序索引各取至多 `batchSize` 个 Topic。当前挂靠满两小时进入 Low，有到期的 `move.request` 进入 Normal。同一个 Topic 的 `since` 取已生效信号中最早的时间。每等待一个 `reviewIntervalMs`（默认一小时）升一档，最高 High。父 Topic 和至少两个直接子 Topic 的待处理建议都指向同一目标时，父 Topic 升到 High，子 Topic 的建议分别保留。
+
+候选按档位降序、`since` 升序、UID 升序排列。仅剩 Low 时继续等待。每轮最多提交一个挂靠候选，Agent 可以确认保留或跨域移动。保留会消费本次复核的建议，并结束当前挂靠的周期复核；换父后从新 `move.since` 重新计时。域数量超标时，挂靠复核后优先给域归组一轮。Chief Organize 负责同一域内的改挂。
 
 扫描进度按 Topic UID 保存明确判断时的候选版本、理由和检查时间；Note 单独变化不使已检查的版本失效。未检查的 Topic 优先，已变化的 Topic 按上次检查时间轮转；单个 Topic 的变化不重置其它进度。lastInputAt 只影响静默排序，不使已检查的认识失效。字符预算截掉的候选留给后续扫描。中断前成功提交的逐项决定可以回查，余下候选继续参与选单。检查期间认识发生变化的 Topic 会再次进入候选，离开 domain Topic 集合的记录被清理。
 
@@ -104,7 +106,7 @@ Weave 通过 Aide FS 比较分支，把候选放回现有 Topic 树中判断。�
 
 Weave 可以把已有子树直接挂到目标 Topic，把子树提升为独立领域，也可以为 2–8 个 Topic 创建共同父题。每条边分别说明依据，父题保留自己的挂靠信息。Default 保持系统归属。Topic 的归属复核进入 Weave 的有界候选页；材料归位继续由 Chief Organize 负责。
 
-Input 通过 status.topic 保存归属，Work 通过 spec.parentRef 保存归属。初次路由确定 Input 归属，Chief 创建 Work 时使用自己的 Topic；空闲整理可在树内调整归属。domain Topic 只表示当前处理入口。例如 topic1 的 Chief 因 input1 创建 task1，二者都留在 topic1；topic1 挂到 topic2 后，topic2 的 Chief 根据 topic1 的新 Input 创建 task2，task2 属于 topic2。父 Chief 可以查看、操作子树已有 Work，并在 Work 空闲时调整其归属。
+Input 通过 status.topic 保存归属，Work 通过 status.move.parentRef 保存归属。初次路由确定 Input 归属，Chief 创建 Work 时使用自己的 Topic；空闲整理可在树内调整归属。domain Topic 只表示当前处理入口。例如 topic1 的 Chief 因 input1 创建 task1，二者都留在 topic1；topic1 挂到 topic2 后，topic2 的 Chief 根据 topic1 的新 Input 创建 task2，task2 属于 topic2。父 Chief 可以查看、操作子树已有 Work，并在 Work 空闲时调整其归属。
 
 候选必须是存活、非 Default 的 domain Topic，使用 UID 与认识版本核对。父子关系提交使用资源版本校验并拒绝环；分组事务只更新关系和父节点状态，不扫描或迁移 Input / Work，也不等待 Chief 或 Work 结束。创建父 Topic 需要先取得宿主分配的 UID，随后原子提交全部父子关系；提交失败清理未使用的新父节点。
 

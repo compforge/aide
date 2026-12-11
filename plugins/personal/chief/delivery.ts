@@ -44,7 +44,7 @@ export async function recordDelivery(resources: ResourceClient, owner: TopicReso
           for (const item of input.spec.observation.notes) {
             const note = await resources.get<NoteResource["spec"], NoteResource["status"]>({ ...NOTE_TYPE, namespace: input.metadata.namespace, name: item.noteId });
             if (note && !note.metadata.deletionTimestamp && !note.status.retired && noteVersion(note) === item.version) {
-              const material = noteMaterial(note.spec);
+              const material = noteMaterial(note.spec, note.status.move!.parentRef);
               if (material !== note.status.curationDelivery?.material) writes.push({ operation: "patchStatus", resource: note,
                 patch: { curationDelivery: { inputUid: input.metadata.uid, material } } });
             }

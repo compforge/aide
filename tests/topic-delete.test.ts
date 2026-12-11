@@ -44,7 +44,7 @@ test("Web deletes a revision-checked Topic and preserves shared Input and siblin
   await deliver({ resources, logger: { info() {} } }, fact, [a.metadata], "Initial evidence");
   await resources.patchStatus(aide.topics.resource("a")!, { execution: { id: "fixture", startedAt: new Date().toISOString() } });
   await deliverInput(resources, aide.topics.resource("a")!, "fixture", "shared-input");
-  await resources.replace(b, { ...b.spec, parentRef: resourceRef(a) }, b.status);
+  await resources.replace(b, b.spec, { ...b.status, move: { parentRef: resourceRef(a) } });
   await moveMaterial(resources, aide.topics.resource("a")!, { kind: "Input", id: "shared-input", topicUid: b.metadata.uid, reason: "Evidence belongs with b" });
   await moveTopic(resources, aide.topics.resource("a")!, { uid: b.metadata.uid, parentUid: null, reason: "Independent topic" });
   await resources.patchStatus(aide.topics.resource("a")!, { execution: null });
@@ -142,7 +142,7 @@ test("Web reports Topic hierarchy, retained knowledge and Default deletion refus
   for (const id of ["parent", "child", "default"]) await topics.ensure(id);
   const parent = topics.resource("parent")!;
   let child = topics.resource("child")!;
-  child = await resources.replace(child, { ...child.spec, parentRef: resourceRef(parent) }, child.status);
+  child = await resources.replace(child, child.spec, { ...child.status, move: { parentRef: resourceRef(parent) } });
   child = await patchSummary(resources, child, { summary: "仍需保留的事实" });
   const { server, remove } = await listen(aide);
   t.after(async () => { server.closeAllConnections(); server.close(); await aide.close(); rmSync(dir, { recursive: true, force: true }); });

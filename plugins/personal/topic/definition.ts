@@ -1,4 +1,4 @@
-import { parentStatusForWrite, ParentSchema } from "../node/parent.ts";
+import { moveStatusForWrite, MoveSchema } from "../node/move.ts";
 import { validateTopicName } from "./names.ts";
 import { TopicNode, topicDirectories } from "../node/model.ts";
 import { ONGOING_TYPE } from "../ongoing/model.ts";
@@ -7,7 +7,7 @@ import { isRootTopic, isDomainTopic, isProcessingRoot } from "./boundary.ts";
 import { NotePressureSchema } from "../note/pressure.ts";
 import { PersonRefsSchema } from "../person/model.ts";
 import { validateSummary } from "../note/summary.ts";
-import { candidateVersion, placementReviewDueAt } from "../weave/candidates.ts";
+import { candidateVersion, placementReviewDueAt, requestedTarget } from "../weave/candidates.ts";
 import { NoteWriterSchema } from "../note/model.ts";
 import { knowledgeReleased, canReclaimTopic, reclamationVersion } from "./retention.ts";
 import { isDeepStrictEqual } from "node:util";
@@ -17,7 +17,7 @@ import { guardContext } from "../context-write.ts";
 import { guardTopicOrganization } from "./organization.ts";
 import { requireTopic } from "./ownership.ts";
 import { ConditionsSchema } from "../conditions.ts";
-import { OrganizationSchema, ParentRationaleSchema, PlacementSchema } from "../topic/ref.ts";
+import { OrganizationSchema, PlacementSchema } from "../topic/ref.ts";
 import { digest } from "../identity.ts";
 import { AgentStatusSchema } from "../execution/session.ts";
 import { ContextFields } from "../context.ts";
@@ -41,7 +41,7 @@ function validateDefault(resource: Readonly<TopicResource>, context: ResourceVal
   const gate = isRootTopic(resource);
   if ((gate && resource.metadata.namespace !== "v1") || gate !== (resource.spec.id === GATE_TOPIC_ID) || gate !== (resource.metadata.name === digest(GATE_TOPIC_ID)))
     throw new Error("Gate Topic identity is reserved for the system");
-  if (gate && (resource.status.parent || resource.spec.parentRef || resource.spec.default || resource.spec.topicKey || resource.spec.address || resource.spec.review?.enabled))
+  if (gate && (resource.status.move || resource.spec.parentRef || resource.spec.default || resource.spec.topicKey || resource.spec.address || resource.spec.review?.enabled))
     throw new Error("Gate Topic cannot have a parent or enable domain maintenance");
   const systemDefault = !!resource.spec.default;
   if (systemDefault !== (resource.spec.id === DEFAULT_TOPIC_ID) || systemDefault !== (resource.metadata.name === digest(DEFAULT_TOPIC_ID)))
@@ -51,12 +51,12 @@ function validateDefault(resource: Readonly<TopicResource>, context: ResourceVal
   if (resource.spec.topicKey && !resource.metadata.deletionTimestamp && context.list<TopicSpec, TopicStatus>(TOPIC_TYPE, { matchIndex: { name: "topicKey", value: resource.spec.topicKey } }).some(c => c.metadata.uid !== resource.metadata.uid && !c.metadata.deletionTimestamp && c.spec.topicKey === resource.spec.topicKey))
     throw new Error("Topic key already exists");
   const visited = new Set([resource.metadata.uid]);
-  let parent = resource.spec.parentRef;
+  let parent = resource.status.move?.parentRef;
   while (parent) {
     if (visited.has(parent.uid)) throw new Error("Topic parent cycle");
     visited.add(parent.uid);
     const value = requireTopic(parent, context);
-    parent = value.spec.parentRef;
+    parent = value.status.move?.parentRef;
   }
   // Default identity cannot change after creation; status writes need no uniqueness lookup.
   if (!previous && resource.spec.default && !resource.metadata.deletionTimestamp && context.list<TopicSpec, TopicStatus>(TOPIC_TYPE,
@@ -67,10 +67,10 @@ function validateDefault(resource: Readonly<TopicResource>, context: ResourceVal
 }
 export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
   fs: { directories: topicDirectories, catalog: "topics", mountRoot: true, open: r => new TopicNode(r) },
-  type: TOPIC_TYPE, statusForWrite: parentStatusForWrite, indexVersion: 15,
+  type: TOPIC_TYPE, statusForWrite: moveStatusForWrite, indexVersion: 16,
   schema: { spec: z.object({ maxNotes: z.number().int().min(1).max(999).optional(), id: z.string(), address: AddressRefSchema.optional(), name: z.string().optional(), default: z.boolean().optional(),
     people: PersonRefsSchema(1000).optional(), review: TopicReviewSchema.optional(), topicKey: z.string().min(1).max(500).optional(), parentRef: ResourceRefSchema.optional() }).strict(),
-    status: z.object({ parent: ParentSchema.optional(), conditions: ConditionsSchema, organization: OrganizationSchema.optional(), receipts: z.array(z.object({ key: z.string(), responseId: z.string() }).strict()).default([]),
+    status: z.object({ move: MoveSchema.optional(), conditions: ConditionsSchema, organization: OrganizationSchema.optional(), receipts: z.array(z.object({ key: z.string(), responseId: z.string() }).strict()).default([]),
       weaveReview: z.object({ reviewedVersion: z.string().optional(), reason: z.string().trim().min(1).max(2000).optional(), version: z.string(), at: z.string().datetime() }).strict().optional(),
       placements: z.record(z.string(), PlacementSchema).optional(),
       organizeSince: z.iso.datetime().optional(), weaveSince: z.iso.datetime().optional(),
@@ -127,15 +127,26 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
   indexes: { weaveRootName: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default ? [topicName(r)] : [],
     liveId: r => r.metadata.deletionTimestamp ? [] : [r.spec.id], domain: r => !r.metadata.deletionTimestamp && !isRootTopic(r) ? ["domain"] : [], address: r => !r.metadata.deletionTimestamp && r.spec.address ? [r.spec.address.uid] : [], uid: r => [r.metadata.uid], default: r => r.spec.default && !r.metadata.deletionTimestamp ? ["default"] : [],
     topicKey: r => r.metadata.deletionTimestamp || !r.spec.topicKey ? [] : [r.spec.topicKey],
-    liveParent: r => !r.metadata.deletionTimestamp && r.spec.parentRef ? [r.spec.parentRef.uid] : [],
-    parent: r => r.spec.parentRef ? [r.spec.parentRef.uid] : [], weaveRoot: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default ? ["root"] : [], root: r => !r.metadata.deletionTimestamp && isDomainTopic(r) ? ["root"] : [] },
+    liveParent: r => !r.metadata.deletionTimestamp && r.status.move?.parentRef ? [r.status.move!.parentRef.uid] : [],
+    parent: r => r.status.move?.parentRef ? [r.status.move!.parentRef.uid] : [], weaveRoot: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default ? ["root"] : [], root: r => !r.metadata.deletionTimestamp && isDomainTopic(r) ? ["root"] : [] },
   orderedIndexes: {
     summaryReview: r => !r.metadata.deletionTimestamp && !isRootTopic(r) ? [{ value: "owner", order: r.status.summaryReviewedAt ?? "0" }] : [],
     notePressure: r => !r.metadata.deletionTimestamp && r.status.notePressure
       ? [{ value: r.status.notePressure.rootUid, order: r.status.notePressure.nextAt }] : [],
     weavePlacementDue: r => {
       const at = placementReviewDueAt(r);
-      return at ? [{ value: "topic", order: at }] : [];
+      return at ? [{ value: "topic", order: at + "/" + r.metadata.uid }] : [];
+    },
+    weaveChildRequestTarget: r => {
+      const target = requestedTarget(r);
+      return target && r.status.move?.requestAt ? [{ value: JSON.stringify([r.status.move.parentRef.uid, target]), order: r.status.move.requestAt + "/" + r.metadata.uid }] : [];
+    },
+    weavePlacementRequest: r => {
+      const move = r.status.move;
+      if (r.metadata.deletionTimestamp || r.spec.default || !move?.requestAt || !move.request) return [];
+      const periodic = placementReviewDueAt(r);
+      const since = periodic && periodic < move.requestAt ? periodic : move.requestAt;
+      return [{ value: "topic", order: since + "/" + r.metadata.uid }];
     },
     weavePending: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default && r.status.weaveReview?.version !== candidateVersion(r)
       ? [{ value: "root", order: r.status.weaveReview?.at ?? "" }] : [],

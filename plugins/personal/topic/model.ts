@@ -10,7 +10,7 @@ export const GATE_TOPIC_ID = "gate";
 export interface TopicSpec { maxNotes?: number; address?: import("../address/model.ts").AddressRef; id: string; name?: string; default?: boolean; review?: TopicReview;
   people?: import("../person/model.ts").PersonRefs; topicKey?: string; parentRef?: ResourceRef & { uid: string } }
 export interface TopicStatus extends ResourceContext {
-  parent?: import("../node/parent.ts").Parent;
+  move?: import("../node/move.ts").Move;
   weaveReview?: { version: string; at: string; reason?: string; reviewedVersion?: string };
   notePressure?: import("../note/pressure.ts").NotePressure;
   reclamation?: { version: string; reason: string; writer: NonNullable<import("../note/model.ts").NoteStatus["writer"]> };

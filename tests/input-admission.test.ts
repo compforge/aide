@@ -125,7 +125,7 @@ test("Grouping keeps admission global until interruption releases it; Deferred w
   assert.equal(deferred.status.assess!.executionId, undefined);
   await runInput(f.context, f.execution("a", async () => {
     const latest = f.current(a);
-    await f.resources.replace(latest, { ...latest.spec, parentRef: resourceRef(b) }, latest.status);
+    await f.resources.replace(latest, latest.spec, { ...latest.status, move: { parentRef: resourceRef(b) } });
     assert.deepEqual((await nextInputs(f.resources, f.current(b), 8)).map(i => i.metadata.name), [], "Unprepared Deferred remains assigned, but not ready");
     assert.ok(f.aide.topics.inputs("b").some(i => i.metadata.name === "fact"));
     throw new Error("connection lost after dispatch");

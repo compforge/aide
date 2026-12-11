@@ -179,7 +179,7 @@ export class TopicStore {
       const matter = this.resources.find<OngoingSpec, OngoingStatus>(ONGOING_TYPE, options.workId);
       const delegated = !matter && !asking ? DELEGATED_WORK_TYPES.map(t => this.resources.find<WorkResource["spec"], WorkResource["status"]>(t, options.workId!)).find(w => w) : undefined;
       const work = matter ?? delegated;
-      const topicUid = matter?.spec.parentRef.uid ?? delegated?.spec.parentRef.uid;
+      const topicUid = matter?.status.move!.parentRef.uid ?? delegated?.status.move!.parentRef.uid;
       if (!work || work.metadata.deletionTimestamp || owner && owner.metadata.uid !== work.metadata.uid || !this.scope(initial.metadata.uid).some(t => t.metadata.uid === topicUid))
         throw new Error("Work is unavailable in this scope");
       if (asking && (!matter || matter.status.closure)) throw new Error("Question requires an open Ongoing");
@@ -326,7 +326,7 @@ export class TopicStore {
   }
   private project(r: TopicResource): Topic {
     const pending = this.pending(r.metadata.uid);
-    return { ...r.spec, name: r.spec.name || initialTopicName(pending[0]?.spec.text ?? ""), revision: Number(r.metadata.resourceVersion), createdAt: r.metadata.creationTimestamp,
+    return { ...r.spec, parentRef: r.status.move?.parentRef, name: r.spec.name || initialTopicName(pending[0]?.spec.text ?? ""), revision: Number(r.metadata.resourceVersion), createdAt: r.metadata.creationTimestamp,
       pendingInputIds: pending.map(i => i.metadata.name), outputs: this.outputStore.list({ topicUid: r.metadata.uid }).map(output => outputView(output, this.outputStore.streams)) };
   }
 }

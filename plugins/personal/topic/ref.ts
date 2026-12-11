@@ -9,11 +9,15 @@ export const OrganizationSchema = z.object({ at: z.string().datetime(), reason: 
 export type Organization = z.infer<typeof OrganizationSchema>;
 
 /** One current filing decision per object at this Topic. Dispatch acknowledges that particular evidence. */
-export const PlacementSchema = z.object({
-  kind: z.enum(["Topic", "Note", "Input", "Task", "Routine", "Ongoing"]),
+const FindingSchema = z.object({
   id: z.string(), uid: z.string(), ownerUid: z.string(), fingerprint: z.string(),
   reason: z.string().trim().min(1).max(2000), evidenceId: z.string(), target: z.string().max(200).optional(),
-  dueAt: z.iso.datetime(), dispatchedAt: z.iso.datetime().optional(),
+  dispatchedAt: z.iso.datetime().optional(),
 }).strict();
+// Topic review timing belongs to the node. Other materials use the Secretary appointment.
+export const PlacementSchema = z.discriminatedUnion("kind", [
+  FindingSchema.extend({ kind: z.literal("Topic") }),
+  FindingSchema.extend({ kind: z.enum(["Note", "Input", "Task", "Routine", "Ongoing"]), dueAt: z.iso.datetime() }),
+]);
 export type Placement = z.infer<typeof PlacementSchema>;
 export const placementInputId = (fingerprint: string) => `organize-placement-${fingerprint}`;

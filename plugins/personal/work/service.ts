@@ -91,7 +91,7 @@ export class WorkService {
     const matter = this.store.resources.find<OngoingSpec, OngoingStatus>(ONGOING_TYPE, id);
     if (!matter) return this.read(id);
     const actor = this.store.topics.resource(this.topicId);
-    if (!actor || matter.metadata.deletionTimestamp || !await readTopicInScope(this.store.client, actor, matter.spec.parentRef.uid))
+    if (!actor || matter.metadata.deletionTimestamp || !await readTopicInScope(this.store.client, actor, matter.status.move!.parentRef.uid))
       throw new Error("Ongoing is unavailable in this Topic");
     return { ...ongoingView(matter),
       inputs: this.store.resources.page(INPUT_TYPE, { matchIndex: { name: "handle", value: matter.metadata.uid }, limit: 32 }).items.map(i => i.metadata.name),
@@ -101,7 +101,7 @@ export class WorkService {
 
   read(id: string) {
     const resource = this.store.findResource(id);
-    if (!resource || resource.metadata.deletionTimestamp || !this.scope().includes(resource.spec.parentRef.uid))
+    if (!resource || resource.metadata.deletionTimestamp || !this.scope().includes(resource.status.move!.parentRef.uid))
       throw new Error(`Unknown work in this topic: ${id}`);
     return this.store.toWork(resource);
   }
@@ -193,12 +193,12 @@ export class WorkService {
     const ref = resourceRef(actor);
     for (let attempt = 0; ; attempt++) {
       const matter = this.store.resources.find<OngoingSpec, OngoingStatus>(ONGOING_TYPE, id);
-      if (comment && (!matter || matter.metadata.uid !== comment.target.uid || matter.metadata.deletionTimestamp || matter.spec.parentRef.uid !== actor.metadata.uid))
+      if (comment && (!matter || matter.metadata.uid !== comment.target.uid || matter.metadata.deletionTimestamp || matter.status.move!.parentRef.uid !== actor.metadata.uid))
         throw new OngoingInputUnavailable("missing");
       const draft = text === undefined ? undefined : comment
         ? commentDraft(actor, resourceRef(matter!), text, comment.contact, at)
         : chiefDecision(actor, text, at);
-      if (matter && (matter.metadata.deletionTimestamp || !this.scope().includes(matter.spec.parentRef.uid))) throw new Error("Ongoing is outside this Topic");
+      if (matter && (matter.metadata.deletionTimestamp || !this.scope().includes(matter.status.move!.parentRef.uid))) throw new Error("Ongoing is outside this Topic");
       const work = matter ? ongoingView(matter) : this.read(id);
       const ongoing = work.kind === "ongoing";
       const target = work.kind === "ongoing" ? matter! : this.store.resources.get(workType(work.kind), id);

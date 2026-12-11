@@ -77,7 +77,7 @@ test("Address summary uses a protected Note and recent address association prese
   assert.equal(f.addresses.resources.storage.definition("personal", NOTE_TYPE).retention!.canEvict!(summary, { get: () => place } as never), false);
   const note = await upsertNote(f.addresses.client, actor, { nature: "semantic", text: "今天等待验证结论", addresses: [ref], sensitivity: "L1", visibility: "any" }, "matter");
   const matter = f.addresses.resources.get<NoteResource["spec"], NoteResource["status"]>(NOTE_TYPE, note.noteId);
-  assert.equal(matter.spec.parentRef.uid, actor.metadata.uid);
+  assert.equal(matter.status.move!.parentRef.uid, actor.metadata.uid);
   assert.equal((await f.addresses.recent(ref)).items[0]!.id, note.noteId);
   assert.equal(f.addresses.read(ref).spec.muted, true, "Agent knowledge edits cannot unmute the place");
 });

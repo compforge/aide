@@ -24,8 +24,8 @@ export async function readProcessingOwner(resources: ResourceReader, ref: Resour
   while (topic) {
     if (topic.metadata.deletionTimestamp || seen.has(topic.metadata.uid)) throw new Error("Topic path unavailable");
     seen.add(topic.metadata.uid);
-    if (!topic.spec.parentRef || isProcessingRoot(topic)) return topic;
-    topic = await resources.get<TopicSpec, TopicStatus>(topic.spec.parentRef);
+    if (!topic.status.move?.parentRef || isProcessingRoot(topic)) return topic;
+    topic = await resources.get<TopicSpec, TopicStatus>(topic.status.move?.parentRef);
     if (!topic) throw new Error("Topic parent no longer exists");
   }
 }
@@ -38,6 +38,6 @@ export async function readTopicInScope(resources: ResourceReader, owner: TopicRe
   while (current && !current.metadata.deletionTimestamp && !seen.has(current.metadata.uid)) {
     if (current.metadata.uid === owner.metadata.uid) return target;
     seen.add(current.metadata.uid);
-    current = current.spec.parentRef && !isProcessingRoot(current) ? await resources.get<TopicSpec, TopicStatus>(current.spec.parentRef) : undefined;
+    current = current.status.move?.parentRef && !isProcessingRoot(current) ? await resources.get<TopicSpec, TopicStatus>(current.status.move?.parentRef) : undefined;
   }
 }

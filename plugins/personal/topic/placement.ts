@@ -17,24 +17,24 @@ type Request = Pick<Placement, "kind" | "id" | "evidenceId" | "reason" | "target
 export async function requestPlacement(store: Store, actor: TopicResource, args: Request) {
   const input = store.resources.find<InputSpec, InputStatus>(INPUT_TYPE, args.evidenceId);
   const note = input ? undefined : store.resources.find<NoteSpec, NoteStatus>(NOTE_TYPE, args.evidenceId);
-  const evidenceTopic = input && !isInternalInput(input.spec) ? input.status.topic : note?.spec.parentRef.kind === "Topic" ? note.spec.parentRef : undefined;
+  const evidenceTopic = input && !isInternalInput(input.spec) ? input.status.topic : note?.status.move!.parentRef.kind === "Topic" ? note.status.move!.parentRef : undefined;
   if (!evidenceTopic || input?.metadata.deletionTimestamp || note?.metadata.deletionTimestamp || note?.status.retired
     || !await readTopicInScope(store.client, actor, evidenceTopic.uid)) throw new Error("Cite a business Input or retained Topic Note in this domain");
 
   const resolve = async () => {
     if (args.kind === "Topic") {
       const topic = await readTopicInScope(store.client, actor, args.id);
-      if (topic) return { resource: topic, anchor: topic.metadata.uid, owner: topic.spec.parentRef?.uid };
+      if (topic) return { resource: topic, anchor: topic.metadata.uid, owner: topic.status.move?.parentRef.uid };
     } else if (args.kind === "Note") {
       const item = store.resources.find<NoteSpec, NoteStatus>(NOTE_TYPE, args.id);
-      if (!item?.status.retired && item?.spec.parentRef.kind === "Topic") return { resource: item, anchor: item.spec.parentRef.uid, owner: item.spec.parentRef.uid };
+      if (!item?.status.retired && item?.status.move?.parentRef.kind === "Topic") return { resource: item, anchor: item.status.move!.parentRef.uid, owner: item.status.move!.parentRef.uid };
     } else if (args.kind === "Ongoing") {
       const item = store.resources.find<OngoingSpec, OngoingStatus>(ONGOING_TYPE, args.id);
-      if (item) return { resource: item, anchor: item.spec.parentRef.uid, owner: item.spec.parentRef.uid };
+      if (item) return { resource: item, anchor: item.status.move!.parentRef.uid, owner: item.status.move!.parentRef.uid };
     } else {
       const type = args.kind === "Input" ? INPUT_TYPE : DELEGATED_WORK_TYPES.find(t => t.kind === args.kind)!;
-      const item = store.resources.find<Partial<WorkResource["spec"]>, InputStatus>(type, args.id);
-      const owner = args.kind === "Input" ? item?.status.topic : item?.spec.parentRef;
+      const item = store.resources.find<Partial<WorkResource["spec"]>, InputStatus & Pick<WorkResource["status"], "move">>(type, args.id);
+      const owner = args.kind === "Input" ? item?.status.topic : item?.status.move?.parentRef;
       if (item && owner) return { resource: item, anchor: owner.uid, owner: owner.uid };
     }
   };
@@ -51,10 +51,13 @@ export async function requestPlacement(store: Store, actor: TopicResource, args:
     const facts = delivered.spec.observation.facts as Placement;
     return { ...facts, dispatchedAt: delivered.metadata.creationTimestamp };
   }
-  const placement: Placement = { ...args, uid, ownerUid: object.owner, fingerprint, dueAt: new Date().toISOString() };
+  const at = new Date().toISOString();
+  const finding = { ...args, uid, ownerUid: object.owner, fingerprint };
+  const placement: Placement = args.kind === "Topic" ? { ...finding, kind: args.kind } : { ...finding, kind: args.kind, dueAt: at };
   await commitStatus(store.client, [
     ...(actor.metadata.uid === anchor.metadata.uid ? [] : [{ operation: "patchStatus" as const, resource: actor, patch: {} }]),
-    { operation: "patchStatus", resource: anchor, patch: { placements: { ...anchor.status.placements, [uid]: placement } } },
+    { operation: "patchStatus", resource: anchor, patch: { placements: { ...anchor.status.placements, [uid]: placement },
+      ...(args.kind === "Topic" && { move: { ...anchor.status.move!, request: args.reason, requestAt: at } }) } },
   ]);
   return placement;
 }

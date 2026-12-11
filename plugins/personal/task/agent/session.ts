@@ -36,20 +36,20 @@ export function taskSession(scope: ExecutionScope, config: PiConfig, store: Stor
     const current = () => {
       const task = store.resources.get<TaskSpec, TaskStatus>(TASK_TYPE, ref.name, ref.namespace);
       if (task.metadata.uid !== ref.uid || task.metadata.deletionTimestamp || !task.status.execution) throw new Error("Task execution is no longer active");
-      plugins.executionVerbs(task.status.execution.id, { topicId: store.topicId(task.spec.parentRef), taskId: task.metadata.name });
+      plugins.executionVerbs(task.status.execution.id, { topicId: store.topicId(task.status.move!.parentRef), taskId: task.metadata.name });
       return task;
     };
-    const verbs = () => { const task = current(); return plugins.executionVerbs(task.status.execution!.id, { topicId: store.topicId(task.spec.parentRef), taskId: task.metadata.name }); };
+    const verbs = () => { const task = current(); return plugins.executionVerbs(task.status.execution!.id, { topicId: store.topicId(task.status.move!.parentRef), taskId: task.metadata.name }); };
     const tools: ToolDefinition[] = [
       ...addressReadTools(new Addresses(store.resources.storage.home), current, ref => store.topics.outputStore.deliveryCapability(ref)),
       ...workContextTools("task", plugins.resourceClient("personal"), current, log),
       tool({ name: "list_work", label: "List related work", description: "Page through this Topic's Task, Routine and Ongoing summaries; does not delegate or resume work.",
         parameters: Type.Object({ offset: Type.Optional(Type.Integer({ minimum: 0 })) }),
-        async execute(_id, { offset = 0 }) { return result(contextPage(relatedWork(store, store.topicId(current().spec.parentRef)), offset)); } }),
+        async execute(_id, { offset = 0 }) { return result(contextPage(relatedWork(store, store.topicId(current().status.move!.parentRef)), offset)); } }),
       tool({ name: "read_task", label: "Read task", description: "Read this Task's objective, state, latest handling report, long-lived summary and Note directory. Use read_note for complete bodies.", parameters: Type.Object({}),
         async execute() { const r = current(); return snapshotResult({ kind: "task", uid: r.metadata.uid, version: contentVersion(r) }, { ...r, citation: delegatedCitation(r), summaryText: summaryText(store.resources, r), summaryNote: summaryReference(store.resources, r), version: contentVersion(r), notes: noteDirectory(store.resources.storage, r.metadata.uid) }); } }),
       tool({ name: "read_topic", label: "Read topic", description: "Read the owning Topic as context, not additional authority.", parameters: Type.Object({}),
-        async execute() { const c = store.topics.resource(store.topicId(current().spec.parentRef)); return c ? snapshotResult({ kind: "topic", uid: c.metadata.uid }, { ...c.spec, ...ownerSummary(store.resources, c), notes: noteDirectory(store.resources.storage, c.metadata.uid) }) : result(null); } }),
+        async execute() { const c = store.topics.resource(store.topicId(current().status.move!.parentRef)); return c ? snapshotResult({ kind: "topic", uid: c.metadata.uid }, { ...c.spec, ...ownerSummary(store.resources, c), notes: noteDirectory(store.resources.storage, c.metadata.uid) }) : result(null); } }),
       tool({ name: "read_input", label: "Read input", description: "List pending assigned inputs, or page through one assigned input. Failed attempts need effect inspection.",
         parameters: Type.Object({ inputId: Type.Optional(Type.String()), offset: Type.Optional(Type.Integer({ minimum: 0 })) }),
         async execute(_id, { inputId, offset = 0 }) {
@@ -64,7 +64,7 @@ export function taskSession(scope: ExecutionScope, config: PiConfig, store: Stor
       reportWorkTool(plugins.resourceClient("personal"), current, log),
     ];
     // @tmp Existing Gate Work retains its admitted read scope; new Tasks belong to domain Chiefs.
-    if (isRootTopic(store.topics.byRef(current().spec.parentRef))) {
+    if (isRootTopic(store.topics.byRef(current().status.move!.parentRef))) {
       const reads = gateReadTools(store, current), names = new Set(reads.map(t => t.name));
       tools.splice(0, tools.length, ...tools.filter(t => !names.has(t.name)), ...reads);
     }

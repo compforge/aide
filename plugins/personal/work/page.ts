@@ -18,13 +18,13 @@ const excerpt = (s: string | undefined, limit: number) => s && s.length > limit 
 function preview(store: Store, kind: string, name: string) {
   if (kind === ONGOING_TYPE.kind) {
     const r = store.resources.get<OngoingSpec, OngoingStatus>(ONGOING_TYPE, name);
-    return { item: { kind: "ongoing", id: name, uid: r.metadata.uid, topicId: store.topicId(r.spec.parentRef),
+    return { item: { kind: "ongoing", id: name, uid: r.metadata.uid, topicId: store.topicId(r.status.move!.parentRef),
       title: excerpt(r.spec.title, 200), status: r.status.closure ? "closed" : "open", nextAt: r.status.nextCheckAt,
       question: excerpt(r.spec.question, 500), progress: excerpt(r.status.progress, 500) } };
   }
   const type = kind === TASK_TYPE.kind ? TASK_TYPE : ROUTINE_TYPE;
   const r = store.resources.get<WorkSpec, WorkAgentStatus>(type, name);
-  return { owner: r, item: { kind: kind.toLowerCase(), id: name, uid: r.metadata.uid, topicId: store.topicId(r.spec.parentRef),
+  return { owner: r, item: { kind: kind.toLowerCase(), id: name, uid: r.metadata.uid, topicId: store.topicId(r.status.move!.parentRef),
     title: excerpt(r.spec.title, 200), status: workPhase(r), nextAt: workDueAt(r),
     question: excerpt(r.status.waiting?.question, 500), lastReport: r.status.lastReport && {
       at: r.status.lastReport.at, text: excerpt(r.status.lastReport.text, 500) } } };

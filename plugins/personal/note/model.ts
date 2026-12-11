@@ -1,4 +1,4 @@
-import { ParentSchema } from "../node/parent.ts";
+import { MoveSchema } from "../node/move.ts";
 import { AddressRefsSchema, AddressRefSchema, type AddressRef } from "../address/model.ts";
 import { DisclosureFields } from "../disclosure.ts";
 import { createHash } from "node:crypto";
@@ -26,14 +26,14 @@ export const SubjectSchema = WriterResourceSchema.extend({ kind: z.enum(["Topic"
  * @why Differently classified facts belong in separate Notes, even when they concern the same matter.
  * @link docs/personal/disclosure.md
  */
-export const NoteSpecSchema = z.object({ name: NoteNameSchema.optional(), parentRef: SubjectSchema, summaryOf: SubjectSchema.optional(), people: PersonRefsSchema().prefault([]),
+export const NoteSpecSchema = z.object({ name: NoteNameSchema.optional(), parentRef: SubjectSchema.optional(), summaryOf: SubjectSchema.optional(), people: PersonRefsSchema().prefault([]),
   addresses: AddressRefsSchema.prefault([]), nature: NoteNatureSchema.optional(), maxChars: MaxCharsSchema.optional(), text: z.string().max(16000), ...DisclosureFields }).strict();
 export const NoteWriterSchema = z.object({ resource: WriterResourceSchema, executionId: z.string().min(1) }).strict();
 const ReductionReceiptSchema = z.object({ at: z.string().datetime(), reason: z.string().trim().min(1).max(2000), writer: NoteWriterSchema }).strict();
 const RetirementReceiptSchema = ReductionReceiptSchema.extend({ writer: NoteWriterSchema.optional(),
   replacedBy: z.object({ uid: z.string(), version: z.string() }).strict().optional() });
 const CurationReceipt = z.object({ inputUid: z.string(), material: z.string() }).strict();
-export const NoteStatusSchema = z.object({ parent: ParentSchema.optional(), updatedAt: z.string().datetime(), writer: NoteWriterSchema.optional(),
+export const NoteStatusSchema = z.object({ move: MoveSchema.extend({ parentRef: SubjectSchema }).optional(), updatedAt: z.string().datetime(), writer: NoteWriterSchema.optional(),
   curationRoot: z.string().optional(), pendingSince: z.iso.datetime().optional(),
   curationDelivery: CurationReceipt.optional(),
   curateAt: z.iso.datetime().optional(),
@@ -55,25 +55,30 @@ export function clearCurationSchedule(status: NoteStatus): NoteStatus {
 }
 export type NoteResource = Resource<NoteSpec, NoteStatus>;
 /** @spec Display names and budgets do not change the knowledge to curate. */
-export const noteMaterial = (s: NoteSpec) => createHash("sha256").update(JSON.stringify([
-  s.parentRef.uid, s.text, s.nature, s.sensitivity ?? "L3", s.visibility ?? "people",
+export const noteMaterial = (s: NoteSpec, subject: NonNullable<NoteSpec["parentRef"]>) => createHash("sha256").update(JSON.stringify([
+  subject.uid, s.text, s.nature, s.sensitivity ?? "L3", s.visibility ?? "people",
   [...s.people].map(p => p.uid).sort(), [...s.addresses].map(a => a.uid).sort(),
 ])).digest("hex");
 export function pendingCuration(note: NoteResource) {
   if (note.spec.summaryOf || note.metadata.deletionTimestamp || note.status.retired) return;
-  const material = noteMaterial(note.spec);
+  const material = noteMaterial(note.spec, note.status.move!.parentRef);
   if (note.spec.nature && note.status.curated?.material === material) return;
   return note.status.curationRetry?.material === material ? note.status.curationRetry.at : note.status.pendingSince ?? note.status.updatedAt;
 }
 /** A query projection; never embedded in another persisted Resource. */
-export interface Note extends Omit<NoteSpec, "people" | "addresses" | "parentRef"> { subject: NoteSpec["parentRef"]; nameMissing?: boolean; retired?: NoteStatus["retired"]; people: PersonRef[]; addresses: AddressRef[]; id: string; uid: string; version: string; createdAt: string; updatedAt: string }
+export interface Note extends Omit<NoteSpec, "people" | "addresses" | "parentRef"> { subject: z.infer<typeof SubjectSchema>; nameMissing?: boolean; retired?: NoteStatus["retired"]; people: PersonRef[]; addresses: AddressRef[]; id: string; uid: string; version: string; createdAt: string; updatedAt: string }
 /** @spec A cited body stays valid across classification-only edits; the current classification is checked at delivery. */
 export const noteTextVersion = (r: NoteResource) => createHash("sha256").update(JSON.stringify([r.metadata.uid, r.spec.text])).digest("hex");
+export function currentNoteSpec(r: NoteResource): NoteSpec {
+  if (r.spec.parentRef) return { ...r.spec, parentRef: r.status.move?.parentRef ?? r.spec.parentRef };
+  const { name, parentRef, ...fields } = r.spec;
+  return { name, parentRef: r.status.move?.parentRef ?? parentRef, ...fields };
+}
 /** @spec Retirement receipts do not change the content version or refresh a Note's retention age. */
-export const noteVersion = (r: NoteResource) => createHash("sha256").update(JSON.stringify([r.metadata.uid, r.spec, r.status.updatedAt])).digest("hex");
+export const noteVersion = (r: NoteResource) => createHash("sha256").update(JSON.stringify([r.metadata.uid, currentNoteSpec(r), r.status.updatedAt])).digest("hex");
 export const noteView = (r: NoteResource): Note => {
   const { parentRef, ...spec } = r.spec;
-  return { ...spec, subject: parentRef, name: noteName(r.spec), ...(!r.spec.name && !r.spec.summaryOf ? { nameMissing: true } : {}), maxChars: noteMaxChars(r.spec), ...(r.status.retired ? { retired: r.status.retired } : {}), people: [...r.spec.people], addresses: [...r.spec.addresses], id: r.metadata.name, uid: r.metadata.uid,
+  return { ...spec, subject: r.status.move!.parentRef, name: noteName(r.spec), ...(!r.spec.name && !r.spec.summaryOf ? { nameMissing: true } : {}), maxChars: noteMaxChars(r.spec), ...(r.status.retired ? { retired: r.status.retired } : {}), people: [...r.spec.people], addresses: [...r.spec.addresses], id: r.metadata.name, uid: r.metadata.uid,
   version: noteVersion(r), createdAt: r.metadata.creationTimestamp, updatedAt: r.status.updatedAt };
 };
 
@@ -81,7 +86,7 @@ export const noteView = (r: NoteResource): Note => {
 export const NoteReferenceSchema = NoteViewSchema.omit({ nameMissing: true, retired: true, text: true, createdAt: true, updatedAt: true });
 export type NoteReference = z.infer<typeof NoteReferenceSchema>;
 export const noteReference = (note: NoteResource | undefined): NoteReference | undefined => note
-  ? { ...(note.spec.name ? { name: note.spec.name } : {}), id: note.metadata.name, uid: note.metadata.uid, version: noteVersion(note), maxChars: noteMaxChars(note.spec), ...(note.spec.nature ? { nature: note.spec.nature } : {}), subject: note.spec.parentRef, ...(note.spec.summaryOf ? { summaryOf: note.spec.summaryOf } : {}), people: [...note.spec.people], addresses: [...note.spec.addresses], sensitivity: note.spec.sensitivity ?? "L3", visibility: note.spec.visibility ?? "people" } : undefined;
+  ? { ...(note.spec.name ? { name: note.spec.name } : {}), id: note.metadata.name, uid: note.metadata.uid, version: noteVersion(note), maxChars: noteMaxChars(note.spec), ...(note.spec.nature ? { nature: note.spec.nature } : {}), subject: note.status.move!.parentRef, ...(note.spec.summaryOf ? { summaryOf: note.spec.summaryOf } : {}), people: [...note.spec.people], addresses: [...note.spec.addresses], sensitivity: note.spec.sensitivity ?? "L3", visibility: note.spec.visibility ?? "people" } : undefined;
 /** Automatic context bounds associations; explicit read_note returns the complete list. */
 export const previewNoteReference = (ref: NoteReference | undefined) => ref ? { ...ref, people: ref.people.slice(0, 8),
   ...(ref.people.length > 8 ? { peopleOmitted: ref.people.length - 8 } : {}) } : undefined;

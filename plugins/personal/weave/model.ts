@@ -17,7 +17,7 @@ export const GroupSchema = z.object({
 });
 export const WeaveReviewScopeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("domains") }).strict(),
-  z.object({ kind: z.literal("placement"), topicUid: z.string() }).strict(),
+  z.object({ kind: z.literal("placement"), topicUid: z.string(), candidateVersion: z.string().optional() }).strict(),
 ]);
 export interface WeaveStatus extends LoopStatus {
   nextAt?: string;

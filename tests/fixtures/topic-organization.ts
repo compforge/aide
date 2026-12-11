@@ -14,7 +14,7 @@ async function byUid(resources: ResourceClient, uid: string) {
 export async function createChildTopic(resources: ResourceClient, root: TopicResource, args: { parentUid?: string; name: string; reason: string }, id: string) {
   const owner = args.parentUid ? await byUid(resources, args.parentUid) : root;
   return resources.create<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE, { name: digest(id),
-    spec: { id, name: args.name, parentRef: resourceRef(owner) }, status: { receipts: [], parent: { reason: args.reason } } });
+    spec: { id, name: args.name, parentRef: resourceRef(owner) }, status: { receipts: [], move: { parentRef: resourceRef(owner), reason: args.reason } } });
 }
 export async function moveTopic(resources: ResourceClient, _root: TopicResource, args: { uid: string; parentUid: string | null; reason: string }) {
   const ref = { ...WEAVE_TYPE, name: "global", namespace: "v1" as const };

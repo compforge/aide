@@ -64,7 +64,7 @@ test("Default creation checks identity and sibling name while status writes skip
   await f.topic("unrelated");
   f.queries.length = 0;
   const fallback = await ensureDefaultTopic(f.resources);
-  const domainQueries = () => f.queries.filter(q => q.uid !== fallback.spec.parentRef?.uid);
+  const domainQueries = () => f.queries.filter(q => q.uid !== fallback.status.move?.parentRef.uid);
   assert.deepEqual(domainQueries(), [{ kind: "Topic", index: "default", count: 0 }, { kind: "Topic", index: "aide.fs.childName", count: 0 }]);
   f.queries.length = 0;
   const updated = await patchSummary(f.resources, fallback, { summary: "A fallback observation" });
