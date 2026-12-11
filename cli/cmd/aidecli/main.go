@@ -47,7 +47,23 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		return submitInput(cmd.InOrStdin(), cmd.OutOrStdout(), authenticated)
 	}
 	input.AddCommand(submit)
-	fs := &cobra.Command{Use: "fs", Short: "Browse the Aide filesystem", Args: cobra.NoArgs, RunE: groupHelp}
+	fs := &cobra.Command{
+		Use:   "fs",
+		Short: "Browse the Aide filesystem",
+		Long: `Browse the Aide filesystem. List / to see the catalogs available to you.
+
+  /persons   Look up people by name and read what Aide knows about them.
+  /topics    Browse topics and search notes about decisions and ongoing work.
+  /outputs   Find and read messages and reports produced by Aide.
+
+List a person or topic directory to find its summary (README.md) and related notes.
+Use the path returned by ls or find, including any suffix that distinguishes names.`,
+		Example: `  aidecli fs ls /
+  aidecli fs find /persons --depth 1 --name '*Alex*'
+  aidecli fs rg 'release decision' /topics`,
+		Args: cobra.NoArgs,
+		RunE: groupHelp,
+	}
 	for _, op := range fsOperations {
 		fs.AddCommand(op.command())
 	}
