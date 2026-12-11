@@ -14,7 +14,7 @@ import { browseTopicChildren } from "../plugins/personal/topic/children.ts";
 import type { TopicChildrenView } from "../src/api/types.ts";
 
 /** @case Organization reads only live direct children, pages before expandability checks and never projects business history. */
-test("Topic children API pages direct children and respects parent identity and deletion", async t => {
+test("Topic children API pages direct children and links leaves to a live parent", async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-topic-children-")), log = pino({ level: "silent" });
   const aide = new Aide(home, fakeOptions({ async chief() { return ""; }, async execute() { throw new Error("Unexpected inference"); } }, home), log);
   const store = aide.topics, server = httpChannel(aide, log);
@@ -39,6 +39,9 @@ test("Topic children API pages direct children and respects parent identity and 
   const recreated = await store.ensure("recreated");
   assert.notEqual(recreated.metadata.uid, old.metadata.uid);
   assert.equal(browseTopicChildren(store, "recreated")!.total, 0);
+  assert.equal(browseTopicChildren(store, "stale")!.parent, undefined, "A recreated Topic is not the original parent");
+  const root = attach(await store.ensure("empty-root"), await store.ensure("gate"));
+  assert.equal(browseTopicChildren(store, root.spec.id)!.parent, undefined, "Gate is outside Topic detail navigation");
   store.get = () => { throw new Error("Full Topic projection"); };
   store.runs = () => { throw new Error("Input history"); };
   aide.outputs = () => { throw new Error("Output projection"); };
@@ -52,13 +55,17 @@ test("Topic children API pages direct children and respects parent identity and 
   assert.equal(first.total, 21); assert.equal(first.items.length, 20); assert.equal(first.pages, 2);
   assert.deepEqual(first.items[0], { id: "child-00", uid: children[0]!.metadata.uid, name: "child-00", hasChildren: true });
   assert.equal(first.items[1]!.hasChildren, false, "Deleting grandchildren do not expose an expansion arrow");
+  assert.equal(first.parent, undefined);
   const last = await (await fetch(base + path + "?page=999")).json() as TopicChildrenView;
   assert.equal(last.page, 2); assert.deepEqual(last.items.map(v => v.id), ["child-20"]);
   assert.deepEqual(browseTopicChildren(store, "child-00")!.items.map(v => v.uid), [grandchild.metadata.uid]);
-  assert.equal(browseTopicChildren(store, "child-20")!.total, 0);
+  const leaf = await (await fetch(base + "/topics/child-20/children")).json() as TopicChildrenView;
+  assert.equal(leaf.total, 0);
+  assert.deepEqual(leaf.parent, { id: parent.spec.id, name: "组织" });
   attach(children[20]!, children[1]!);
   assert.equal(browseTopicChildren(store, parent.spec.id)!.total, 20, "Reparented children leave the old branch");
   assert.equal(browseTopicChildren(store, "child-01")!.items[0]!.id, "child-20");
+  assert.deepEqual(browseTopicChildren(store, "child-20")!.parent, { id: "child-01", name: "child-01" });
   assert.equal((await fetch(base + path + "?pageSize=101")).status, 400);
   assert.equal((await fetch(base + path + "?page=0")).status, 400);
   assert.equal((await fetch(base + "/topics/%ZZ/children")).status, 400);

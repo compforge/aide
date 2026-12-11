@@ -2,8 +2,14 @@ import type { TopicChild, TopicChildrenView } from '../../api/types.ts';
 import { byId, element } from '../shared/dom.ts';
 import { request, errorMessage } from '../shared/http.ts';
 
+function topicLink({ id, name }: Pick<TopicChild, 'id' | 'name'>) {
+  const link = element('a', name, 'tree-name');
+  link.href = '/?' + new URLSearchParams({ topic: id });
+  return link;
+}
+
 /**
- * @spec Initially show only the selected Topic's direct children; expanding a child loads its own paged children.
+ * @spec Show the selected Topic's direct children or link to its parent when it has none. Expanding a child loads its own paged children.
  * @spec Topic names are native detail links; the disclosure control independently expands children.
  * @spec Refresh and topic disposal cancel old requests before they can update the tree.
  * @see {@link component://docs/channel/web.md}
@@ -40,7 +46,9 @@ export function createTopicTree(topicId: string | null, lifetime: AbortSignal) {
             }
             controls.append(element('span', `${result.page} / ${result.pages}`, 'muted'));
           }
-          fetched = true; status.textContent = children.childElementCount ? '' : '暂无子主题。';
+          fetched = true;
+          if (children === tree && result.parent) status.replaceChildren('父主题 ', topicLink(result.parent));
+          else status.textContent = children.childElementCount ? '' : '暂无子主题。';
         } catch (error) {
           if (!signal.aborted) {
             status.textContent = errorMessage(error); controls.replaceChildren();
@@ -53,8 +61,7 @@ export function createTopicTree(topicId: string | null, lifetime: AbortSignal) {
     }
 
     function node(item: TopicChild, seen: Set<string>): HTMLLIElement {
-      const li = element('li'), link = element('a', item.name, 'tree-name');
-      link.href = '/?' + new URLSearchParams({ topic: item.id });
+      const li = element('li'), link = topicLink(item);
       if (!item.hasChildren || seen.has(item.uid)) { li.append(link); return li; }
       const details = element('details'), summary = element('summary');
       summary.append(link);
