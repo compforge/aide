@@ -45,7 +45,7 @@ for (const target of ["root", "child"]) test(`Deferred ${target} inputs wait ind
   const root = await aide.topics.ensure("root");
   if (target === "child") {
     const child = await aide.topics.ensure("child");
-    await client.replace(child, { ...child.spec, parentRef: resourceRef(root) }, child.status);
+    await client.replace(child, child.spec, { ...child.status, move: { parentRef: resourceRef(root) } });
   }
   await aide.start();
   await submit("early", target); await aide.settled();
@@ -102,7 +102,7 @@ test("Deferred backlog survives restart with review disabled and timer reviews r
 test("A child summary edit leaves Deferred business pending", async t => {
   const { aide, client, submit, prompts } = setup(t);
   const root = await aide.topics.ensure("root"), child = await aide.topics.ensure("child");
-  await client.replace(child, { ...child.spec, parentRef: resourceRef(root) }, child.status);
+  await client.replace(child, child.spec, { ...child.status, move: { parentRef: resourceRef(root) } });
   await aide.start(); await submit("deferred", "child"); await aide.settled();
   assert.equal(prompts.length, 0);
   await patchSummary(client, aide.topics.resource("child")!, { summary: "New understanding" });

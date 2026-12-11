@@ -35,7 +35,7 @@ test("Work queries use Topic indexes without materializing Outputs", async t => 
   await aide.topics.ensure("empty");
   const selected = aide.topics.resource("selected")!;
   const child = aide.topics.resource("child")!;
-  aide.topics.resources.replace(TOPIC_TYPE, child.metadata.name, { ...child.spec, parentRef: resourceRef(selected) }, child.status);
+  aide.topics.resources.replace(TOPIC_TYPE, child.metadata.name, child.spec, { ...child.status, move: { parentRef: resourceRef(selected) } });
   const client = aide.runtime.plugins.resourceClient("personal");
   const actor = await client.patchStatus(selected, { execution: { id: "web-fixture", startedAt: new Date().toISOString() } });
   const open = await upsertOngoing(client, actor, { title: "Approval", question: "Has it been approved?", progress: "Submitted" }, "open");

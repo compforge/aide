@@ -4,7 +4,7 @@ import type { ChiefInputBinding } from "../plugins/personal/chief/agent/input-to
 import { TOPIC_TYPE } from "../plugins/personal/topic/model.ts";
 import { replayClock } from "./fixtures/clock.ts";
 import { receiveDomain } from "./address-fixture.ts";
-import { isDomainTopic } from "../plugins/personal/topic/boundary.ts";
+import { isRootTopicRef, isDomainTopic } from "../plugins/personal/topic/boundary.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
 import { summaryText, prepareSummary } from "../plugins/personal/note/summary.ts";
 import { patchSummary } from "./summary-fixture.ts";
@@ -534,7 +534,7 @@ test("Replay SDK groups roots and routes subsequent source input to the new root
   }, { directory, weave: true, batchSize: 1, timeoutMs: 180_000, revision: "fixture", datasetHash: "fixture", model: fixture.config.config }, replayClock());
   const result = JSON.parse(readFileSync(join(directory, "result.json"), "utf8"));
   assert.equal(result.topics.length, 3);
-  const root = result.topics.find((topic: import("../plugins/personal/topic/model.ts").TopicSpec) => isDomainTopic({ spec: topic }));
+  const root = result.topics.find((topic: import("../plugins/personal/topic/model.ts").TopicSpec) => isRootTopicRef(topic.parentRef));
   const later = result.inputs.find((input: any) => input.input.spec.observation?.message?.id === "later").input;
   assert.notEqual(later.status.route.result.topics[0].uid, root.uid);
   assert.ok(later.status.assess);
@@ -692,7 +692,7 @@ test("Domain Chief reuses off-page Work across child Topics", { timeout: 30_000 
   const services = [];
   for (const id of ["alpha", "beta"]) {
     const child = await store.topics.ensure(id);
-    await store.client.replace(child, { ...child.spec, parentRef: resourceRef(root) }, child.status);
+    await store.client.replace(child, child.spec, { ...child.status, move: { parentRef: resourceRef(root) } });
     services.push(new WorkService(store, id, log));
   }
   const seeded = [];
@@ -745,7 +745,7 @@ test("Domain Chief reuses off-page Work across child Topics", { timeout: 30_000 
   assert.equal(fixture.work.listItems().length, seeded.length + 1);
 
   const child = store.topics.resource(target.topicId)!, adjacent = store.topics.resource("adjacent")!;
-  await store.client.replace(child, { ...child.spec, parentRef: resourceRef(adjacent) }, child.status);
+  await store.client.replace(child, child.spec, { ...child.status, move: { parentRef: resourceRef(adjacent) } });
   const afterMove = fixture.work.listPage({ continue: first.continue });
   assert.ok(afterMove.items.every(w => w.topicId !== child.spec.id));
   await assert.rejects(fixture.work.readItem(target.id), /Unknown work/);
@@ -1309,7 +1309,7 @@ test("Route follows FS paths outside its preview and commits the domain supporte
   for (const [i, root] of outside.entries()) {
     await client.replace(root, { ...root.spec, name: i ? "Release engineering verification" : "Release engineering announcements" }, root.status);
     const child = await aide.topics.ensure("child-" + i);
-    const nested = await client.replace(child, { ...child.spec, parentRef: resourceRef(root) }, child.status);
+    const nested = await client.replace(child, child.spec, { ...child.status, move: { parentRef: resourceRef(root) } });
     await seedNotes(client, nested, [{ id: "activity", text: i ? "Investigating signature verification" : "Preparing release announcements" }]);
   }
   targetUid = outside[1]!.metadata.uid;
@@ -1356,7 +1356,7 @@ for (const related of [true, false]) {
           return { tool: "read_node", args: { path: "/topics/Model startup latency" } };
         }
         case 3:
-          if (!related) { assert.equal(view.version, reviewVersion); return { text: "Reviewed independently" }; }
+          if (!related) { assert.equal(view.uid, candidateUid); assert.notEqual(view.version, reviewVersion); assert.equal(view.version, candidateVersion(aide.topics.resource("candidate")!)); return { text: "Reviewed independently" }; }
           assert.equal(view.ref.uid, candidateUid);
           candidateRead = { uid: view.ref.uid, version: view.contentVersion };
           return { tool: "read_node", args: { path: peerPath } };
@@ -1379,15 +1379,16 @@ for (const related of [true, false]) {
     const client = aide.runtime.plugins.resourceClient("personal");
     const candidate = await aide.topics.ensure("candidate", undefined, "Model startup latency");
     candidateUid = candidate.metadata.uid;
+    await client.patchStatus(candidate, { move: { ...candidate.status.move!, request: "Compare startup investigations", requestAt: new Date().toISOString() } });
     const peer = await aide.topics.ensure("peer", undefined, "Startup investigation");
     peerUid = peer.metadata.uid;
     const child = await aide.topics.ensure("detail", undefined, "Startup evidence");
-    const nested = await client.replace(child, { ...child.spec, parentRef: resourceRef(peer) }, child.status);
+    const nested = await client.replace(child, child.spec, { ...child.status, move: { parentRef: resourceRef(peer) } });
     await patchSummary(client, nested, { summary: related ? "Model loading and first request latency" : "Company formation and incorporation filings" });
     const current = aide.topics.resource("peer")!;
     await client.patchStatus(current, { weaveReview: { version: candidateVersion(current), at: new Date().toISOString() } });
     await aide.start(); await aide.settled();
-    assert.equal(aide.topics.resource("candidate")!.spec.parentRef!.uid, related ? peer.metadata.uid : candidate.spec.parentRef!.uid);
+    assert.equal(aide.topics.resource("candidate")!.status.move!.parentRef.uid, related ? peer.metadata.uid : candidate.status.move!.parentRef.uid);
     assert.equal(fixture.requests.length, related ? 6 : 4);
     const weave = (await client.list<Record<string, never>, import("../plugins/personal/weave/model.ts").WeaveStatus>(WEAVE_TYPE))[0]!;
     assert.equal(weave.status.agent?.harness, "weave");

@@ -1,3 +1,4 @@
+import { upgradeNodeMoves } from "../plugins/personal/node/upgrade.ts";
 import { NodeDirectory } from "../plugins/personal/node/directory.ts";
 import { fixtureGateRef } from "./summary-fixture.ts";
 import { digest } from "../plugins/personal/identity.ts";
@@ -53,10 +54,10 @@ test("Topic writes claim effective names within the target parent and release th
   const peer = await add("peer", other, "发布");
   const local = await add("local", parent, "草稿");
   await assert.rejects(resources.replace(local, { ...local.spec, name: "发布" }, local.status), conflict);
-  await assert.rejects(resources.replace(peer, { ...peer.spec, parentRef: resourceRef(parent) }, peer.status), conflict);
+  await assert.rejects(resources.replace(peer, peer.spec, { ...peer.status, move: { parentRef: resourceRef(parent) } }), conflict);
   await resources.replace(first, { ...first.spec, name: "历史发布" }, first.status);
-  const moved = await resources.replace(peer, { ...peer.spec, parentRef: resourceRef(parent) }, peer.status);
-  assert.equal(moved.spec.parentRef?.uid, parent.metadata.uid);
+  const moved = await resources.replace(peer, peer.spec, { ...peer.status, move: { parentRef: resourceRef(parent) } });
+  assert.equal(moved.status.move?.parentRef.uid, parent.metadata.uid);
   await assert.rejects(resources.commit([local, moved].map(resource => ({
     operation: "replace" as const, resource, spec: { ...resource.spec, name: "联合发布" }, status: resource.status,
   }))), conflict);
@@ -121,7 +122,8 @@ test("Work moves without changing objective, schedule or history, and running co
     assert.deepEqual(dir.read(path), dir.read(work.title));
     const before = (await f.resources.get<TaskResource["spec"] | RoutineResource["spec"], TaskResource["status"]>({ ...type, namespace: "v1", name: work.id }))!;
     const moved = await moveMaterial(f.resources, f.root(), { kind, id: work.id, topicUid: child.metadata.uid, reason: "Implementation belongs here" });
-    assert.deepEqual(moved.spec, { ...before.spec, parentRef: resourceRef(child) });
+    assert.deepEqual(moved.spec, before.spec);
+    assert.deepEqual((moved.status as TaskResource["status"]).move?.parentRef, resourceRef(child));
     assert.equal((moved.spec as { topicId?: string }).topicId, undefined);
     assert.equal(f.aide.works().find(w => w.id === work.id)!.topicId, child.spec.id);
     assert.deepEqual((moved.status as import("../plugins/personal/work/model.ts").WorkStatus).waiting, before.status.waiting);
@@ -147,8 +149,9 @@ test("Chief can move a child Topic within its domain while Weave requires a doma
   await assert.rejects(moveTopicWithinDomain(f.resources, f.root(), { ...args, parentUid: outside.metadata.uid }), /within this domain/);
   const moved = await moveTopicWithinDomain(f.resources, f.root(), args);
   assert.equal(moved.metadata.uid, child.metadata.uid);
-  assert.equal(moved.spec.parentRef?.uid, target.metadata.uid);
-  assert.equal(moved.status.parent?.reason, reason);
+  assert.equal(moved.status.move?.parentRef.uid, target.metadata.uid);
+  assert.deepEqual(moved.spec.parentRef, child.spec.parentRef);
+  assert.equal(moved.status.move?.reason, reason);
   assert.equal(moved.status.organization?.executionId, "chief");
   await assert.rejects(moveTopicWithinDomain(f.resources, f.root(), { uid: target.metadata.uid,
     parentUid: child.metadata.uid, version: understandingVersion(target), reason }), /parent cycle/);
@@ -158,12 +161,12 @@ test("Weave can clarify an edge without resetting its age or changing ownership"
   const f = await fixture(t), child = await f.child(), parentUid = f.root().metadata.uid;
   const edit = { uid: child.metadata.uid, parentUid, reason: "Release readiness is tracked here" };
   const revised = await moveTopic(f.resources, f.root(), edit);
-  assert.deepEqual(revised.status.parent, { since: child.status.parent!.since, reason: edit.reason });
+  assert.deepEqual(revised.status.move, { ...child.status.move, reason: edit.reason });
   assert.deepEqual(revised.status.organization, child.status.organization);
   assert.equal((await moveTopic(f.resources, f.root(), edit)).metadata.resourceVersion, revised.metadata.resourceVersion);
   const dir = new NodeDirectory(f.aide.personal.store, "domain", f.root());
   for (const item of [dir.read("Aide ownership"), dir.stat("Aide ownership")])
-    assert.deepEqual("parent" in item && item.parent, revised.status.parent);
+    assert.deepEqual("move" in item && item.move, revised.status.move);
 });
 
 test("Detaching preserves a subtree, releases its root responsibility and prevents immediate Weave reversal", async t => {
@@ -172,7 +175,7 @@ test("Detaching preserves a subtree, releases its root responsibility and preven
   const grandchild = await createChildTopic(f.resources, f.root(), { parentUid: child.metadata.uid, name: "Details", reason: "Group details" }, "grandchild");
   await assert.rejects(moveTopic(f.resources, f.root(), { uid: child.metadata.uid, parentUid: grandchild.metadata.uid, reason: "Cycle" }), /cycle/);
   const independent = await moveTopic(f.resources, f.root(), { uid: child.metadata.uid, parentUid: null, reason: "Distinct sustained responsibility" });
-  assert.equal(independent.spec.parentRef?.name, digest("gate"));
+  assert.equal(independent.status.move?.parentRef.name, digest("gate"));
   assert.equal(independent.status.idleReviewCount, 0);
   assert.equal(independent.status.reviewCheckedAt, null);
   assert.equal(independent.status.idleSince, independent.status.organization!.at);
@@ -191,7 +194,7 @@ test("Concurrent grouping fences Chief material moves without partial ownership 
     if (!raced) {
       raced = true;
       const root = f.root();
-      await f.resources.replace(root, { ...root.spec, parentRef: resourceRef(other) }, root.status);
+      await f.resources.replace(root, root.spec, { ...root.status, move: { parentRef: resourceRef(other) } });
     }
     return f.resources.commit(writes);
   } };
@@ -260,8 +263,7 @@ test("Transaction checks detect changed intermediate ancestry and expired Chief 
     const input = await f.input(`race-${race}`);
     const resources: ResourceClient = { ...f.resources, async commit(writes) {
       if (race === "ancestor") {
-        const { parentRef, ...spec } = branch.spec;
-        await f.resources.replace(branch, { ...spec, parentRef: fixtureGateRef(f.aide.topics.resources) }, branch.status);
+        await f.resources.replace(branch, branch.spec, { ...branch.status, move: { parentRef: fixtureGateRef(f.aide.topics.resources) } });
       } else await f.resources.patchStatus(f.root(), { execution: { id: "replacement", startedAt: new Date().toISOString() } });
       return f.resources.commit(writes);
     } };
@@ -289,18 +291,18 @@ test("Detaching checks newly admitted Inputs in the transaction, including arriv
     return f.resources.commit(writes);
   } };
   await assert.rejects(moveTopic(resources, f.root(), { uid: branch.metadata.uid, parentUid: null, reason: "Detach" }), /active processing/);
-  assert.equal((await f.resources.get<TopicResource["spec"], TopicResource["status"]>(resourceRef(branch)))!.spec.parentRef!.uid, f.root().metadata.uid);
+  assert.equal((await f.resources.get<TopicResource["spec"], TopicResource["status"]>(resourceRef(branch)))!.status.move!.parentRef.uid, f.root().metadata.uid);
 });
 
 test("Transaction ancestry checks reject two competing edge changes that would form a cycle", async t => {
   const f = await fixture(t), a = await f.child();
   const b = await createChildTopic(f.resources, f.root(), { name: "B", reason: "Sibling" }, "sibling");
   const resources: ResourceClient = { ...f.resources, async commit(writes) {
-    await f.resources.replace(b, { ...b.spec, parentRef: resourceRef(a) }, b.status);
+    await f.resources.replace(b, b.spec, { ...b.status, move: { parentRef: resourceRef(a) } });
     return f.resources.commit(writes);
   } };
   await assert.rejects(moveTopic(resources, f.root(), { uid: a.metadata.uid, parentUid: b.metadata.uid, reason: "Group" }), /cycle/);
-  assert.equal((await f.resources.get<TopicResource["spec"], TopicResource["status"]>(resourceRef(a)))!.spec.parentRef!.uid, f.root().metadata.uid);
+  assert.equal((await f.resources.get<TopicResource["spec"], TopicResource["status"]>(resourceRef(a)))!.status.move!.parentRef.uid, f.root().metadata.uid);
 });
 
 /** @case A detach committed before admission invalidates the old root snapshot and rolls back the Input claim. */
@@ -351,7 +353,7 @@ test("Curate files a cloud-app finding once and the destination Chief resumes th
   const { ORGANIZATION_COOLDOWN_MS } = await import("../plugins/personal/weave/config.ts");
   const context = { resources: f.resources, logger, instance: { config: {} } } as unknown as import("@compforge/aide-plugin").PluginContext;
   const source = await ensureSourceTopic(f.resources, "cloud-app", "Workplace collaboration");
-  const misplaced = await f.resources.replace(source, { ...source.spec, parentRef: resourceRef(f.root()) }, source.status);
+  const misplaced = await f.resources.replace(source, source.spec, { ...source.status, move: { parentRef: resourceRef(f.root()) } });
   const read = () => f.aide.topics.resource(source.spec.id)!;
   const january = await f.aide.topics.submit("january-business", { origin: "source", originId: "fixture", topicKey: "cloud-app", text: "January: the group supports the existing business" });
   await routeByRules(context, january);
@@ -364,7 +366,11 @@ test("Curate files a cloud-app finding once and the destination Chief resumes th
   const request = await requestPlacement(f.aide.personal.store, f.root(), finding);
   assert.deepEqual(await requestPlacement(f.aide.personal.store, f.root(), finding), request);
   const agenda = await listInternalCandidates(context, f.root(), topicPolicy(), false);
-  assert.ok(!agenda.candidates.some(c => c.createdAt === request.dueAt));
+  const submitted = read().status.move!;
+  assert.equal(submitted.request, finding.reason);
+  assert.ok(submitted.requestAt);
+  assert.ok(!("dueAt" in request));
+  assert.ok(!agenda.candidates.some(c => c.createdAt === submitted.requestAt));
   const destination = await f.aide.topics.ensure("AgentSphere");
   const weave = await f.resources.create(WEAVE_TYPE, { name: "global", spec: {}, status: {} });
   const requested = await f.resources.get<TopicResource["spec"], TopicResource["status"]>(resourceRef(source));
@@ -385,9 +391,9 @@ test("Curate files a cloud-app finding once and the destination Chief resumes th
   const before = read();
   await groupTopics(f.resources, weave, { topics: [{ uid: source.metadata.uid, version: understandingVersion(before, await readNotes(f.resources, source.metadata.uid)), reason: finding.reason }],
     parent: { uid: destination.metadata.uid, version: understandingVersion(destination) } }, 4000);
-  assert.equal(read().spec.parentRef?.uid, destination.metadata.uid);
-  assert.equal(read().status.parent?.reason, finding.reason);
-  assert.ok(read().status.parent?.since);
+  assert.equal(read().status.move?.parentRef.uid, destination.metadata.uid);
+  assert.equal(read().status.move?.reason, finding.reason);
+  assert.ok(read().status.move?.since);
   assert.ok(read().status.placements?.[source.metadata.uid]?.dispatchedAt);
   assert.deepEqual(await f.resources.get(resourceRef(draft)), note);
   assert.deepEqual(await f.resources.get(resourceRef(filed)), filed);
@@ -399,4 +405,35 @@ test("Curate files a cloud-app finding once and the destination Chief resumes th
   const prior = f.aide.topics.inputStore.get(january.metadata.name)!;
   assert.equal(prior.status.topic?.uid, source.metadata.uid);
   assert.deepEqual(prior.status.route, historical.status.route);
+});
+
+test("legacy current edges and pending placement requests migrate once without inventing history", async t => {
+  const f = await fixture(t);
+  const store = f.aide.topics.resources;
+  const topic = await f.child();
+  const key = store.key(TOPIC_TYPE, topic.metadata.name);
+  const db = store.storage.db;
+  const read = () => db.prepare("SELECT data,bytes FROM resources WHERE key=?").get(key)!;
+  const original = JSON.parse(String(read().data));
+  const { spec, status, metadata } = original.object;
+  const at = "2020-01-01T00:00:00.000Z";
+  const owner = spec.parentRef;
+  metadata.generation = 4;
+  delete status.move;
+  status.parent = { since: at, reason: "Historical edge" };
+  status.placements = { [metadata.uid]: { kind: "Topic", id: spec.id, uid: metadata.uid, ownerUid: owner.uid,
+    fingerprint: "evidence", reason: "Investigate a different domain", evidenceId: "input", dueAt: at } };
+  const data = JSON.stringify(original);
+  db.prepare("UPDATE resources SET data=?,bytes=? WHERE key=?").run(data, Buffer.byteLength(data), key);
+  assert.equal(upgradeNodeMoves(store.storage), 1);
+  assert.equal(upgradeNodeMoves(store.storage), 0);
+  const row = read(), migrated = JSON.parse(String(row.data)).object;
+  assert.equal(row.bytes, Buffer.byteLength(String(row.data)));
+  assert.equal(migrated.spec.parentRef, undefined);
+  assert.equal(migrated.status.parent, undefined);
+  assert.deepEqual(migrated.status.move, { parentRef: owner, since: at, reason: "Historical edge",
+    request: "Investigate a different domain", requestAt: at });
+  assert.equal(migrated.metadata.generation, 4);
+  const refreshed = await f.resources.get<TopicResource["spec"], TopicResource["status"]>(resourceRef(topic));
+  assert.equal(refreshed!.status.move!.parentRef.uid, f.root().metadata.uid);
 });

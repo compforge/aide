@@ -1,7 +1,7 @@
 import { ONGOING_TYPE, type OngoingSpec } from "./ongoing/model.ts";
 import { composeMail, type MailDraft } from "./stream/writer.ts";
 import { statusPatch } from "./status.ts";
-import { isDomainTopic } from "./topic/boundary.ts";
+import { isRootTopicRef } from "./topic/boundary.ts";
 import { processingScope } from "./topic/scope.ts";
 import { isDeepStrictEqual } from "node:util";
 import { TASK_TYPE, type TaskSpec } from "./task/model.ts";
@@ -25,7 +25,7 @@ export function personalAdmission(inputs: InputStore, outputs: OutputStore): Res
           ?? writes.create(TOPIC_TYPE, { name: digest(GATE_TOPIC_ID), spec: { id: GATE_TOPIC_ID, name: "Gate", review: { enabled: false } }, status: { receipts: [] } });
         return writes.create(type, { ...init, spec: { ...spec, parentRef: resourceRef(gate) }, status: { phase: "active", ...status } });
       }
-      if (isDomainTopic({ spec })) {
+      if (isRootTopicRef(spec.parentRef)) {
         return writes.create(type, { ...init, status: { phase: "active", ...status } });
       }
     }

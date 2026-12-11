@@ -256,8 +256,8 @@ export class Personal {
     const unfinished = this.topics.pending(topic.metadata.uid).length > 0 || !!topic.status.execution;
     const executing = this.invocations().some((invocation) => invocation.topicId === topicId && ["queued", "running", "uncertain"].includes(invocation.phase));
     if (unfinished || executing) return { deleted: false, reason: "busy" };
-    const hasWork = DELEGATED_WORK_TYPES.some((type) => this.store.resources.list<WorkSpec, unknown>(type)
-      .some((work) => work.spec.parentRef.uid === topic.metadata.uid));
+    const hasWork = DELEGATED_WORK_TYPES.some((type) => this.store.resources.list<WorkSpec, import("./work/model.ts").WorkStatus>(type)
+      .some((work) => work.status.move!.parentRef.uid === topic.metadata.uid));
     if (hasWork) return { deleted: false, reason: "work" };
     try {
       await this.plugins.resourceClient("personal").delete(TOPIC_TYPE, topic.metadata.name, "v1", { uid: topic.metadata.uid, resourceVersion: topic.metadata.resourceVersion });
@@ -317,7 +317,7 @@ export class Personal {
       const notice = work.status.recoveryNotice;
       if (!notice || work.metadata.deletionTimestamp) continue;
       try {
-        await this.topics.say(this.store.topicId(work.spec.parentRef), undefined, notice.text, undefined,
+        await this.topics.say(this.store.topicId(work.status.move!.parentRef), undefined, notice.text, undefined,
           { workId: work.metadata.name, to: { me: true }, inputIds: [], idempotencyKey: notice.id });
         const current = await resources.get<WorkSpec, import("./work/agent-status.ts").WorkAgentStatus>(resourceRef(work));
         if (current?.status.recoveryNotice?.id === notice.id) await patchStatus(resources, current, { recoveryNotice: null });

@@ -47,12 +47,12 @@ test("Gate is persistent, global root with isolated domain Chiefs, outside navig
     assert.ok(!(await resources.page(TOPIC_TYPE, { limit: 20, matchIndex: { name: index, value: "root" } })).items.some(t => t.metadata.uid === gate.metadata.uid));
   }
   const { parentRef: _parent, ...detached } = domain.spec;
-  await assert.rejects(resources.replace(domain, detached, domain.status), /reserved/);
+  await assert.rejects(resources.replace(domain, detached, domain.status), /immutable/);
   assert.ok(isRootTopic(gate));
   assert.ok(!isRootTopic(domain));
   assert.ok(!("gate" in gate.spec));
-  await assert.rejects(resources.replace(gate, { ...gate.spec, parentRef: resourceRef(domain) }, gate.status), /reserved/);
-  assert.equal(domain.spec.parentRef?.uid, gate.metadata.uid);
+  await assert.rejects(resources.replace(gate, gate.spec, { ...gate.status, move: { parentRef: resourceRef(domain) } }), /reserved/);
+  assert.equal(domain.status.move?.parentRef.uid, gate.metadata.uid);
   assert.deepEqual(aide.topics.scope(gate.metadata.uid).map(t => t.metadata.uid), [gate.metadata.uid]);
   assert.deepEqual(aide.topics.scope(domain.metadata.uid).map(t => t.metadata.uid), [domain.metadata.uid]);
   await assert.rejects(resources.replace(gate, { ...gate.spec, review: { enabled: true } }, gate.status), /maintenance/);

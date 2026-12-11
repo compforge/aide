@@ -47,10 +47,10 @@ export async function splitNote(resources: ResourceClient, actor: TopicResource,
   const updated = { ...source, spec: { ...source.spec, text: args.text }, status: { ...clearCurationSchedule(source.status), updatedAt: now, writer,
     pruned: { at: now, reason: args.reason, writer }, ...(!source.spec.summaryOf ? { curationRoot: root?.metadata.uid, pendingSince: pendingCuration(source) ?? now } : {}) } };
   const parts = args.parts.map(({ asSummary, ...part }, i) => {
-    if (asSummary && (!source.spec.summaryOf || origin !== "aide:summary" || (part.subject && part.subject.uid !== source.spec.parentRef.uid)))
+    if (asSummary && (!source.spec.summaryOf || origin !== "aide:summary" || (part.subject && part.subject.uid !== source.status.move!.parentRef.uid)))
       throw new Error("Split Summary parts stay with the source owner until organization");
     const { subject, ...fields } = part;
-    const spec = { ...fields, parentRef: subject ?? source.spec.parentRef,
+    const spec = { ...fields, parentRef: subject ?? source.status.move!.parentRef,
       ...(asSummary ? { summaryOf: source.spec.summaryOf } : {}), people: source.spec.people, addresses: source.spec.addresses,
       sensitivity: source.spec.sensitivity, visibility: source.spec.visibility, maxChars: source.spec.maxChars };
     return { name: ids[i]!, spec, updatedAt: now };

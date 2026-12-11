@@ -71,7 +71,7 @@ Ongoing 的主题直接记在 `spec.topic`。其它资源共享的字段如下�
 
 | 共享片段 | 适用对象与边界 |
 | --- | --- |
-| status.topic | Input、Task、Routine 的唯一当前 Topic UID 引用；Topic 使用 spec.parentRef 表达父子关系 |
+| status.topic | Input 的当前 Topic UID 引用。Topic、Note 与 Work 使用 status.move.parentRef 记录当前父节点 |
 | summary / Note | 对象的长期认识与独立的事实、方法；recent 为查询视图 |
 | agent / execution | Topic、Task、Routine、Route、Weave 的原生会话与执行；Input 只在处理回执中引用执行 |
 | organization | Input、Task、Routine、Topic 最近一次组织调整的操作者、原因、时间和前后关系 |

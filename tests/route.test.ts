@@ -269,10 +269,10 @@ test("Source names initialize Topics once; names never select a Topic or overwri
   await routeByRules(ctx, other);
   assert.notEqual(aide.topics.byKey(other.spec.topicKey!)!.metadata.uid, topic.metadata.uid);
   const parent = await aide.topics.ensure("parent", undefined, "数据库性能治理");
-  topic = await ctx.resources.replace(topic, { ...topic.spec, name: "已整理的主题", parentRef: {
+  topic = await ctx.resources.replace(topic, { ...topic.spec, name: "已整理的主题" }, { ...topic.status, move: { parentRef: {
     apiVersion: parent.apiVersion, kind: parent.kind, namespace: parent.metadata.namespace,
     name: parent.metadata.name, uid: parent.metadata.uid,
-  } }, topic.status);
+  } } });
   const later = await make("named-later", one.spec.topicKey!, "群的新名称");
   await routeByRules(ctx, later);
   assert.equal(aide.topics.byKey(one.spec.topicKey!)!.spec.name, "已整理的主题");

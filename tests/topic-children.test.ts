@@ -21,7 +21,7 @@ test("Topic children API pages direct children and respects parent identity and 
   t.after(async () => { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await aide.close(); rmSync(home, { recursive: true, force: true }); });
   const parent = await store.ensure("组织/a?b#c", undefined, "组织");
   const attach = (value: TopicResource, owner: TopicResource) => store.resources.replace(TOPIC_TYPE, value.metadata.name,
-    { ...value.spec, parentRef: resourceRef(owner) }, value.status);
+    value.spec, { ...value.status, move: { parentRef: resourceRef(owner) } });
   const removeChild = (value: TopicResource) => {
     store.resources.requestDeletion(TOPIC_TYPE, value.metadata.name);
   };

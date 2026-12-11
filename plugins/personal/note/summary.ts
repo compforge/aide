@@ -4,7 +4,7 @@ import { personRefs, type PersonRef } from "../person/model.ts";
 import { type MaterialDisclosure } from "../disclosure.ts";
 import { equalResourceValue } from "../../../src/resource/value.ts";
 import type { Resource, ResourceClient, ResourceCommit, ResourceValidationContext } from "@compforge/aide-plugin";
-import { NOTE_TYPE, noteMaxChars, SubjectSchema, NoteSpecSchema, noteReference, previewNoteReference, noteVersion, type NoteResource, type NoteSpec, type NoteStatus } from "./model.ts";
+import { NOTE_TYPE, currentNoteSpec, noteMaxChars, SubjectSchema, NoteSpecSchema, noteReference, previewNoteReference, noteVersion, type NoteResource, type NoteSpec, type NoteStatus } from "./model.ts";
 import { resourceRef } from "../input/state.ts";
 import { contentVersion } from "../context-write.ts";
 import type { ResourceContext } from "../context.ts";
@@ -17,7 +17,7 @@ const active = (notes: readonly NoteResource[]) => notes.filter(n => !n.metadata
   .sort((a, b) => a.metadata.creationTimestamp.localeCompare(b.metadata.creationTimestamp) || a.metadata.uid.localeCompare(b.metadata.uid));
 
 type Member = { name: string; spec: NoteSpec; updatedAt: string };
-export const summaryMember = (n: NoteResource): Member => ({ name: n.metadata.name, spec: n.spec, updatedAt: n.status.updatedAt });
+export const summaryMember = (n: NoteResource): Member => ({ name: n.metadata.name, spec: currentNoteSpec(n), updatedAt: n.status.updatedAt });
 /** New split entries get their UID at commit. Their deterministic names include the source UID and version. */
 export function groupRevision(members: Member[]) {
   return "group-" + digest(members.sort((a,b) => a.name.localeCompare(b.name)).map(m => [m.name, NoteSpecSchema.parse(m.spec), m.updatedAt]));
@@ -108,7 +108,7 @@ export async function prepareSummary(resources: ResourceClient, owner: SummaryRe
       }
     }
   }
-  if (note.status.retired || note.metadata.deletionTimestamp || note.spec.parentRef.uid !== owner.metadata.uid) throw new Error("Summary Note owner changed");
+  if (note.status.retired || note.metadata.deletionTimestamp || note.status.move!.parentRef.uid !== owner.metadata.uid) throw new Error("Summary Note owner changed");
   const people = incomingPeople ?? note.spec.people;
   const visibility = update.visibility ?? note.spec.visibility ?? "people";
   const spec = NoteSpecSchema.parse({ ...note.spec, ...(update.name !== undefined ? { name: update.name } : {}), summaryOf: resourceRef(owner), text, people,

@@ -8,7 +8,7 @@ import { TOPIC_TYPE, type TopicResource } from "./model.ts";
 
 export function topicWatch(context: PluginContext): Watch {
   const rootRequests = async (topic: TopicResource, previous?: TopicResource) => {
-    const refs = [!isProcessingRoot(topic) && topic.spec.parentRef ? topic.spec.parentRef : resourceRef(topic), ...(previous?.spec.parentRef && !isRootTopicRef(previous.spec.parentRef) ? [previous.spec.parentRef] : [])];
+    const refs = [!isProcessingRoot(topic) && topic.status.move?.parentRef ? topic.status.move?.parentRef : resourceRef(topic), ...(previous?.status.move?.parentRef && !isRootTopicRef(previous.status.move?.parentRef) ? [previous.status.move?.parentRef] : [])];
     const roots = await Promise.all(refs.map(ref => readProcessingOwner(context.resources, ref)));
     return [...new Map([topic, ...(await Promise.all(refs.map(ref => context.resources.get<TopicResource["spec"], TopicResource["status"]>(ref)))), ...roots].filter((r): r is TopicResource => !!r).map(r => [r.metadata.uid, { name: r.metadata.name, namespace: r.metadata.namespace }])).values()];
   };
@@ -17,7 +17,7 @@ export function topicWatch(context: PluginContext): Watch {
     delete: async ({ object }) => rootRequests(object as TopicResource),
     update: async ({ oldObject, newObject }) => {
       const a = oldObject as TopicResource, b = newObject as TopicResource;
-      if (a.spec.parentRef?.uid !== b.spec.parentRef?.uid || a.status.weaveRevision !== b.status.weaveRevision
+      if (a.status.move?.parentRef.uid !== b.status.move?.parentRef.uid || a.status.weaveRevision !== b.status.weaveRevision
         || !isDeepStrictEqual(a.status.placements, b.status.placements)
         || !isDeepStrictEqual(a.status.notePressure, b.status.notePressure)
         || a.metadata.deletionTimestamp !== b.metadata.deletionTimestamp) return rootRequests(b, a);

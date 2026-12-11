@@ -35,7 +35,7 @@ async function fixture(t: TestContext) {
   const resources = aide.runtime.plugins.resourceClient("personal");
   const root = await aide.topics.ensure("root"), other = await aide.topics.ensure("other");
   const initialChild = await aide.topics.ensure("child");
-  const child = await resources.replace(initialChild, { ...initialChild.spec, parentRef: resourceRef(root) }, initialChild.status);
+  const child = await resources.replace(initialChild, initialChild.spec, { ...initialChild.status, move: { parentRef: resourceRef(root) } });
   const context = { resources, logger: { info() {}, warn() {}, error() {} }, instance: { config: { topic: topicPolicy({ maxUnfiledInput: 1, maxChildren: 1 }) } } } as unknown as PluginContext;
   const read = (topic: TopicResource) => aide.topics.resource(topic.spec.id)!;
   const input = async (id: string, topic = child, topicKey?: string) => {
@@ -75,7 +75,7 @@ test("An ancestor move redistributes pending Inputs while preserving an old exec
   const fact = await f.input("in-flight");
   await runInput(f.context, f.execution("old-chief", async () => {
     const oldRoot = f.read(f.root);
-    await f.resources.replace(oldRoot, { ...oldRoot.spec, parentRef: resourceRef(f.other) }, oldRoot.status);
+    await f.resources.replace(oldRoot, oldRoot.spec, { ...oldRoot.status, move: { parentRef: resourceRef(f.other) } });
     await assignInput(f.context, f.aide.topics.inputStore.get("in-flight")!);
     const moved = f.aide.topics.inputStore.get("in-flight")!;
     assert.equal(moved.status.topic!.uid, f.child.metadata.uid);
@@ -93,7 +93,7 @@ test("Transaction rejects a stale assignee even before the topology watcher upda
   const f = await fixture(t);
   const fact = await f.input("pending");
   const child = f.read(f.child);
-  await f.resources.replace(child, { ...child.spec, parentRef: resourceRef(f.other) }, child.status);
+  await f.resources.replace(child, child.spec, { ...child.status, move: { parentRef: resourceRef(f.other) } });
   await runInput(f.context, f.execution("stale"), f.read(f.root), "chief", "stale", fact.metadata.name);
   assert.equal(f.prompts.length, 0);
   assert.equal(f.read(f.root).status.execution, undefined);
@@ -124,7 +124,7 @@ test("Revising a parent rationale retains pending Input assignments through peri
   await reconcileAssignments(f.context, f.read(f.child));
   const before = f.aide.topics.inputStore.get("pending")!;
   const child = f.read(f.child);
-  await f.resources.replace(child, child.spec, { ...child.status, parent: { reason: "Handles delivery questions for this domain" } });
+  await f.resources.replace(child, child.spec, { ...child.status, move: { ...child.status.move!, reason: "Handles delivery questions for this domain" } });
   await reconcileAssignments(f.context, f.read(f.child));
   assert.equal(f.aide.topics.inputStore.get("pending")!.metadata.resourceVersion, before.metadata.resourceVersion);
 });
@@ -134,10 +134,10 @@ test("Periodic direct reconciliation notices ancestor moves, including an A-B-A 
   await reconcileAssignments(f.context, f.read(f.child));
   const version = f.read(f.child).status.assignmentRefresh!.version;
   let root = f.read(f.root);
-  await f.resources.replace(root, { ...root.spec, parentRef: resourceRef(f.other) }, root.status);
+  await f.resources.replace(root, root.spec, { ...root.status, move: { parentRef: resourceRef(f.other) } });
   await assignInput(f.context, f.aide.topics.inputStore.get("deep")!);
   root = f.read(f.root); const { parentRef, ...spec } = root.spec;
-  await f.resources.replace(root, { ...spec, parentRef: fixtureGateRef(f.aide.topics.resources) }, root.status);
+  await f.resources.replace(root, root.spec, { ...root.status, move: { parentRef: fixtureGateRef(f.aide.topics.resources) } });
   await reconcileAssignments(f.context, f.read(f.child));
   assert.notEqual(f.read(f.child).status.assignmentRefresh!.version, version);
   assert.equal(f.aide.topics.inputStore.get("deep")!.status.assess!.topic!.uid, f.root.metadata.uid);
@@ -148,7 +148,7 @@ test("Refresh resumes bounded pages after interruption and a second root change"
   await f.resources.replace(f.child, { ...f.child.spec, name: "Paginated inputs" }, f.child.status);
   for (let i = 0; i < 45; i++) await f.input(`item-${String(i).padStart(3, "0")}`);
   const root = f.read(f.root);
-  await f.resources.replace(root, { ...root.spec, parentRef: resourceRef(f.other) }, root.status);
+  await f.resources.replace(root, root.spec, { ...root.status, move: { parentRef: resourceRef(f.other) } });
   let reads = 0;
   const failing = { ...f.context, resources: { ...f.resources, page: async (...args: Parameters<ResourceClient["page"]>) => {
     if (++reads === 2) throw new Error("interrupted after checkpoint");
@@ -159,13 +159,13 @@ test("Refresh resumes bounded pages after interruption and a second root change"
   assert.equal(f.aide.topics.inputStore.get("item-000")!.status.assess!.topic, undefined);
   const third = await f.aide.topics.ensure("third");
   const other = f.read(f.other);
-  await f.resources.replace(other, { ...other.spec, parentRef: resourceRef(third) }, other.status);
+  await f.resources.replace(other, other.spec, { ...other.status, move: { parentRef: resourceRef(third) } });
   await reconcileAssignments(f.context, f.read(f.child));
   await reconcileAssignments(f.context, f.read(f.child));
   assert.ok(f.read(f.child).status.assignmentRefresh!.complete);
   assert.ok(f.aide.topics.inputStore.list().every(i => i.status.assess!.topic!.uid === third.metadata.uid));
   const child = f.read(f.child);
-  await f.resources.replace(child, { ...child.spec, parentRef: resourceRef(f.other) }, child.status);
+  await f.resources.replace(child, child.spec, { ...child.status, move: { parentRef: resourceRef(f.other) } });
   let more = true, rounds = 0;
   while (more && rounds++ < 4) more = await reconcileAssignments(f.context, f.read(f.child));
   assert.equal(more, false);
@@ -240,7 +240,7 @@ test("A direct Work event has no assessment phase and does not acquire a Chief a
 test("Organize reviews subtree distribution once and leaves low-information Inputs and existing ownership intact", async t => {
   const f = await fixture(t);
   const root = f.read(f.root), child = f.read(f.child), leaf = await f.aide.topics.ensure("leaf");
-  const nested = await f.resources.replace(leaf, { ...leaf.spec, parentRef: resourceRef(child) }, leaf.status);
+  const nested = await f.resources.replace(leaf, leaf.spec, { ...leaf.status, move: { parentRef: resourceRef(child) } });
   const policy = topicPolicy({});
   const candidates = async () => distributionCandidates(f.context, await readTopicSubtree(f.resources, resourceRef(root)), policy);
   for (let i = 0; i < 10; i++) await f.input(`ack-${i}`, nested, "source:repeat");
@@ -264,7 +264,7 @@ test("Organize reviews subtree distribution once and leaves low-information Inpu
   assert.equal((await counts(child))!.subtreeInputCount, 10);
   assert.equal((await counts(nested))!.directInputCount, 10);
   const current = f.read(nested);
-  await f.resources.replace(current, { ...current.spec, parentRef: resourceRef(f.other) }, current.status);
+  await f.resources.replace(current, current.spec, { ...current.status, move: { parentRef: resourceRef(f.other) } });
   assert.equal((await counts(root))!.subtreeWorkCount, 0);
   assert.equal((await counts(f.other))!.subtreeInputCount, 10);
 });

@@ -29,19 +29,19 @@ export async function moveTopicWithinDomain(resources: ResourceClient, actor: To
   if (!root || !isDomainTopic(root) || !root.status.execution || root.status.execution.id !== actor.status.execution?.id)
     throw new Error("Organization requires the active domain Chief");
   const [topic, target] = await Promise.all([readTopicInScope(resources, root, args.uid), readTopicInScope(resources, root, args.parentUid)]);
-  if (!topic?.spec.parentRef || topic.metadata.uid === root.metadata.uid || !target)
+  if (!topic?.status.move?.parentRef || topic.metadata.uid === root.metadata.uid || !target)
     throw new Error("Move a child Topic to another parent within this domain");
   if (understandingVersion(topic, await readNotes(resources, topic.metadata.uid, "subject")) !== args.version)
     throw new Error("Topic understanding changed; read again");
-  if (topic.spec.parentRef.uid === target.metadata.uid) return topic;
+  if (topic.status.move?.parentRef.uid === target.metadata.uid) return topic;
   const reason = ParentRationaleSchema.parse(args.reason);
   const at = new Date().toISOString();
   const organization = OrganizationSchema.parse({ at, reason, actorUid: root.metadata.uid, executionId: root.status.execution.id,
-    reviewedVersion: args.version, fromUid: topic.spec.parentRef.uid, toUid: target.metadata.uid });
+    reviewedVersion: args.version, fromUid: topic.status.move?.parentRef.uid, toUid: target.metadata.uid });
   await commitStatus(resources, [
     { operation: "patchStatus", resource: root, patch: changedTree(root.status, at) },
-    { operation: "replace", resource: topic, spec: { ...topic.spec, parentRef: resourceRef(target) },
-      status: { ...topic.status, organization, parent: { reason } } },
+    { operation: "replace", resource: topic, spec: topic.spec,
+      status: { ...topic.status, organization, move: { ...topic.status.move, parentRef: resourceRef(target), reason } } },
   ]);
   return (await resources.get<TopicSpec, TopicStatus>(resourceRef(topic)))!;
 }
@@ -51,21 +51,18 @@ export async function moveMaterial(resources: ResourceClient, actor: TopicResour
   if (!target) throw new Error("Target Topic is outside this root");
   const type = args.kind === "Input" ? INPUT_TYPE : DELEGATED_WORK_TYPES.find(t => t.kind === args.kind)!;
   const material = await resources.get<InputSpec | WorkResource["spec"], InputStatus | WorkResource["status"]>({ ...type, namespace: "v1", name: args.id });
-  const owner = args.kind === "Input" ? (material?.status as InputStatus | undefined)?.topic : (material?.spec as WorkResource["spec"] | undefined)?.parentRef;
+  const owner = args.kind === "Input" ? (material?.status as InputStatus | undefined)?.topic : (material?.status as WorkResource["status"] | undefined)?.move?.parentRef;
   if (!material || !owner || material.metadata.deletionTimestamp || !topics.some(t => t.metadata.uid === owner.uid))
     throw new Error("Material is outside this root");
   if (args.kind !== "Input") {
     const work = material as WorkResource;
     const reason = ParentRationaleSchema.parse(args.reason);
-    if (owner.uid === target.metadata.uid && work.status.parent?.reason === reason) return work;
+    if (owner.uid === target.metadata.uid && work.status.move?.reason === reason) return work;
     const at = new Date().toISOString();
     const organization = OrganizationSchema.parse({ at, reason, actorUid: root.metadata.uid, executionId: root.status.execution!.id,
       fromUid: owner.uid, toUid: target.metadata.uid });
-    const moved = owner.uid !== target.metadata.uid;
-    const completion = work.status.completion;
-    await commitStatus(resources, [{ operation: "replace", resource: work, spec: { ...work.spec, parentRef: resourceRef(target) },
-      status: { ...work.status, parent: { ...work.status.parent, reason }, organization,
-        ...(moved && completion?.observedGeneration === work.metadata.generation && { completion: { ...completion, observedGeneration: work.metadata.generation + 1 } }) } }]);
+    await commitStatus(resources, [{ operation: "replace", resource: work, spec: work.spec,
+      status: { ...work.status, move: { ...work.status.move, parentRef: resourceRef(target), reason }, organization } }]);
     return (await resources.get<WorkResource["spec"], WorkResource["status"]>(resourceRef(work)))!;
   }
   if (owner.uid === target.metadata.uid) return material;

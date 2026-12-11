@@ -35,9 +35,9 @@ export function validateMemberRoots(batch: Batch, members: readonly Input[], con
   for (const member of members) {
     let root = requireTopic(member.status.topic, context);
     const seen = new Set<string>();
-    while (!isProcessingRoot(root) && root.spec.parentRef) {
+    while (!isProcessingRoot(root) && root.status.move!.parentRef) {
       if (seen.has(root.metadata.uid)) throw new Error("Topic parent cycle");
-      seen.add(root.metadata.uid); root = requireTopic(root.spec.parentRef, context);
+      seen.add(root.metadata.uid); root = requireTopic(root.status.move!.parentRef, context);
     }
     if (root.metadata.uid !== batch.spec.topic.uid) throw new Error("Batch processing assignment changed");
   }

@@ -35,7 +35,7 @@ export async function distributionCandidates(context: PluginContext, topics: rea
   const counts = await topicMaterialCounts(context.resources, topics);
   const children = new Map<string, TopicMaterialCounts[]>();
   for (const topic of topics) {
-    const parent = topic.spec.parentRef?.uid;
+    const parent = topic.status.move?.parentRef.uid;
     if (!parent || !counts.has(parent)) continue;
     const siblings = children.get(parent) ?? [];
     siblings.push(counts.get(topic.metadata.uid)!);

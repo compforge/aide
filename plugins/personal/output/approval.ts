@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Address, Resource, ResourceRef } from "@compforge/aide-plugin";
 import type { Logger } from "pino";
-import { NOTE_TYPE, noteVersion, noteTextVersion, type NoteResource } from "../note/model.ts";
+import { NOTE_TYPE, currentNoteSpec, noteVersion, noteTextVersion, type NoteResource } from "../note/model.ts";
 import { isMe, type Me, type PersonResource, type Person, type PersonStatus } from "../person/model.ts";
 import { sensitivityRank } from "../disclosure.ts";
 import type { TopicSpec, TopicStatus } from "../topic/model.ts";
@@ -67,7 +67,9 @@ export class OutputApproval {
     let refusal = audience.unavailable ?? (audience.people.length ? "" : "No known destination participants");
     const get = <S, T>(ref: ResourceRef & { uid?: string }): Resource<S, T> | undefined => {
       const r = ref.uid && this.store.storage.getByUid<S, T>(this.store.resources.scope, ref, ref.uid);
-      dependencies.push([ref, r && [r.metadata.uid, r.metadata.deletionTimestamp, r.kind === "Person" ? personDisclosure(r.spec as Person) : r.spec]]);
+      const parent = r && (r.status as { move?: { parentRef: ResourceRef } }).move?.parentRef;
+      const spec = r && (r.kind === "Person" ? personDisclosure(r.spec as Person) : parent ? { ...r.spec, parentRef: parent } : r.spec);
+      dependencies.push([ref, r && [r.metadata.uid, r.metadata.deletionTimestamp, spec]]);
       return r && r.metadata.name === ref.name && r.metadata.namespace === ref.namespace && !r.metadata.deletionTimestamp ? r : undefined;
     };
     const livePeople = audience.people.map(p => get<Person, PersonStatus>({ apiVersion: p.apiVersion, kind: p.kind, namespace: p.metadata.namespace, name: p.metadata.name, uid: p.metadata.uid }));
@@ -79,7 +81,7 @@ export class OutputApproval {
       const subject = get<TopicSpec, TopicStatus & { topic?: ResourceRef }>(ref);
       if (!subject) return;
       if (subject.kind === "Topic") return subject;
-      return subject.spec.parentRef ? get<TopicSpec, TopicStatus>(subject.spec.parentRef) : undefined;
+      return subject.status.move?.parentRef ? get<TopicSpec, TopicStatus>(subject.status.move!.parentRef) : undefined;
     };
     const stream = this.store.streams.get(output.spec.stream).status;
     if (!privateMe && stream.phase === "interrupted" && stream.error?.startsWith("Unknown inline reference ")) refusal ||= stream.error;
@@ -94,19 +96,19 @@ export class OutputApproval {
       }
       if (ref.kind !== NOTE_TYPE.kind || ref.apiVersion !== NOTE_TYPE.apiVersion) { refusal ||= "Unsupported disclosure reference"; continue; }
       const note = this.store.resources.page<NoteResource["spec"], NoteResource["status"]>(NOTE_TYPE, { namespace: "v1", limit: 1, matchIndex: { name: "uid", value: ref.uid } }).items[0];
-      dependencies.push([ref, note && [note.metadata.uid, note.metadata.deletionTimestamp, note.spec, note.status.updatedAt]]);
+      dependencies.push([ref, note && [note.metadata.uid, note.metadata.deletionTimestamp, currentNoteSpec(note), note.status.updatedAt]]);
       if (!note || note.metadata.deletionTimestamp || (ref.contentVersion ? noteTextVersion(note) !== ref.contentVersion : noteVersion(note) !== ref.version)) {
         refusal ||= `Note ${ref.uid} is missing or changed since generation`; continue;
       }
       const item: PolicyNote = { sensitivity: note.spec.sensitivity ?? "L3", visibility: note.spec.visibility ?? "people", people: [...note.spec.people].map(p => p.uid) };
       if (item.visibility === "topic" || item.visibility === "root") {
-        let topic = topicFor(note.spec.parentRef);
+        let topic = topicFor(note.status.move!.parentRef);
         item.topicPeople = topic ? [...topic.spec.people ?? []].map(p => p.uid) : undefined;
         const visited = new Set<string>();
-        while (item.visibility === "root" && topic?.spec.parentRef && !isProcessingRoot(topic)) {
+        while (item.visibility === "root" && topic?.status.move?.parentRef && !isProcessingRoot(topic)) {
           if (visited.has(topic.metadata.uid)) { topic = undefined; break; }
           visited.add(topic.metadata.uid);
-          topic = get<TopicSpec, TopicStatus>(topic.spec.parentRef);
+          topic = get<TopicSpec, TopicStatus>(topic.status.move?.parentRef);
         }
         item.rootPeople = topic ? [...topic.spec.people ?? []].map(p => p.uid) : undefined;
       }

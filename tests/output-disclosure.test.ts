@@ -254,12 +254,11 @@ test("root visibility follows current parent relationships before delivery", asy
   const f = await setup(t);
   const { TOPIC_TYPE } = await import("../plugins/personal/topic/model.ts");
   const root = await f.client.create(TOPIC_TYPE, { name: "root", spec: { id: "root", parentRef: fixtureGateRef(f.store.resources), people: [personRef(f.other)] }, status: {} });
-  const attached = await f.client.replace(f.topic, { ...f.topic.spec, parentRef: resourceRef(root) }, f.topic.status);
+  const attached = await f.client.replace(f.topic, f.topic.spec, { ...f.topic.status, move: { parentRef: resourceRef(root) } });
   f.output("root-scope", await f.note("L1", "root"));
   await f.checker.reconcile("root-scope");
   assert.equal(f.store.get("root-scope")!.status.approval!.decision, "allowed");
-  const { parentRef: _parent, ...detached } = attached.spec;
-  await f.client.replace(attached, { ...detached, parentRef: fixtureGateRef(f.store.resources) }, attached.status);
+  await f.client.replace(attached, attached.spec, { ...attached.status, move: { parentRef: fixtureGateRef(f.store.resources) } });
   await f.checker.reconcile("root-scope");
   assert.equal(f.store.get("root-scope")!.status.approval!.decision, "denied");
 });

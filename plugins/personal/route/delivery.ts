@@ -32,8 +32,8 @@ export async function deliver(context: RoutingContext, original: RoutingInput, d
     const at = new Date().toISOString();
     const assess = input.status.assess ?? {};
     const touched = [...topics];
-    for (let c = topics[0]!; c.spec.parentRef && !isProcessingRoot(c);) {
-      const parent = await context.resources.get<TopicSpec, TopicStatus>(c.spec.parentRef);
+    for (let c = topics[0]!; c.status.move?.parentRef && !isProcessingRoot(c);) {
+      const parent = await context.resources.get<TopicSpec, TopicStatus>(c.status.move!.parentRef);
       if (!parent || parent.metadata.deletionTimestamp || touched.some(t => t.metadata.uid === parent.metadata.uid)) throw new Error("Topic path unavailable");
       touched.push(parent); c = parent;
     }

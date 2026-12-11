@@ -194,7 +194,7 @@ test("content writes validate execution and intermediate Topic ownership inside 
   const middle = await createWithSummary<TopicSpec, TopicStatus>(f.resources, TOPIC_TYPE, { name: "middle", spec: { id: "middle", parentRef: resourceRef(f.root) }, status: { summary: "", receipts: [] } });
   const leaf = await createWithSummary<TopicSpec, TopicStatus>(f.resources, TOPIC_TYPE, { name: "leaf", spec: { id: "leaf", parentRef: resourceRef(middle) }, status: { summary: "", receipts: [] } });
   const race: ResourceClient = { ...f.resources, async commit(writes) {
-    await f.resources.replace(middle, { ...middle.spec, parentRef: resourceRef(other) }, middle.status);
+    await f.resources.replace(middle, middle.spec, { ...middle.status, move: { parentRef: resourceRef(other) } });
     return f.resources.commit(writes);
   } };
   await assert.rejects(upsertTopicNote(race, f.root, "live", { summaryOf: resourceRef(leaf), version: contentVersion(leaf), text: "outside" }, "summary", 4000, "aide:summary"), /outside/);
@@ -290,7 +290,7 @@ test("Weave grouping rejects Note-only changes between review and commit", async
     parent: { uid: parent.metadata.uid, version: understandingVersion(parent) },
   }, 4000), /understanding changed/);
   assert.equal(f.read().metadata.resourceVersion, root.metadata.resourceVersion, "Only the independent Note changed");
-  assert.equal(f.read().spec.parentRef?.name, digest("gate"));
+  assert.equal(f.read().status.move?.parentRef.name, digest("gate"));
   assert.deepEqual(f.aide.topics.resource("parent"), parent, "The grouping transaction rolled back");
 });
 
@@ -342,7 +342,7 @@ test("upsert_note receipt supplies an exact citation for a newly submitted Outpu
 test("Chief upsert_note preserves existing placement and accepts topicId only on creation", async t => {
   const f = await setup(t);
   const original = await f.aide.topics.ensure("child");
-  const child = await f.resources.replace(original, { ...original.spec, parentRef: resourceRef(f.root) }, original.status);
+  const child = await f.resources.replace(original, original.spec, { ...original.status, move: { parentRef: resourceRef(f.root) } });
   const created = await f.upsert({ nature: "semantic", topicId: "child", text: "Initial child matter" }, "new-child");
   assert.equal((await readNote(f.resources, created.noteId)).subject.uid, child.metadata.uid);
   const edited = await f.upsert({ noteId: created.noteId, version: created.version, text: "Updated from root business Input" }, "edit-child");

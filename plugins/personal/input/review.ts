@@ -60,7 +60,7 @@ export function validateReviewRequest(input: { metadata: { name: string }; spec:
       || (String(revision).startsWith("group-") !== placement))) throw new ResourceVersionConflict("Summary demand changed");
     if (ref.kind === "Topic") {
       let root = requireTopic(ref, context);
-      while (root.spec.parentRef && !isDomainTopic(root)) root = requireTopic(root.spec.parentRef, context);
+      while (root.status.move!.parentRef && !isDomainTopic(root)) root = requireTopic(root.status.move!.parentRef, context);
       if (root.metadata.uid !== topic.metadata.uid) throw new Error("Summary review Topic moved");
     } else if (!topic.spec.default) throw new Error("Shared Summary reviews belong to the default Chief");
     // The indexes and execution are read in the same transaction that hands the Input to Chief.

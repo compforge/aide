@@ -1,4 +1,4 @@
-import { ParentSchema } from "../node/parent.ts";
+import { MoveSchema } from "../node/move.ts";
 import { NoteViewSchema, NoteReferenceSchema } from "../note/model.ts";
 import { ConditionsSchema, type Condition } from "../conditions.ts";
 import { OrganizationSchema } from "../topic/ref.ts";
@@ -42,9 +42,9 @@ export const WorkSchema = z.object({ recent: z.array(NoteViewSchema).default([])
 });
 export type Work = z.infer<typeof WorkSchema>;
 
-export type WorkSpecFields = Pick<Work, "title" | "instruction" | "sourceUid"> & { paused?: boolean; parentRef: import("@compforge/aide-plugin").ResourceRef & { uid: string } };
+export type WorkSpecFields = Pick<Work, "title" | "instruction" | "sourceUid"> & { paused?: boolean; parentRef?: import("@compforge/aide-plugin").ResourceRef & { uid: string } };
 export interface WorkStatus {
-  parent?: z.infer<typeof ParentSchema>;
+  move?: z.infer<typeof MoveSchema>;
   organization?: z.infer<typeof OrganizationSchema>;
   summaryRevision?: string; contextWriter?: import("../note/model.ts").NoteStatus["writer"];
   conditions?: Condition[];
@@ -77,9 +77,9 @@ export function validateTrigger(kind: Work["kind"], trigger: Trigger | null, now
   }
 }
 
-export const WorkSpecSchema = WorkSchema.pick({ title: true, instruction: true, sourceUid: true }).extend({ parentRef: ResourceRefSchema, paused: z.boolean().default(false) }).strict();
+export const WorkSpecSchema = WorkSchema.pick({ title: true, instruction: true, sourceUid: true }).extend({ parentRef: ResourceRefSchema.optional(), paused: z.boolean().default(false) }).strict();
 export const WorkOutcomeSchema = z.object({ at: z.string().datetime(), text: z.string(), observedGeneration: z.number().int().positive(), executionId: z.string().optional() }).strict();
-export const WorkStatusSchema = z.object({ ...ContextFields, parent: ParentSchema.optional(), organization: OrganizationSchema.optional(), conditions: ConditionsSchema,
+export const WorkStatusSchema = z.object({ ...ContextFields, move: MoveSchema.optional(), organization: OrganizationSchema.optional(), conditions: ConditionsSchema,
   waiting: z.object({ question: z.string().min(1).optional(), until: z.string().datetime().optional() }).strict().nullable().optional(),
   recovery: z.object({ reason: z.enum(["ExecutionUncertain", "InvalidResult"]), message: z.string() }).strict().nullable().optional(),
   lastReport: WorkSchema.shape.lastReport, recoveryNotice: WorkSchema.shape.recoveryNotice,

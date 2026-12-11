@@ -15,7 +15,7 @@ import { digest } from "../identity.ts";
 export async function noteCandidate(context: PluginContext, note: NoteResource, policy: TopicPolicy, now = Date.now(), expectedRoot?: string) {
   if (note.metadata.deletionTimestamp || note.status.retired || note.spec.summaryOf) return;
   const since = pendingCuration(note);
-  if (!since || note.status.curationDelivery?.material === noteMaterial(note.spec)) return;
+  if (!since || note.status.curationDelivery?.material === noteMaterial(note.spec, note.status.move!.parentRef)) return;
   const at = new Date(now).toISOString();
   if (note.status.curateAt && note.status.curateAt > at) return { requeueAfterMs: Date.parse(note.status.curateAt) - now };
   const topic = await noteRoot(context, note);
@@ -35,7 +35,7 @@ export async function noteCandidate(context: PluginContext, note: NoteResource, 
   if (due <= now) {
     if (batch.length < 8) {
       const offered = await context.resources.page<NoteResource["spec"], NoteResource["status"]>(NOTE_TYPE, {
-        matchIndex: { name: "offeredCuration", value: note.spec.parentRef.uid }, limit: 8 - batch.length, direction: "asc" });
+        matchIndex: { name: "offeredCuration", value: note.status.move!.parentRef.uid }, limit: 8 - batch.length, direction: "asc" });
       for (const prior of offered.items) {
         if (prior.status.curateAt! > at) break;
         if ((await noteRoot(context, prior))?.metadata.uid === topic.metadata.uid) batch.push(prior);

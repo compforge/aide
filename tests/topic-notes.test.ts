@@ -29,7 +29,7 @@ test("Topic Note HTTP pages use indexed scope and preserve full text beyond the 
   const resources = aide.topics.resources, client = createResourceClient(resources);
   const topic = await aide.topics.ensure("notes"), child = await aide.topics.ensure("child"), other = await aide.topics.ensure("other");
   await aide.topics.ensure("empty");
-  resources.replace(TOPIC_TYPE, child.metadata.name, { ...child.spec, parentRef: resourceRef(topic) }, child.status);
+  resources.replace(TOPIC_TYPE, child.metadata.name, child.spec, { ...child.status, move: { parentRef: resourceRef(topic) } });
   const body = "完整正文" + "x".repeat(5000) + "末尾";
   const entries = Array.from({ length: 47 }, (_, i) => ({ id: `note-${String(i).padStart(2, "0")}`, text: body,
     updatedAt: new Date(Date.UTC(2026, 10, 1, 0, 0, Math.floor(i / 2))).toISOString() }));

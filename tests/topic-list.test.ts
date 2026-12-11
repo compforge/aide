@@ -31,7 +31,7 @@ function tieTopics(db: ReturnType<typeof setup>["db"]) {
   db.prepare("UPDATE resources SET created=?, data=json_set(data, '$.object.metadata.creationTimestamp', ?) WHERE kind='aide.dev/Topic'").run(at, at);
 }
 function child(store: ReturnType<typeof setup>["store"], value: TopicResource, parent: TopicResource) {
-  return store.resources.replace(TOPIC_TYPE, value.metadata.name, { ...value.spec, parentRef: resourceRef(parent) }, value.status);
+  return store.resources.replace(TOPIC_TYPE, value.metadata.name, value.spec, { ...value.status, move: { parentRef: resourceRef(parent) } });
 }
 
 /** @case Pinned Default and SQL ordering produce complete, deterministic pages, including tied activity timestamps. */

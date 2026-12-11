@@ -41,7 +41,7 @@ export async function ongoingCandidate(context: PluginContext, matter: OngoingRe
   const requestId = materials.length && !checkDue ? `followup-${digest([matter.metadata.uid, materials.map(i => i.metadata.uid)])}` : followupInputId(matter)!;
   const delay = Date.parse(dueAt) - now;
   if (delay > 0) return { requeueAfterMs: Math.min(delay, 2_147_483_647) };
-  const root = await readProcessingOwner(context.resources, matter.spec.parentRef);
+  const root = await readProcessingOwner(context.resources, matter.status.move!.parentRef);
   if (!root || !isDomainTopic(root) || expectedRootUid && expectedRootUid !== root.metadata.uid) return;
   const instructions = `Read Ongoing ${matter.metadata.name} and verify current evidence before acting. ${materials.length ? `Read newly attached Inputs: ${materials.map(i => i.metadata.name).join(", ")}. ` : ""} Read the current question from the Ongoing.`;
   const dispatch = async () => tryCreateMaintenanceInput(context, root, dueAt, await maintenanceAgenda(context.resources, [], policy),
@@ -55,7 +55,7 @@ export async function ongoingCandidate(context: PluginContext, matter: OngoingRe
 /** Ongoing changes only wake the responsible root. Root timers cover deadlines and missed notifications. */
 export function ongoingWatch(context: PluginContext): Watch {
   const requests = async (matter: OngoingResource) => {
-    const root = await readProcessingOwner(context.resources, matter.spec.parentRef);
+    const root = await readProcessingOwner(context.resources, matter.status.move!.parentRef);
     return root ? [{ name: root.metadata.name, namespace: root.metadata.namespace }] : [];
   };
   return { resourceType: ONGOING_TYPE, handler: {
@@ -72,7 +72,7 @@ export function ongoingMaterialWatch(context: PluginContext): Watch {
       && !h.completedAt && !previous?.status.handle?.[h.resource.uid]);
     const roots = await Promise.all(attached.map(async h => {
       const matter = await context.resources.get<OngoingResource["spec"], OngoingResource["status"]>(h.resource);
-      return matter && readProcessingOwner(context.resources, matter.spec.parentRef);
+      return matter && readProcessingOwner(context.resources, matter.status.move!.parentRef);
     }));
     return roots.flatMap(root => root ? [{ name: root.metadata.name, namespace: root.metadata.namespace }] : []);
   };

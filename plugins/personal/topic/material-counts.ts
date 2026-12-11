@@ -40,7 +40,7 @@ export async function topicMaterialCounts(reader: ResourceReader, topics: readon
       subtreeInputCount: directInputCount, subtreeNoteCount: directNoteCount, subtreeWorkCount: directWorkCount });
   }
   for (const topic of topics.toReversed()) {
-    const parent = topic.spec.parentRef && counts.get(topic.spec.parentRef.uid);
+    const parent = topic.status.move?.parentRef && counts.get(topic.status.move?.parentRef.uid);
     if (!parent) continue;
     const own = counts.get(topic.metadata.uid)!;
     parent.subtreeInputCount += own.subtreeInputCount;

@@ -8,15 +8,15 @@ import { patchStatus } from "../status.ts";
 import type { TopicResource } from "./model.ts";
 
 const batchSize = 40;
-/** Include ancestor generations so A→B→A between checks still invalidates the cache. */
+/** Include each ancestor attachment date so A→B→A between checks still invalidates the cache. */
 async function assignmentScope(context: PluginContext, topic: TopicResource) {
-  const path: Array<[string, number]> = [], seen = new Set<string>();
+  const path: Array<[string, string | undefined]> = [], seen = new Set<string>();
   let current = topic;
   while (true) {
     if (current.metadata.deletionTimestamp || seen.has(current.metadata.uid)) throw new Error("Topic assignment path unavailable");
-    seen.add(current.metadata.uid); path.push([current.metadata.uid, current.metadata.generation]);
-    if (!current.spec.parentRef || isProcessingRoot(current)) break;
-    const parent = await context.resources.get<TopicResource["spec"], TopicResource["status"]>(current.spec.parentRef);
+    seen.add(current.metadata.uid); path.push([current.metadata.uid, current.status.move?.since]);
+    if (!current.status.move?.parentRef || isProcessingRoot(current)) break;
+    const parent = await context.resources.get<TopicResource["spec"], TopicResource["status"]>(current.status.move?.parentRef);
     if (!parent) throw new Error("Topic assignment parent unavailable");
     current = parent;
   }

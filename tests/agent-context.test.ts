@@ -83,7 +83,7 @@ test("resource context pages all live candidates and isolate related Work", asyn
   const work = store.resources.get(ROUTINE_TYPE, own.id) as RoutineResource;
   const routineBackground = new RoutineBackground(store, work);
   assert.deepEqual(routineBackground.messages.map(m => [m.customType, m.details.uid]),
-    [["aide.topic", work.spec.parentRef.uid], ["aide.routine", work.metadata.uid]]);
+    [["aide.topic", work.status.move!.parentRef.uid], ["aide.routine", work.metadata.uid]]);
   const context = routineBackground.text();
   assert.match(context, /Inspect assigned evidence/);
   assert.match(context, /current-topic-understanding/);

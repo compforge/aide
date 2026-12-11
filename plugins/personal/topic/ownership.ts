@@ -20,10 +20,10 @@ export function requireTopic(ref: ResourceRef | undefined, context: ResourceVali
 export function requireProcessingRoot(ref: ResourceRef | undefined, context: ResourceValidationContext) {
   let topic = requireTopic(ref, context);
   const seen = new Set<string>();
-  while (topic.spec.parentRef && !isProcessingRoot(topic)) {
+  while (topic.status.move?.parentRef && !isProcessingRoot(topic)) {
     if (seen.has(topic.metadata.uid)) throw new Error("Topic parent cycle");
     seen.add(topic.metadata.uid);
-    topic = requireTopic(topic.spec.parentRef, context);
+    topic = requireTopic(topic.status.move?.parentRef, context);
   }
   return topic;
 }
@@ -59,10 +59,10 @@ export function requireOrganization(organization: Organization | undefined, cont
   for (const topic of topics) {
     let current = topic;
     const seen = new Set<string>();
-    while (current.spec.parentRef && !isProcessingRoot(current)) {
+    while (current.status.move?.parentRef && !isProcessingRoot(current)) {
       if (seen.has(current.metadata.uid)) throw new Error("Topic parent cycle");
       seen.add(current.metadata.uid);
-      current = requireTopic(current.spec.parentRef, context);
+      current = requireTopic(current.status.move?.parentRef, context);
     }
     if (current.metadata.uid !== actor.metadata.uid) throw new Error("Organization target is outside the current root");
   }

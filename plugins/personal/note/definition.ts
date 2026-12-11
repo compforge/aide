@@ -1,4 +1,4 @@
-import { parentStatusForWrite } from "../node/parent.ts";
+import { moveStatusForWrite, onlyMoveRequestChanged } from "../node/move.ts";
 import { NoteNode } from "../node/model.ts";
 import { summaryName, type SummaryResource } from "./summary.ts";
 import { INPUT_TYPE } from "../input/model.ts";
@@ -26,12 +26,12 @@ function validate(note: NoteResource, context: ResourceValidationContext) {
   if (note.metadata.deletionTimestamp) throw new Error("Note is being deleted");
   if (note.metadata.namespace !== "v1" || note.metadata.owner) throw new Error("Note requires the shared namespace and an independent lifecycle");
   const writer = note.status.writer;
-  const subject = context.get<unknown, SummaryResource["status"]>(note.spec.parentRef, note.spec.parentRef.uid);
-  if (!subject || subject.metadata.deletionTimestamp || subject.metadata.name !== note.spec.parentRef.name || subject.metadata.namespace !== note.spec.parentRef.namespace) throw new Error("Note subject no longer exists");
+  const subject = context.get<unknown, SummaryResource["status"]>(note.status.move!.parentRef, note.status.move!.parentRef.uid);
+  if (!subject || subject.metadata.deletionTimestamp || subject.metadata.name !== note.status.move!.parentRef.name || subject.metadata.namespace !== note.status.move!.parentRef.namespace) throw new Error("Note subject no longer exists");
   if (subject.kind === "Topic" && isRootTopic(subject as import("../topic/model.ts").TopicResource) && !note.spec.summaryOf
     && !(note.metadata.name === summaryName(subject) && note.spec.text === "")) throw new Error("Gate keeps dialogue continuity, not domain Notes");
   if (note.spec.summaryOf && !note.status.retired) {
-    if (!equalResourceValue(note.spec.parentRef, note.spec.summaryOf)) throw new Error("Summary Note subject must match summaryOf");
+    if (!equalResourceValue(note.status.move!.parentRef, note.spec.summaryOf)) throw new Error("Summary Note subject must match summaryOf");
     const summaries = context.page<NoteSpec, NoteStatus>(NOTE_TYPE, { namespace: "v1", limit: 2,
       matchIndex: { name: "summaryOf", value: note.spec.summaryOf.uid } }).items;
     if (!["Topic", "Person", "Address"].includes(subject.kind) && summaries.some(n => n.metadata.uid !== note.metadata.uid)) throw new Error("Subject already has a summary Note");
@@ -50,19 +50,19 @@ function validateSplitPart(part: NoteResource, context: ResourceValidationContex
   if (!writer || (part.spec.summaryOf && !equalResourceValue(source.spec.summaryOf, part.spec.summaryOf)) || source.spec.sensitivity !== part.spec.sensitivity || source.spec.visibility !== part.spec.visibility
     || !equalResourceValue(source.spec.people, part.spec.people) || !equalResourceValue(source.spec.addresses, part.spec.addresses))
     throw new Error("A split part requires a writer and the source Note's disclosure and associations");
-  if (source.spec.parentRef.uid === part.spec.parentRef.uid) return;
+  if (source.status.move!.parentRef.uid === part.status.move!.parentRef.uid) return;
   const visibility = source.spec.visibility;
   if (visibility !== "topic" && visibility !== "root") return;
-  const topicOf = (subject: NoteSpec["parentRef"]) => requireTopic(subject.kind === "Topic" ? subject
-    : context.get<{ parentRef?: import("@compforge/aide-plugin").ResourceRef }, unknown>(subject, subject.uid)?.spec.parentRef, context);
-  const topics = [topicOf(source.spec.parentRef), topicOf(part.spec.parentRef)];
+  const topicOf = (subject: NonNullable<NoteSpec["parentRef"]>) => requireTopic(subject.kind === "Topic" ? subject
+    : context.get<unknown, { move?: { parentRef: import("@compforge/aide-plugin").ResourceRef } }>(subject, subject.uid)?.status.move?.parentRef, context);
+  const topics = [topicOf(source.status.move!.parentRef), topicOf(part.status.move!.parentRef)];
   if (visibility === "topic" && topics[0]!.metadata.uid !== topics[1]!.metadata.uid)
     throw new Error("Split would change the Note's topic disclosure audience");
   requireOrganization({ actorUid: writer.resource.uid, executionId: writer.executionId, at: part.status.updatedAt, reason: "Split Note" }, context, topics);
 }
 export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
   fs: { entryType: "file", open: r => r.status.retired ? undefined : new NoteNode(r) },
-  type: NOTE_TYPE, statusForWrite: parentStatusForWrite, indexVersion: 14, schema: { spec: NoteSpecSchema, status: NoteStatusSchema },
+  type: NOTE_TYPE, statusForWrite: moveStatusForWrite, indexVersion: 15, schema: { spec: NoteSpecSchema, status: NoteStatusSchema },
   validator: { create: (note, context) => {
     const owner = validate(note, context);
     const chiefDraft = note.status.writer?.resource.kind === "Topic" && !note.status.splitFrom && !!note.spec.text;
@@ -79,8 +79,8 @@ export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
     if (!equalResourceValue(before.status.splitFrom, after.status.splitFrom)) throw new Error("Split provenance is immutable");
     if (before.status.curationRoot !== after.status.curationRoot && equalResourceValue(before.spec, after.spec)
         && equalResourceValue({ ...before.status, curationRoot: after.status.curationRoot }, after.status)) {
-      const subject = context.get<{ parentRef?: import("@compforge/aide-plugin").ResourceRef }, unknown>(before.spec.parentRef, before.spec.parentRef.uid);
-      const ref = subject?.kind === "Topic" ? before.spec.parentRef : subject?.spec.parentRef ?? before.status.writer?.resource;
+      const subject = context.get<unknown, { move?: { parentRef: import("@compforge/aide-plugin").ResourceRef } }>(before.status.move!.parentRef, before.status.move!.parentRef.uid);
+      const ref = subject?.kind === "Topic" ? before.status.move!.parentRef : subject?.status.move?.parentRef ?? before.status.writer?.resource;
       if (!pendingCuration(before) || ref?.kind !== "Topic" || after.status.curationRoot !== requireProcessingRoot(ref, context).metadata.uid)
         throw new Error("Curation index requires the current responsible root");
       return;
@@ -95,7 +95,7 @@ export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
       const planned = input?.spec.observation?.notes;
       if (!input?.status.assess?.executionId || !input.status.assess.completedAt || input.spec.origin !== "aide:curate"
         || !Array.isArray(planned) || !planned.some(n => n?.noteId === before.metadata.name && n.version === noteVersion(before))
-        || delivery.material !== noteMaterial(before.spec) || !equalResourceValue(before.spec, after.spec)
+        || delivery.material !== noteMaterial(before.spec, before.status.move!.parentRef) || !equalResourceValue(before.spec, after.spec)
         || !equalResourceValue({ ...before.status, curationDelivery: delivery }, after.status))
         throw new Error("Note delivery requires the delivered curation Input and matching Note version");
       return;
@@ -105,10 +105,10 @@ export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
       const input = retry && context.get<InputSpec, InputStatus>(INPUT_TYPE, retry.inputUid);
       const assess = input?.status.assess;
       if (!retry || input?.spec.origin !== "aide:curate" || !assess?.executionId || !assess.completedAt
-        || retry.material !== noteMaterial(before.spec) || !equalResourceValue(before.spec, after.spec)
+        || retry.material !== noteMaterial(before.spec, before.status.move!.parentRef) || !equalResourceValue(before.spec, after.spec)
         || !equalResourceValue({ ...before.status, curationRetry: retry }, after.status))
         throw new Error("Curation deferral requires the corresponding assessment");
-      const subject = context.get(before.spec.parentRef, before.spec.parentRef.uid);
+      const subject = context.get(before.status.move!.parentRef, before.status.move!.parentRef.uid);
       if (!subject) throw new Error("Note subject no longer exists");
       requireContentWriter(subject, { resource: WriterResourceSchema.parse(input.status.topic), executionId: assess.executionId }, context);
       return;
@@ -118,10 +118,10 @@ export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
       const input = receipt && context.get<InputSpec, InputStatus>(INPUT_TYPE, receipt.inputUid);
       const executionId = input?.status.assess?.executionId;
       if (!input || input.spec.origin !== "aide:curate" || !input.status.assess?.completedAt || !executionId
-        || !before.spec.nature || !pendingCuration(before) || receipt.material !== noteMaterial(before.spec)
+        || !before.spec.nature || !pendingCuration(before) || receipt.material !== noteMaterial(before.spec, before.status.move!.parentRef)
         || !equalResourceValue(before.spec, after.spec) || !equalResourceValue({ ...before.status, curated: receipt }, after.status))
         throw new Error("Curation receipt requires the assessed Input and the reviewed Note material");
-      const subject = context.get(before.spec.parentRef, before.spec.parentRef.uid);
+      const subject = context.get(before.status.move!.parentRef, before.status.move!.parentRef.uid);
       if (!subject) throw new Error("Note subject no longer exists");
       requireContentWriter(subject, { resource: WriterResourceSchema.parse(input.status.topic), executionId }, context);
       return;
@@ -129,7 +129,7 @@ export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
     if (!equalResourceValue(before.status.retired, after.status.retired)) {
       if (!after.status.retired || !equalResourceValue(before.spec, after.spec) || before.status.updatedAt !== after.status.updatedAt)
         throw new Error("Retirement must preserve Note content and age");
-      const subject = context.get(after.spec.parentRef, after.spec.parentRef.uid);
+      const subject = context.get(after.status.move!.parentRef, after.status.move!.parentRef.uid);
       if (!subject) throw new Error("Note subject no longer exists");
       if (after.status.retired.writer) requireContentWriter(subject, after.status.retired.writer, context);
       else {
@@ -166,17 +166,17 @@ export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
     // Address identity repair above also applies to retired evidence; content tools cannot edit it.
     if (before.status.retired && (!equalResourceValue(before.spec, after.spec) || !equalResourceValue(before.status, after.status)))
       throw new Error("Retired Note is immutable");
-    if (!equalResourceValue(before.spec.parentRef, after.spec.parentRef) && (before.spec.sensitivity !== after.spec.sensitivity || before.spec.visibility !== after.spec.visibility)) throw new Error("Move Note separately from classification edits");
+    if (!equalResourceValue(before.status.move!.parentRef, after.status.move!.parentRef) && (before.spec.sensitivity !== after.spec.sensitivity || before.spec.visibility !== after.spec.visibility)) throw new Error("Move Note separately from classification edits");
     const summaryMove = !!before.spec.summaryOf && !equalResourceValue(before.spec.summaryOf, after.spec.summaryOf);
-    if (summaryMove || !equalResourceValue(before.spec.parentRef, after.spec.parentRef) || before.status.parent?.reason !== after.status.parent?.reason) {
+    if (summaryMove || !equalResourceValue(before.status.move!.parentRef, after.status.move!.parentRef) || before.status.move?.reason !== after.status.move?.reason) {
       const writer = after.status.writer;
       if (!writer) throw new Error("Note move requires an execution writer");
       const actor = context.get(writer.resource, writer.resource.uid);
       if (actor?.kind !== "Topic" || !after.status.organization || after.status.organization.reason.trim() === ""
-        || !equalResourceValue(after.status.organization.from, before.spec.parentRef) || !equalResourceValue(after.status.organization.to, after.spec.parentRef))
+        || !equalResourceValue(after.status.organization.from, before.status.move!.parentRef) || !equalResourceValue(after.status.organization.to, after.status.move!.parentRef))
         throw new Error("Note move requires an active domain Chief and an organization reason");
-      const source = context.get(before.spec.parentRef, before.spec.parentRef.uid);
-      const target = context.get(after.spec.parentRef, after.spec.parentRef.uid);
+      const source = context.get(before.status.move!.parentRef, before.status.move!.parentRef.uid);
+      const target = context.get(after.status.move!.parentRef, after.status.move!.parentRef.uid);
       if (!source || !target) throw new Error("Note move subject no longer exists");
       requireContentWriter(source, writer, context);
       const localSubject = (s: typeof source) => s.kind !== "Person" && s.kind !== "Address";
@@ -190,10 +190,11 @@ export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
       requireOrganization({ actorUid: actor.metadata.uid, executionId: writer.executionId,
         at: after.status.organization.at, reason: after.status.organization.reason }, context,
         [source, target].filter(s => !summaryMove || localSubject(s)).map(s => s.kind === "Topic" ? requireTopic({ ...s, ...s.metadata }, context)
-          : requireTopic((s.spec as { parentRef?: import("@compforge/aide-plugin").ResourceRef }).parentRef, context)));
+          : requireTopic((s.status as { move?: { parentRef: import("@compforge/aide-plugin").ResourceRef } }).move?.parentRef, context)));
       if (before.spec.text !== after.spec.text || !equalResourceValue(before.spec.people, after.spec.people) || before.status.updatedAt !== after.status.updatedAt)
         throw new Error("Move Note separately from content edits");
     }
+    if (!after.metadata.deletionTimestamp && !after.status.retired && onlyMoveRequestChanged(before, after)) return;
     validate(after, context);
   }, delete: (note, context) => {
     if (note.spec.summaryOf && !note.status.retired && context.get(note.spec.summaryOf, note.spec.summaryOf.uid))
@@ -206,20 +207,20 @@ export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
     },
     summaryOf: r => r.spec.summaryOf && !r.status.retired ? [r.spec.summaryOf.uid] : [],
     knownSummary: r => r.spec.summaryOf && !r.metadata.deletionTimestamp && !r.status.retired && r.spec.text.trim() ? [r.spec.summaryOf.uid] : [],
-    uid: r => [r.metadata.uid], subject: r => [r.spec.parentRef.uid], addresses: r => [...r.spec.addresses].map(a => a.uid), people: r => [...new Set([...r.spec.people].map(p => p.uid))] },
+    uid: r => [r.metadata.uid], subject: r => [r.status.move!.parentRef.uid], addresses: r => [...r.spec.addresses].map(a => a.uid), people: r => [...new Set([...r.spec.people].map(p => p.uid))] },
   orderedIndexes: {
     pendingCuration: note => {
       const since = pendingCuration(note);
-      return since && note.status.curationDelivery?.material !== noteMaterial(note.spec) ? [{ value: note.status.curationRoot ?? note.spec.parentRef.uid, order: note.status.curateAt && note.status.curateAt > since ? note.status.curateAt : since }] : [];
+      return since && note.status.curationDelivery?.material !== noteMaterial(note.spec, note.status.move!.parentRef) ? [{ value: note.status.curationRoot ?? note.status.move!.parentRef.uid, order: note.status.curateAt && note.status.curateAt > since ? note.status.curateAt : since }] : [];
     },
-    offeredCuration: note => note.status.curationDelivery?.material === noteMaterial(note.spec) && pendingCuration(note) && note.status.curateAt
-      ? [{ value: note.spec.parentRef.uid, order: note.status.curateAt }] : [],
+    offeredCuration: note => note.status.curationDelivery?.material === noteMaterial(note.spec, note.status.move!.parentRef) && pendingCuration(note) && note.status.curateAt
+      ? [{ value: note.status.move!.parentRef.uid, order: note.status.curateAt }] : [],
     oversizedSummary: r => r.spec.summaryOf && ["Topic","Person","Address"].includes(r.spec.summaryOf.kind)
       && !r.metadata.deletionTimestamp && !r.status.retired && r.spec.text.length > SUMMARY_SPLIT_CHARS ? [{ value: r.spec.summaryOf.kind === "Topic" ? r.spec.summaryOf.uid : r.spec.summaryOf.kind, order: r.status.updatedAt }] : [],
     oversizedSubject: r => !(r.spec.summaryOf && ["Topic", "Person", "Address"].includes(r.spec.summaryOf.kind)) && !r.metadata.deletionTimestamp && !r.status.retired && r.spec.text.length > noteMaxChars(r.spec)
-      ? [{ value: r.spec.parentRef.uid, order: r.metadata.uid }] : [],
-    pressureSubject: r => r.spec.summaryOf || r.metadata.deletionTimestamp || r.status.retired ? [] : [{ value: r.spec.parentRef.uid, order: r.metadata.uid }],
-    recentSubject: r => r.spec.summaryOf || r.metadata.deletionTimestamp || r.status.retired ? [] : [{ value: r.spec.parentRef.uid, order: r.status.updatedAt }],
+      ? [{ value: r.status.move!.parentRef.uid, order: r.metadata.uid }] : [],
+    pressureSubject: r => r.spec.summaryOf || r.metadata.deletionTimestamp || r.status.retired ? [] : [{ value: r.status.move!.parentRef.uid, order: r.metadata.uid }],
+    recentSubject: r => r.spec.summaryOf || r.metadata.deletionTimestamp || r.status.retired ? [] : [{ value: r.status.move!.parentRef.uid, order: r.status.updatedAt }],
     recentAddresses: r => r.metadata.deletionTimestamp || r.status.retired ? [] : [...r.spec.addresses].filter(a => a.uid !== r.spec.summaryOf?.uid).map(a => ({ value: a.uid, order: r.status.updatedAt })),
     recentPeople: r => r.spec.summaryOf || r.metadata.deletionTimestamp || r.status.retired ? [] : [...new Set([...r.spec.people].map(p => p.uid))].map(value => ({ value, order: r.status.updatedAt })),
   },

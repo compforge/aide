@@ -38,7 +38,7 @@ export async function confirmCuratedNotes(resources: ResourceClient, owner: Topi
         noteResults.push({ noteId, status: "already_curated" });
         continue;
       }
-      const material = noteMaterial(note.spec);
+      const material = noteMaterial(note.spec, note.status.move!.parentRef);
       if (!version || version !== noteVersion(note) || !note.spec.nature) {
         noteResults.push({ noteId, status: !version ? "deferred" : version !== noteVersion(note) ? "version_changed" : "needs_nature" });
         if (note.status.curationRetry?.inputUid === input.metadata.uid && note.status.curationRetry.material === material) continue;

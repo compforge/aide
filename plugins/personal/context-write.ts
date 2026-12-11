@@ -26,11 +26,11 @@ export function requireContentWriter(target: Resource<unknown, unknown>, writer:
   }
   if (target.kind === "Person" || target.kind === "Address") return;
   let topic = target.kind === "Topic" ? requireTopic({ ...target, ...target.metadata }, context)
-    : requireTopic((target.spec as { parentRef?: import("@compforge/aide-plugin").ResourceRef }).parentRef, context);
+    : requireTopic((target.status as { move?: { parentRef: import("@compforge/aide-plugin").ResourceRef } }).move?.parentRef, context);
   const seen = new Set<string>();
   while (topic.metadata.uid !== actor.metadata.uid) {
-    if (seen.has(topic.metadata.uid) || !topic.spec.parentRef) throw new Error("Content target is outside this Chief's Topic subtree");
-    seen.add(topic.metadata.uid); topic = requireTopic(topic.spec.parentRef, context);
+    if (seen.has(topic.metadata.uid) || !topic.status.move?.parentRef) throw new Error("Content target is outside this Chief's Topic subtree");
+    seen.add(topic.metadata.uid); topic = requireTopic(topic.status.move!.parentRef, context);
   }
 }
 export function guardContext(previous: Resource<unknown, ResourceContext>, current: Resource<unknown, ResourceContext>, context: ResourceValidationContext) {
