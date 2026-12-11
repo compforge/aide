@@ -1,4 +1,4 @@
-import { parentFields } from "../node/parent.ts";
+import { parentStatusForWrite } from "../node/parent.ts";
 import { OngoingNode } from "../node/model.ts";
 import type { ResourceDefinition, ResourceValidationContext } from "@compforge/aide-plugin";
 import { equalResourceValue } from "../../../src/resource/value.ts";
@@ -19,7 +19,7 @@ function validateMatter(matter: OngoingResource, context: ResourceValidationCont
  */
 export const OngoingDefinition: ResourceDefinition<OngoingSpec, OngoingStatus> = {
   fs: { entryType: "file", open: r => new OngoingNode(r) },
-  type: ONGOING_TYPE, normalizeFields: parentFields("topic"), indexVersion: 2, schema: { spec: OngoingSpecSchema, status: OngoingStatusSchema },
+  type: ONGOING_TYPE, statusForWrite: parentStatusForWrite, indexVersion: 2, schema: { spec: OngoingSpecSchema, status: OngoingStatusSchema },
   validator: {
     create(matter, context) {
       if (matter.status.followupInputId || matter.status.closure || !matter.status.nextCheckAt)

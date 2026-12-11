@@ -1,4 +1,4 @@
-import { parentFields, ParentSchema } from "../node/parent.ts";
+import { parentStatusForWrite, ParentSchema } from "../node/parent.ts";
 import { validateTopicName } from "./names.ts";
 import { TopicNode, topicDirectories } from "../node/model.ts";
 import { ONGOING_TYPE } from "../ongoing/model.ts";
@@ -67,7 +67,7 @@ function validateDefault(resource: Readonly<TopicResource>, context: ResourceVal
 }
 export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
   fs: { directories: topicDirectories, catalog: "topics", mountRoot: true, open: r => new TopicNode(r) },
-  type: TOPIC_TYPE, normalizeFields: parentFields("parentRationale"), indexVersion: 14,
+  type: TOPIC_TYPE, statusForWrite: parentStatusForWrite, indexVersion: 14,
   schema: { spec: z.object({ maxNotes: z.number().int().min(1).max(999).optional(), id: z.string(), address: AddressRefSchema.optional(), name: z.string().optional(), default: z.boolean().optional(),
     people: PersonRefsSchema(1000).optional(), review: TopicReviewSchema.optional(), topicKey: z.string().min(1).max(500).optional(), parentRef: ResourceRefSchema.optional() }).strict(),
     status: z.object({ parent: ParentSchema.optional(), conditions: ConditionsSchema, organization: OrganizationSchema.optional(), receipts: z.array(z.object({ key: z.string(), responseId: z.string() }).strict()).default([]),

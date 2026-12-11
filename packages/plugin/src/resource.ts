@@ -113,9 +113,8 @@ export interface ResourceValidator<S, T> {
 export interface ResourceDefinition<S = any, T = any> {
   readonly type: ResourceType;
   readonly schema: { readonly spec: ResourceSchema<S>; readonly status: ResourceSchema<T> };
-  /** Canonicalize stored fields before schema parsing. A write supplies the previous resource and storage timestamp. */
-  readonly normalizeFields?: (spec: Record<string, unknown>, status: Record<string, unknown>,
-    write?: { previous?: Resource<S, T>; at: string }) => { spec: unknown; status: unknown };
+  /** Derive status from the proposed write and its transaction-local predecessor before validation. */
+  readonly statusForWrite?: (current: Resource<S, T>, previous: Resource<S, T> | undefined, at: string) => T;
   /** Increment when index callbacks or schema normalization affecting indexes change. Defaults to 1. */
   readonly indexVersion?: number;
   readonly validator?: ResourceValidator<S, T>;

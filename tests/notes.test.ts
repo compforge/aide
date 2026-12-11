@@ -242,8 +242,8 @@ test("Notes outlive subjects and capacity evicts old Notes without recreating ev
 
 test("Work summary and Notes use content versions and enforce the bound subject", async t => {
   const f = await setup(t);
-  const original = await createWithSummary(f.resources, ROUTINE_TYPE, { name: "work", spec: { title: "Monitor", instruction: "Check", paused: false, trigger: { cron: null, event: "tick", timezone: "UTC" } },
-    status: { topic: resourceRef(f.root), summary: "", execution: { id: "work-live", startedAt: new Date().toISOString() } } }) as WorkResource;
+  const original = await createWithSummary(f.resources, ROUTINE_TYPE, { name: "work", spec: { parentRef: resourceRef(f.root), title: "Monitor", instruction: "Check", paused: false, trigger: { cron: null, event: "tick", timezone: "UTC" } },
+    status: { summary: "", execution: { id: "work-live", startedAt: new Date().toISOString() } } }) as WorkResource;
   const tools = workContextTools("routine", f.resources, () => original, log);
   const contextNote = await f.upsert({ nature: "semantic", name: "Root evidence", text: "Relevant domain evidence" }, "root-evidence");
   const readResult = await tools.find(t => t.name === "read_note")!.execute("read-root", { noteId: contextNote.noteId }, undefined, undefined, {} as never);

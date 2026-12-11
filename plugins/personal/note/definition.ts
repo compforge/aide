@@ -1,4 +1,4 @@
-import { parentFields } from "../node/parent.ts";
+import { parentStatusForWrite } from "../node/parent.ts";
 import { NoteNode } from "../node/model.ts";
 import { summaryName, type SummaryResource } from "./summary.ts";
 import { INPUT_TYPE } from "../input/model.ts";
@@ -62,7 +62,7 @@ function validateSplitPart(part: NoteResource, context: ResourceValidationContex
 }
 export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
   fs: { entryType: "file", open: r => r.status.retired ? undefined : new NoteNode(r) },
-  type: NOTE_TYPE, normalizeFields: parentFields("subject"), indexVersion: 13, schema: { spec: NoteSpecSchema, status: NoteStatusSchema },
+  type: NOTE_TYPE, statusForWrite: parentStatusForWrite, indexVersion: 13, schema: { spec: NoteSpecSchema, status: NoteStatusSchema },
   validator: { create: (note, context) => {
     const owner = validate(note, context);
     const chiefDraft = note.status.writer?.resource.kind === "Topic" && !note.status.splitFrom && !!note.spec.text;

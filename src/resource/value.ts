@@ -44,10 +44,8 @@ export function decodeResources<T>(value: T, definitions: readonly ResourceDefin
   const candidate = value as unknown as Resource<unknown, unknown>;
   if (candidate.metadata?.uid && "spec" in candidate && "status" in candidate) {
     const definition = definitions.find(d => d.type.apiVersion === candidate.apiVersion && d.type.kind === candidate.kind);
-    if (definition) {
-      const fields = definition.normalizeFields?.(candidate.spec as Record<string, unknown>, candidate.status as Record<string, unknown>) ?? candidate;
-      return freezeResourceValue({ ...candidate, spec: definition.schema.spec.parse(fields.spec), status: definition.schema.status.parse(fields.status) }) as T;
-    }
+    if (definition) return freezeResourceValue({ ...candidate,
+      spec: definition.schema.spec.parse(candidate.spec), status: definition.schema.status.parse(candidate.status) }) as T;
   }
   return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, decodeResources(child, definitions)])) as T;
 }

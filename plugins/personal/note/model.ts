@@ -69,14 +69,12 @@ export interface Note extends Omit<NoteSpec, "people" | "addresses" | "parentRef
 /** @spec A cited body stays valid across classification-only edits; the current classification is checked at delivery. */
 export const noteTextVersion = (r: NoteResource) => createHash("sha256").update(JSON.stringify([r.metadata.uid, r.spec.text])).digest("hex");
 /** @spec Retirement receipts do not change the content version or refresh a Note's retention age. */
-// Preserve versions embedded in existing disclosures and Summary references across the field rename.
-export const noteSubjectFields = (spec: NoteSpec) => {
-  const { name, parentRef, ...content } = spec;
-  return { ...(name !== undefined && { name }), subject: parentRef, ...content };
+export const noteVersion = (r: NoteResource) => createHash("sha256").update(JSON.stringify([r.metadata.uid, r.spec, r.status.updatedAt])).digest("hex");
+export const noteView = (r: NoteResource): Note => {
+  const { parentRef, ...spec } = r.spec;
+  return { ...spec, subject: parentRef, name: noteName(r.spec), ...(!r.spec.name && !r.spec.summaryOf ? { nameMissing: true } : {}), maxChars: noteMaxChars(r.spec), ...(r.status.retired ? { retired: r.status.retired } : {}), people: [...r.spec.people], addresses: [...r.spec.addresses], id: r.metadata.name, uid: r.metadata.uid,
+  version: noteVersion(r), createdAt: r.metadata.creationTimestamp, updatedAt: r.status.updatedAt };
 };
-export const noteVersion = (r: NoteResource) => createHash("sha256").update(JSON.stringify([r.metadata.uid, noteSubjectFields(r.spec), r.status.updatedAt])).digest("hex");
-export const noteView = (r: NoteResource): Note => ({ ...noteSubjectFields(r.spec), name: noteName(r.spec), ...(!r.spec.name && !r.spec.summaryOf ? { nameMissing: true } : {}), maxChars: noteMaxChars(r.spec), ...(r.status.retired ? { retired: r.status.retired } : {}), people: [...r.spec.people], addresses: [...r.spec.addresses], id: r.metadata.name, uid: r.metadata.uid,
-  version: noteVersion(r), createdAt: r.metadata.creationTimestamp, updatedAt: r.status.updatedAt });
 
 /** Identity and associations travel with summary previews without duplicating the body. */
 export const NoteReferenceSchema = NoteViewSchema.omit({ nameMissing: true, retired: true, text: true, createdAt: true, updatedAt: true });

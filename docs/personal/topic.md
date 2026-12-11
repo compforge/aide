@@ -18,7 +18,7 @@ Aide 也可以自行组织 Topic。没有明确定位线索的 Input 由 Route �
 
 ## CRD
 
-`aide.dev/v1alpha5 Topic` 有独立 ID 和 UID。`spec.parentRef` 指向当前父 Topic，直接子节点由索引反查。Topic、Note 与 Work 都在子节点的 `spec.parentRef` 保存直接归属，`status.parent.reason` 说明依据，`since` 由系统在首次挂靠或换父时记录。仅修订理由保留原时间。旧资源可以缺少起点；FS 的 `stat` 和 `read` 在父节点可见时返回 `parent`。根是唯一无父节点的 Topic。系统以保留 ID `gate` 创建并复用它，Web 的 `/gate` 和 Me 与 Aide 的 Lark 单聊都进入这个节点。群内提及和 Source 观察按领域规则路由。根的直接子节点称为 domain Topic，Default 是其中之一。每个 domain Chief 处理其子树的材料，子节点之间可以分别保存局部认识。[Topic 模型](../../plugins/personal/topic/model.ts) · [Chief 接纳与执行](chief.md#reconciler)
+`aide.dev/v1alpha5 Topic` 有独立 ID 和 UID。`spec.parentRef` 指向当前父 Topic，直接子节点由索引反查。Topic、Note 与 Work 都在子节点的 `spec.parentRef` 保存直接归属，`status.parent.reason` 说明依据，`since` 由系统在首次挂靠或换父时记录。仅修订理由保留原时间。FS 的 `stat` 和 `read` 在父节点可见时返回 `parent`。根是唯一无父节点的 Topic。系统以保留 ID `gate` 创建并复用它，Web 的 `/gate` 和 Me 与 Aide 的 Lark 单聊都进入这个节点。群内提及和 Source 观察按领域规则路由。根的直接子节点称为 domain Topic，Default 是其中之一。每个 domain Chief 处理其子树的材料，子节点之间可以分别保存局部认识。[Topic 模型](../../plugins/personal/topic/model.ts) · [Chief 接纳与执行](chief.md#reconciler)
 
 ### 归属调整与责任交接
 

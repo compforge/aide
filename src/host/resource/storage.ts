@@ -259,12 +259,11 @@ export class ResourceStorage {
     if (!result) throw new Error(`Unknown resource definition: ${owner} ${type.apiVersion}/${type.kind}`);
     return result;
   }
-  private parse(scope: string, resource: Resource<unknown, unknown>, write?: { previous?: Resource<unknown, unknown>; at: string }): void {
+  private parse(scope: string, resource: Resource<unknown, unknown>): void {
     const definition = this.definition(scope, resource);
     // Parsers may supply defaults or normalize fields; only their canonical output is persisted.
-    const fields = definition.normalizeFields?.(resource.spec as Record<string, unknown>, resource.status as Record<string, unknown>, write) ?? resource;
-    (resource as { spec: unknown }).spec = definition.schema.spec.parse(fields.spec);
-    (resource as { status: unknown }).status = definition.schema.status.parse(fields.status);
+    (resource as { spec: unknown }).spec = definition.schema.spec.parse(resource.spec);
+    (resource as { status: unknown }).status = definition.schema.status.parse(resource.status);
   }
   getByUid<S, T>(scope: string, type: ResourceType, uid: string): Resource<S, T> | undefined {
     this.assertPrepared(scope, type);
@@ -442,7 +441,12 @@ export class ResourceStorage {
     this.assertPrepared(scope, stored.object);
     this.transaction(() => {
       const prior = this.read(key), old = prior?.object;
-      this.parse(scope, stored.object, { previous: old, at: old ? new Date().toISOString() : stored.object.metadata.creationTimestamp });
+      const definition = this.definition(scope, stored.object);
+      if (definition.statusForWrite) {
+        const at = old ? new Date().toISOString() : stored.object.metadata.creationTimestamp;
+        (stored.object as { status: unknown }).status = definition.statusForWrite(stored.object, old, at);
+      }
+      this.parse(scope, stored.object);
       // Host scheduling is outside the Resource object and cannot renew a historical content writer.
       const controlOnly = prior && !equalResourceValue(prior.control, stored.control)
         && equalResourceValue({ ...prior, control: undefined }, { ...stored, control: undefined });

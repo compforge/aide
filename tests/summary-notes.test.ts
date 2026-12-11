@@ -161,12 +161,12 @@ test("Note capacity preserves every referenced summary and evicts an older ordin
   const f = await fixture(t);
   const summary = await writeSummary(f.client, f.topic, { text: "Long-lived knowledge" });
   const subject = resourceRef(summary);
-  await f.client.create(NOTE_TYPE, { name: "ordinary", spec: { nature: "semantic", subject, people: [], text: "Temporary detail" },
+  await f.client.create(NOTE_TYPE, { name: "ordinary", spec: { nature: "semantic", parentRef: subject, people: [], text: "Temporary detail" },
     status: { updatedAt: "2000-01-01T00:00:00.000Z" } });
   f.aide.topics.resources.storage.configure(ResourceStorageConfigSchema.parse({ lowWatermark: 0.95, highWatermark: 0.99,
     kinds: { "aide.dev/Note": { maxCount: 2 } } }));
   await collectResources(f.aide.topics.resources.storage);
-  await f.client.create(NOTE_TYPE, { name: "arrival", spec: { nature: "semantic", subject, people: [], text: "New detail" },
+  await f.client.create(NOTE_TYPE, { name: "arrival", spec: { nature: "semantic", parentRef: subject, people: [], text: "New detail" },
     status: { updatedAt: new Date().toISOString() } });
   assert.equal(await f.client.get({ ...NOTE_TYPE, namespace: "v1", name: "ordinary" }), undefined);
   assert.equal((await singleSummary(f.client, summary))!.spec.text, "Long-lived knowledge");
@@ -204,7 +204,7 @@ test("multiple Topic summaries coexist and a raw patch cannot clear their role",
   const f = await fixture(t);
   const subject = resourceRef(f.topic);
   const results = await Promise.allSettled(["a", "b"].map(name => f.client.create(NOTE_TYPE, { name,
-    spec: { subject, summaryOf: subject, people: [], text: "Summary" }, status: { updatedAt: new Date().toISOString() } })));
+    spec: { parentRef: subject, summaryOf: subject, people: [], text: "Summary" }, status: { updatedAt: new Date().toISOString() } })));
   assert.equal(results.filter(r => r.status === "fulfilled").length, 2);
   const note = (await f.client.page<NoteSpec, NoteStatus>(NOTE_TYPE, { limit: 2, matchIndex: { name: "summaryOf", value: subject.uid } })).items[0]!;
   await assert.rejects(f.client.patch(note, { type: "json", value: [{ op: "remove", path: "/spec/summaryOf" }] }), /move requires|organization reason/i);

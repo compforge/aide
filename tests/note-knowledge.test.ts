@@ -301,7 +301,7 @@ test("move_note preserves matter identity and age, rejects stale versions and cr
 test("move_note rechecks ancestor changes in the write transaction and supports Work subjects", async t => {
   const f = await setup(t);
   const child = await createWithSummary<TopicSpec, TopicStatus>(f.resources, TOPIC_TYPE, { name: "child", spec: { id: "child", parentRef: resourceRef(f.root) }, status: { summary: "", receipts: [] } });
-  const routine = await createWithSummary(f.resources, ROUTINE_TYPE, { name: "work", spec: { title: "Watch", instruction: "Watch", trigger: { cron: null, event: "tick", timezone: "UTC" } }, status: { topic: resourceRef(f.root), summary: "" } });
+  const routine = await createWithSummary(f.resources, ROUTINE_TYPE, { name: "work", spec: { parentRef: resourceRef(f.root), title: "Watch", instruction: "Watch", trigger: { cron: null, event: "tick", timezone: "UTC" } }, status: { summary: "" } });
   const initial = await f.note({ nature: "semantic", text: "A continuing matter" }, "start");
   const moved = await moveNote(f.resources, f.read(), { ...initial, subject: resourceRef(routine), reason: "Delegated" });
   const client: ResourceClient = { ...f.resources, async replace(resource, spec, status) {

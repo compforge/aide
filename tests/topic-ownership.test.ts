@@ -379,20 +379,3 @@ test("Curate files a cloud-app finding once and the destination Chief resumes th
   assert.equal(prior.status.topic?.uid, source.metadata.uid);
   assert.deepEqual(prior.status.route, historical.status.route);
 });
-
-
-test("Stored legacy parent fields decode without inventing a start date", async t => {
-  const f = await fixture(t), owner = f.root(), ref = resourceRef(owner);
-  const storage = f.aide.topics.resources.storage;
-  const decode = (kind: typeof TOPIC_TYPE | typeof TASK_TYPE | typeof ROUTINE_TYPE, spec: object, status: object) =>
-    storage.decode("personal", JSON.stringify({ object: { ...kind, metadata: owner.metadata, spec, status } })).object;
-  for (const kind of [TASK_TYPE, ROUTINE_TYPE]) {
-    const spec = { title: "Track release", instruction: "Check readiness", ...(kind.kind === "Task" ? { initialInputId: "initial" } : { trigger: { event: "ready", timezone: "UTC", cron: null } }) };
-    const decoded = decode(kind, spec, { topic: ref });
-    assert.deepEqual((decoded.spec as { parentRef: unknown }).parentRef, ref);
-    assert.ok(!("topic" in (decoded.status as object)) && !("parent" in (decoded.status as object)));
-  }
-  const topic = decode(TOPIC_TYPE, { id: "existing", parentRef: ref, parentRationale: "Handles releases" }, {});
-  assert.deepEqual((topic.status as TopicResource["status"]).parent, { reason: "Handles releases" });
-  assert.ok(!("parentRationale" in (topic.spec as object)));
-});

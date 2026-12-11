@@ -4,7 +4,7 @@ import { personRefs, type PersonRef } from "../person/model.ts";
 import { type MaterialDisclosure } from "../disclosure.ts";
 import { equalResourceValue } from "../../../src/resource/value.ts";
 import type { Resource, ResourceClient, ResourceCommit, ResourceValidationContext } from "@compforge/aide-plugin";
-import { NOTE_TYPE, noteSubjectFields, noteMaxChars, SubjectSchema, NoteSpecSchema, noteReference, previewNoteReference, noteVersion, type NoteResource, type NoteSpec, type NoteStatus } from "./model.ts";
+import { NOTE_TYPE, noteMaxChars, SubjectSchema, NoteSpecSchema, noteReference, previewNoteReference, noteVersion, type NoteResource, type NoteSpec, type NoteStatus } from "./model.ts";
 import { resourceRef } from "../input/state.ts";
 import { contentVersion } from "../context-write.ts";
 import type { ResourceContext } from "../context.ts";
@@ -20,7 +20,7 @@ type Member = { name: string; spec: NoteSpec; updatedAt: string };
 export const summaryMember = (n: NoteResource): Member => ({ name: n.metadata.name, spec: n.spec, updatedAt: n.status.updatedAt });
 /** New split entries get their UID at commit. Their deterministic names include the source UID and version. */
 export function groupRevision(members: Member[]) {
-  return "group-" + digest(members.sort((a,b) => a.name.localeCompare(b.name)).map(m => [m.name, noteSubjectFields(NoteSpecSchema.parse(m.spec)), m.updatedAt]));
+  return "group-" + digest(members.sort((a,b) => a.name.localeCompare(b.name)).map(m => [m.name, NoteSpecSchema.parse(m.spec), m.updatedAt]));
 }
 export function summaryRevision(notes: readonly NoteResource[]) {
   return notes.length > 1 ? groupRevision(notes.map(summaryMember)) : notes[0] ? noteVersion(notes[0]) : "";
