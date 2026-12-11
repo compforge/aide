@@ -35,7 +35,8 @@ export function personalAdmission(inputs: InputStore, outputs: OutputStore): Res
       const spec = init.spec as TaskSpec | OngoingSpec;
       if (!spec.initialInputId) throw new Error("Task requires an initial Input");
       const input = inputs.get(spec.initialInputId);
-      const target = isOngoing ? (init.spec as OngoingSpec).topic : (init.status as import("./task/model.ts").TaskStatus).topic;
+      const target = spec.parentRef ?? (init.status as { topic?: TaskSpec["parentRef"] })?.topic ?? (init.spec as { topic?: TaskSpec["parentRef"] }).topic;
+      if (!target) throw new Error("Work requires a parent Topic");
       const topic = inputs.resources.get<TopicSpec, TopicStatus>(TOPIC_TYPE, target.name, target.namespace);
       if (topic.metadata.uid !== target.uid) throw new Error("Work Topic was replaced");
       const members = new Set(processingScope(topic, parent => inputs.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE, { namespace: parent.metadata.namespace, matchIndex: { name: "parent", value: parent.metadata.uid } })).map(t => t.metadata.uid));

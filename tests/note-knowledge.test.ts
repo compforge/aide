@@ -101,8 +101,9 @@ test("organize splits a mixed Note across Topics through its admitted tools", as
   const source = await f.note({ nature: "semantic", text: incident + " " + method }, "mixed");
   const tools = [...chiefTools(emptyConnectors), ...chiefNoteTools(f.note), ...topicTools(f.aide.personal.store, f.read, log, () => "aide:organize")];
   const available = toolsForInput(tools, "aide:organize");
-  for (const name of ["upsert_note", "prune_note", "retire_note", "split_note", "move_note", "move_input", "move_work", "create_topic", "move_topic"])
+  for (const name of ["upsert_note", "prune_note", "retire_note", "split_note", "move_note", "move_input", "move_work", "request_organization"])
     assert.ok(available.includes(name), name);
+  assert.ok(!available.includes("create_topic") && !available.includes("move_topic"));
   const curate = toolsForInput(tools, "aide:curate");
   assert.ok(!curate.includes("move_topic"));
   assert.ok(curate.includes("upsert_note") && available.includes("upsert_note"));
@@ -185,8 +186,8 @@ test("a long Summary splits into three readable parts and organizes into an exis
   assert.throws(() => weaveDir.read(".", 0, snapshot.contentVersion), /version changed/);
   const peer = await f.aide.topics.ensure("independent");
   const weave = await f.resources.create<Record<string, never>, WeaveStatus>(WEAVE_TYPE, { name: "global", spec: {}, status: {} });
-  await assert.rejects(groupTopics(f.resources, weave, { reason: "A shared investigation uses both sources",
-    topics: [{ uid: f.root.metadata.uid, version: snapshot.contentVersion }],
+  await assert.rejects(groupTopics(f.resources, weave, {
+    topics: [{ reason: "A shared investigation uses both sources", uid: f.root.metadata.uid, version: snapshot.contentVersion }],
     parent: { uid: peer.metadata.uid, version: weaveDir.read("/topics/" + (peer.spec.name ?? peer.spec.id)).contentVersion },
   }, 4000), /understanding changed/);
   const placement = await (await demand())[0]!.dispatch();
@@ -294,7 +295,7 @@ test("move_note preserves matter identity and age, rejects stale versions and cr
   await assert.rejects(moveNote(f.resources, f.read(), { ...initial, subject: resourceRef(f.root), reason: "stale" }), /version conflict/);
   await assert.rejects(moveNote(f.resources, f.read(), { ...moved, subject: resourceRef(outsider), reason: "outside" }), /outside/);
   const latest = await f.get(initial.noteId);
-  await assert.rejects(f.resources.replace(latest, { ...latest.spec, subject: resourceRef(f.root) }, latest.status), /organization reason/);
+  await assert.rejects(f.resources.replace(latest, { ...latest.spec, parentRef: resourceRef(f.root) }, latest.status), /organization reason/);
 });
 
 test("move_note rechecks ancestor changes in the write transaction and supports Work subjects", async t => {
@@ -308,7 +309,7 @@ test("move_note rechecks ancestor changes in the write transaction and supports 
     return f.resources.replace(resource, spec, status);
   } };
   await assert.rejects(moveNote(client, f.read(), { ...moved, subject: resourceRef(child), reason: "Scope changed" }), /outside/);
-  assert.equal((await f.get(initial.noteId)).spec.subject.uid, routine.metadata.uid);
+  assert.equal((await f.get(initial.noteId)).spec.parentRef.uid, routine.metadata.uid);
 });
 
 test("Topic silence retains knowledge; capacity evicts oldest safe candidates and protects new dependencies", async t => {
@@ -478,7 +479,7 @@ test("prune and retire enforce versions, active ownership and summary lifetime w
   assert.ok(!(await listNotes(f.resources, { subject: f.root.metadata.uid })).items.some(n => n.id === source.noteId));
   assert.ok(!notes(f.aide.topics.resources, f.root.metadata.uid).some(n => n.id === source.noteId));
   await assert.rejects(f.note({ noteId: source.noteId, version: retired.version, text: "revive" }, "revive"), /retired/);
-  const summary = await writeSummary(f.resources, f.read(), { text: "Stable summary with repeated detail", maxChars: 256 }, { resource: resourceRef(f.read()) as typeof before.spec.subject & { kind: "Topic" }, executionId: "live" });
+  const summary = await writeSummary(f.resources, f.read(), { text: "Stable summary with repeated detail", maxChars: 256 }, { resource: resourceRef(f.read()) as typeof before.spec.parentRef & { kind: "Topic" }, executionId: "live" });
   const summaryRef = { noteId: summary.summaryNote!.id, version: summary.summaryNote!.version };
   await assert.rejects(retireNote(f.resources, f.read(), { ...summaryRef, reason: "discard" }), /read-only/);
   const summaryPruned = await pruneNote(f.resources, f.read(), { ...summaryRef, text: "Stable summary", reason: "Remove duplication" }, "prune-summary");
@@ -1005,7 +1006,7 @@ test("window expiry preserves pending Notes without forcing a final curation", a
 
 test("Environment-specific Ongoing follows its complete responsibility and its original appointment", async t => {
   const f = await setup(t);
-  const { createChildTopic } = await import("../plugins/personal/topic/organize.ts");
+  const { createChildTopic } = await import("./fixtures/topic-organization.ts");
   const { moveOngoing } = await import("../plugins/personal/ongoing/service.ts");
   const env = await createChildTopic(f.resources, f.read(), { name: "test", reason: "Track test environment workloads" }, "test");
   const rootUid = f.read().metadata.uid;
@@ -1025,8 +1026,10 @@ test("Environment-specific Ongoing follows its complete responsibility and its o
   await assert.rejects(moveOngoing(f.resources, f.read(), { ...args, version: matter.version }), /version changed/);
   const moved = await moveOngoing(f.resources, f.read(), { ...args, version: before.metadata.resourceVersion });
   assert.equal(moved.metadata.uid, matter.uid);
-  assert.deepEqual(moved.spec, { ...before.spec, topic: resourceRef(f.read()) });
-  assert.deepEqual(moved.status, { ...before.status, organization: moved.status.organization });
+  assert.deepEqual(moved.spec, { ...before.spec, parentRef: resourceRef(f.read()) });
+  assert.equal(moved.status.parent?.reason, args.reason);
+  assert.ok(moved.status.parent?.since);
+  assert.deepEqual(moved.status, { ...before.status, parent: moved.status.parent, organization: moved.status.organization });
   assert.equal((await moveOngoing(f.resources, f.read(), args)).metadata.resourceVersion, moved.metadata.resourceVersion);
   assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.observation?.ongoingUid === matter.uid).length, 1);
 });

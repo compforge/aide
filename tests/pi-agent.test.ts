@@ -510,8 +510,8 @@ test("Replay SDK groups roots and routes subsequent source input to the new root
       if (value.ref && value.contentVersion) {
         reviewedRoots.push({ uid: value.ref.uid, version: value.contentVersion });
         if (pendingRoots.length) return { tool: "read_node", args: { path: "/topics/" + pendingRoots.shift()! } };
-        return { tool: "group_topics", args: { reason: "Both sources describe startup latency",
-          topics: reviewedRoots, name: "Related fixture evidence", summary: "Both source observations retained",
+        return { tool: "group_topics", args: {
+          topics: reviewedRoots.map(t => ({ ...t, reason: "Both sources describe startup latency" })), name: "Related fixture evidence", summary: "Both source observations retained",
         } };
       }
       return { text: "Finished organizing" };
@@ -1362,7 +1362,7 @@ for (const related of [true, false]) {
           return { tool: "read_node", args: { path: peerPath } };
         case 4:
           assert.equal(view.ref.uid, peerUid);
-          return { tool: "group_topics", args: { reason: "Both sources describe startup latency", topics: [candidateRead], parent: { uid: view.ref.uid, version: view.contentVersion } } };
+          return { tool: "group_topics", args: { topics: [{ ...candidateRead, reason: "Both sources describe startup latency" }], parent: { uid: view.ref.uid, version: view.contentVersion } } };
         default:
           assert.equal(view.state, "grouped");
           return { text: "Reviewed the domain boundary" };
@@ -1886,7 +1886,7 @@ test("Weave queues a review Input after busy Chief business without mixing tools
   await aide.topics.submit("first", { topicId: "parent", origin: "source", originId: "fixture", text: "first" });
   for (let n = 0; n < 200 && !fixture.requests.length; n++) await Bun.sleep(10);
   assert.equal(fixture.requests.length, 1);
-  await groupTopics(resources, weave, { reason: "A shared investigation uses both sources", topics: [{ uid: child.metadata.uid, version: understandingVersion(child) }],
+  await groupTopics(resources, weave, { topics: [{ reason: "A shared investigation uses both sources", uid: child.metadata.uid, version: understandingVersion(child) }],
     parent: { uid: parent.metadata.uid, version: understandingVersion(aide.topics.resource("parent")!) } }, 4000);
   await Bun.sleep(100);
   assert.equal(aide.topics.resource("parent")!.status.notifiedWeaveRevision ?? 0, 0);

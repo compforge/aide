@@ -95,7 +95,7 @@ test("Recursive FS queries respect link cycles, live visibility and a view's sea
   const spec = z.object({ parent: z.string().optional(), links: z.array(z.string()) });
   const groups: ResourceDefinition<z.infer<typeof spec>, {}> = { type, schema: { spec, status: z.object({}) },
     fs: { catalog: "groups", open: r => ({ name: r.metadata.name, parentRef: r.spec.parent ? ref(r.spec.parent) : null,
-      parentRationale: r.spec.parent ? `belongs to ${r.spec.parent}` : undefined, links: r.spec.links.map(ref), read: () => "private", searchText: () => "private" }) } };
+      parent: r.spec.parent ? { reason: `belongs to ${r.spec.parent}` } : undefined, links: r.spec.links.map(ref), read: () => "private", searchText: () => "private" }) } };
   store.register("example", [groups]);
   for (const [name, parent, links] of [["a", undefined, ["b"]], ["b", "a", ["c"]], ["c", "b", []]] as const) {
     store.write(name, "example", { object: { ...type, metadata: { name, uid: name, namespace: "v1",
@@ -111,19 +111,19 @@ test("Recursive FS queries respect link cycles, live visibility and a view's sea
   assert.equal(fs.read("/groups/a").text, "public");
   // A visible working directory can have a hidden primary parent.
   const fromB = new ResourceFilesystem(store, "example", ctx, { cwd: ref("b"), visible: e => e.ref.uid !== hidden });
-  for (const item of [fromB.stat("c"), fromB.read("c")]) assert.equal("parentRationale" in item && item.parentRationale, "belongs to b");
+  for (const item of [fromB.stat("c"), fromB.read("c")]) assert.equal("parent" in item && item.parent?.reason, "belongs to b");
   const alias = fromB.stat("a");
   assert.equal(alias.entryType, "symlink");
-  assert.ok(!("parentRationale" in alias));
+  assert.ok(!("parent" in alias));
   const fromChild = new ResourceFilesystem(store, "example", ctx, { cwd: ref("c"), visible: e => e.ref.uid !== hidden });
-  assert.ok(!("parentRationale" in fromChild.stat("b")));
+  assert.ok(!("parent" in fromChild.stat("b")));
   for (const result of [fromChild.stat("b", true), fromChild.read("b")])
-    assert.equal("parentRationale" in result && result.parentRationale, "belongs to a");
+    assert.equal("parent" in result && result.parent?.reason, "belongs to a");
   assert.equal(fs.rg("/groups", "private").items.length, 0);
   const first = fs.tree("/groups", { limit: 3, depth: 5 });
   assert.ok(first.next);
   hidden = "b";
-  for (const item of [fromChild.stat("."), fromChild.read(".")]) assert.ok(!("parentRationale" in item));
+  for (const item of [fromChild.stat("."), fromChild.read(".")]) assert.ok(!("parent" in item));
   assert.throws(() => fs.tree("/groups", { after: first.next!, depth: 5 }), /unavailable/);
   assert.deepEqual(fs.tree("/groups").items.map(i => i.name), ["groups", "a"]);
 });

@@ -18,7 +18,7 @@ type fsEntry struct {
 	EntryType       string
 	Kind            string
 	UID             string
-	ParentRationale string
+	Parent          *struct{ Reason, Since string }
 	ResourceVersion string
 	ContentVersion  string
 	Path            string
@@ -64,8 +64,13 @@ func (page fsPage) writeText(out, hints io.Writer, op string, long bool) error {
 		if page.UID != "" {
 			fmt.Fprintf(&text, "UID: %s\n", page.UID)
 		}
-		if page.ParentRationale != "" {
-			fmt.Fprintf(&text, "Parent rationale: %s\n", page.ParentRationale)
+		if page.Parent != nil {
+			if page.Parent.Reason != "" {
+				fmt.Fprintf(&text, "Parent reason: %s\n", page.Parent.Reason)
+			}
+			if page.Parent.Since != "" {
+				fmt.Fprintf(&text, "Parent since: %s\n", page.Parent.Since)
+			}
 		}
 		if page.ResourceVersion != "" {
 			fmt.Fprintf(&text, "Resource version: %s\n", page.ResourceVersion)

@@ -1,3 +1,4 @@
+import { parentFields, ParentSchema } from "../node/parent.ts";
 import { validateTopicName } from "./names.ts";
 import { TopicNode, topicDirectories } from "../node/model.ts";
 import { ONGOING_TYPE } from "../ongoing/model.ts";
@@ -37,11 +38,10 @@ import { understandingVersion } from "./tree.ts";
  * @link docs/personal/topic.md#默认主题
  */
 function validateDefault(resource: Readonly<TopicResource>, context: ResourceValidationContext, previous?: Readonly<TopicResource>) {
-  if (resource.spec.parentRationale && !resource.spec.parentRef) throw new Error("Topic parentRationale requires a parent");
   const gate = isRootTopic(resource);
   if ((gate && resource.metadata.namespace !== "v1") || gate !== (resource.spec.id === GATE_TOPIC_ID) || gate !== (resource.metadata.name === digest(GATE_TOPIC_ID)))
     throw new Error("Gate Topic identity is reserved for the system");
-  if (gate && (resource.spec.parentRef || resource.spec.default || resource.spec.topicKey || resource.spec.address || resource.spec.review?.enabled))
+  if (gate && (resource.status.parent || resource.spec.parentRef || resource.spec.default || resource.spec.topicKey || resource.spec.address || resource.spec.review?.enabled))
     throw new Error("Gate Topic cannot have a parent or enable domain maintenance");
   const systemDefault = !!resource.spec.default;
   if (systemDefault !== (resource.spec.id === DEFAULT_TOPIC_ID) || systemDefault !== (resource.metadata.name === digest(DEFAULT_TOPIC_ID)))
@@ -67,11 +67,11 @@ function validateDefault(resource: Readonly<TopicResource>, context: ResourceVal
 }
 export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
   fs: { directories: topicDirectories, catalog: "topics", mountRoot: true, open: r => new TopicNode(r) },
-  type: TOPIC_TYPE, indexVersion: 13,
+  type: TOPIC_TYPE, normalizeFields: parentFields("parentRationale"), indexVersion: 14,
   schema: { spec: z.object({ maxNotes: z.number().int().min(1).max(999).optional(), id: z.string(), address: AddressRefSchema.optional(), name: z.string().optional(), default: z.boolean().optional(),
-    people: PersonRefsSchema(1000).optional(), review: TopicReviewSchema.optional(), topicKey: z.string().min(1).max(500).optional(), parentRef: ResourceRefSchema.optional(), parentRationale: ParentRationaleSchema.optional() }).strict(),
-    status: z.object({ conditions: ConditionsSchema, organization: OrganizationSchema.optional(), receipts: z.array(z.object({ key: z.string(), responseId: z.string() }).strict()).default([]),
-      weaveReview: z.object({ reason: z.string().trim().min(1).max(2000).optional(), version: z.string(), at: z.string().datetime() }).strict().optional(),
+    people: PersonRefsSchema(1000).optional(), review: TopicReviewSchema.optional(), topicKey: z.string().min(1).max(500).optional(), parentRef: ResourceRefSchema.optional() }).strict(),
+    status: z.object({ parent: ParentSchema.optional(), conditions: ConditionsSchema, organization: OrganizationSchema.optional(), receipts: z.array(z.object({ key: z.string(), responseId: z.string() }).strict()).default([]),
+      weaveReview: z.object({ reviewedVersion: z.string().optional(), reason: z.string().trim().min(1).max(2000).optional(), version: z.string(), at: z.string().datetime() }).strict().optional(),
       placements: z.record(z.string(), PlacementSchema).optional(),
       organizeSince: z.iso.datetime().optional(), weaveSince: z.iso.datetime().optional(),
       weaveRevision: z.number().int().nonnegative().optional(),
@@ -98,9 +98,9 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
       if (current.status.reclamation.version !== reclamationVersion(current, context))
         throw new Error("Topic understanding changed before release");
     }
-    const reviewed = current.status.organization?.reviewedVersion;
-    if (reviewed && JSON.stringify(previous.status.organization) !== JSON.stringify(current.status.organization)
-      && understandingVersion(previous, notes(context, previous.metadata.uid, "subject")) !== reviewed)
+    const reviewed = !isDeepStrictEqual(previous.status.organization, current.status.organization) ? current.status.organization?.reviewedVersion
+      : !isDeepStrictEqual(previous.status.weaveReview, current.status.weaveReview) ? current.status.weaveReview?.reviewedVersion : undefined;
+    if (reviewed && understandingVersion(previous, notes(context, previous.metadata.uid, "subject")) !== reviewed)
       throw new Error("Topic understanding changed before organization");
     if (previous.spec.id !== current.spec.id || previous.spec.topicKey !== current.spec.topicKey) throw new Error("Topic identity is immutable");
     if (!isProcessingRoot(current) && current.status.execution && current.status.execution.id !== previous.status.execution?.id)
@@ -133,6 +133,9 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
     summaryReview: r => !r.metadata.deletionTimestamp && !isRootTopic(r) ? [{ value: "owner", order: r.status.summaryReviewedAt ?? "0" }] : [],
     notePressure: r => !r.metadata.deletionTimestamp && r.status.notePressure
       ? [{ value: r.status.notePressure.rootUid, order: r.status.notePressure.nextAt }] : [],
+    weavePlacement: r => !r.metadata.deletionTimestamp && r.spec.parentRef && !r.spec.default
+      && r.status.placements?.[r.metadata.uid]?.kind === "Topic" && !r.status.placements[r.metadata.uid]!.dispatchedAt
+      ? [{ value: "topic", order: r.status.placements[r.metadata.uid]!.dueAt }] : [],
     weavePending: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default && r.status.weaveReview?.version !== candidateVersion(r)
       ? [{ value: "root", order: r.status.weaveReview?.at ?? "" }] : [],
     weaveReviewed: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default && r.status.weaveReview?.version === candidateVersion(r)

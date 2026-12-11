@@ -1,9 +1,10 @@
+import { ensureGateTopic } from "../topic/root.ts";
 import { changedTree } from "../topic/model.ts";
-import { isDomainTopic } from "../topic/boundary.ts";
+import { readProcessingOwner } from "../topic/scope.ts";
 import { prepareSummary } from "../note/summary.ts";
 import { readNotes } from "../note/query.ts";
 import { commitStatus } from "../status.ts";
-import { ORGANIZATION_COOLDOWN_MS, separationCoolingDown } from "./config.ts";
+import { separationCoolingDown } from "./config.ts";
 import { randomUUID } from "node:crypto";
 import type { ResourceClient } from "@compforge/aide-plugin";
 import { digest } from "../identity.ts";
@@ -22,21 +23,20 @@ import { GroupSchema, type WeaveResource } from "./model.ts";
 export async function groupTopics(resources: ResourceClient, weave: WeaveResource, raw: unknown, maxChars: number) {
   const group = GroupSchema.parse(raw);
   const refs = [...group.topics, ...(group.parent ? [group.parent] : [])];
-  if (new Set(refs.map(t => t.uid)).size !== refs.length) throw new Error("Distinct roots required");
+  if (new Set(refs.map(t => t.uid)).size !== refs.length) throw new Error("Distinct Topics required");
   const pages = await Promise.all(refs.map(ref => resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: 1, matchIndex: { name: "uid", value: ref.uid } })));
   const all = pages.flatMap(page => page.items);
   const versions = new Map(await Promise.all(all.map(async t => [t.metadata.uid, understandingVersion(t, await readNotes(resources, t.metadata.uid, "subject"))] as const)));
   const resolve = (ref: { uid: string; version: string }) => {
     const topic = all.find(t => t.metadata.uid === ref.uid);
-    if (!topic || topic.metadata.deletionTimestamp || !isDomainTopic(topic) || topic.spec.default) throw new Error("Only available non-Default roots can be grouped");
-    if (separationCoolingDown(topic))
-      throw new Error("Topic organization is cooling down; respect the recorded boundary and retry later");
+    if (!topic || topic.metadata.deletionTimestamp || !topic.spec.parentRef || topic.spec.default) throw new Error("Only available non-Default Topics can be grouped");
     if (versions.get(topic.metadata.uid) !== ref.version) throw new Error("Topic understanding changed; read again");
     return topic;
   };
   const children = group.topics.map(resolve);
   let parent: TopicResource;
-  if (group.parent) parent = resolve(group.parent);
+  if (group.parent === null) parent = await ensureGateTopic(resources);
+  else if (group.parent) parent = resolve(group.parent);
   else {
     // The Resource API assigns UIDs on create. The new empty root is valid on its own;
     // all parent edges and synthesized understanding are then published in one commit.
@@ -45,27 +45,47 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
       status: { receipts: [] } });
   }
   try {
-    const prepared = group.parent ? { writes: [], status: {} } : await prepareSummary(resources, parent, { maxChars, text: group.summary!, people: group.people });
+    const prepared = group.parent !== undefined ? { writes: [], status: {} } : await prepareSummary(resources, parent, { maxChars, text: group.summary!, people: group.people });
+    const changes = children.filter(c => c.spec.parentRef?.uid !== parent.metadata.uid);
+    if (changes.some(separationCoolingDown) || changes.length && separationCoolingDown(parent))
+      throw new Error("Topic organization is cooling down; respect the recorded boundary and retry later");
+    const at = new Date().toISOString();
+    const owners = new Map<string, TopicResource>();
+    for (const topic of [...changes, ...(changes.length && group.parent ? [parent] : [])]) {
+      const owner = await readProcessingOwner(resources, resourceRef(topic));
+      if (!owner) throw new Error("Topic processing owner changed");
+      if (owner.metadata.uid !== parent.metadata.uid && !children.some(c => c.metadata.uid === owner.metadata.uid))
+        owners.set(owner.metadata.uid, owner);
+    }
     await commitStatus(resources, [
       ...prepared.writes,
+      ...Array.from(owners.values(), resource => ({ operation: "patchStatus" as const, resource, patch: changedTree(resource.status, new Date().toISOString()) })),
       ...children.map((resource, index) => {
-        const { parentRationale: _previous, ...spec } = resource.spec;
-        const { parentRationale } = group.topics[index]!;
-        return { operation: "replace" as const, resource, spec: { ...spec, parentRef: resourceRef(parent), ...(parentRationale && { parentRationale }) },
-        status: { ...resource.status, placements: { ...resource.status.placements, [resource.metadata.uid]: {
-          kind: "Topic", id: resource.spec.id, uid: resource.metadata.uid, ownerUid: parent.metadata.uid,
-          reason: group.reason, evidenceId: resource.metadata.uid, fingerprint: digest([resource.metadata.uid, parent.metadata.uid, resource.metadata.resourceVersion]),
-          dueAt: new Date(Date.now() + ORGANIZATION_COOLDOWN_MS).toISOString() } }, reviewCheckedAt: null, idleReviewCount: 0, idleReviewReset: null, organization: { at: new Date().toISOString(), actorUid: weave.metadata.uid,
-          reviewedVersion: versions.get(resource.metadata.uid), toUid: parent.metadata.uid, reason: group.reason } } };
+        const { reason } = group.topics[index]!;
+        const moved = resource.spec.parentRef?.uid !== parent.metadata.uid;
+        const requested = resource.status.placements?.[resource.metadata.uid];
+        const placements = requested && !requested.dispatchedAt ? { ...resource.status.placements, [resource.metadata.uid]: { ...requested, dispatchedAt: at } } : undefined;
+        return { operation: "replace" as const, resource, spec: { ...resource.spec, parentRef: resourceRef(parent) },
+          status: { ...resource.status, parent: { ...resource.status.parent, reason }, ...(placements && { placements }),
+            ...(!moved && (placements || reason !== resource.status.parent?.reason) && {
+              weaveReview: { at, reason, version: candidateVersion({ ...resource, status: { ...resource.status, parent: { ...resource.status.parent, reason } } }),
+                reviewedVersion: versions.get(resource.metadata.uid) },
+            }),
+            ...(moved && { reviewCheckedAt: null, idleReviewCount: 0, idleReviewReset: null, idleSince: at, ...changedTree(resource.status, at),
+              organization: { at, actorUid: weave.metadata.uid, reviewedVersion: versions.get(resource.metadata.uid),
+                fromUid: resource.spec.parentRef?.uid, ...(group.parent !== null && { toUid: parent.metadata.uid }), reason } }) } };
       }),
-      { operation: "patchStatus", resource: parent, patch: { organization: { at: new Date().toISOString(), actorUid: weave.metadata.uid, ...(group.parent ? { reviewedVersion: versions.get(parent.metadata.uid) } : {}), reason: group.reason }, ...changedTree(parent.status, new Date().toISOString()),
-        ...prepared.status,
-        lastInputAt: (group.parent ? [parent, ...children] : children).flatMap(t => t.status.lastInputAt ? [t.status.lastInputAt] : []).sort().at(-1),
-      } },
+      ...(group.parent && !changes.length && children.some((child, index) => child.status.parent?.reason !== group.topics[index]!.reason) ? [{
+        operation: "patchStatus" as const, resource: parent, patch: { weaveReview: { at, version: candidateVersion(parent), reviewedVersion: versions.get(parent.metadata.uid) } },
+      }] : []),
+      ...(group.parent !== null && changes.length ? [{
+        operation: "patchStatus" as const, resource: parent, patch: { organization: { at: new Date().toISOString(), actorUid: weave.metadata.uid, reviewedVersion: versions.get(parent.metadata.uid), reason: group.topics.map(child => child.reason).join("\n").slice(0, 2000) }, ...changedTree(parent.status, new Date().toISOString()), ...prepared.status,
+          lastInputAt: [parent, ...children].flatMap(t => t.status.lastInputAt ? [t.status.lastInputAt] : []).sort().at(-1) },
+      }] : []),
       { operation: "patchStatus", resource: weave, patch: {} },
     ]);
   } catch (error) {
-    if (!group.parent) {
+    if (group.parent === undefined) {
       try { await resources.delete(TOPIC_TYPE, parent.metadata.name, "v1", { uid: parent.metadata.uid, resourceVersion: parent.metadata.resourceVersion }); }
       catch (cleanup) { throw new AggregateError([error, cleanup], `Grouping failed; unused parent ${parent.metadata.uid} requires inspection`); }
     }
@@ -79,11 +99,11 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
  */
 export async function keepDomain(resources: ResourceClient, weave: WeaveResource, uid: string, version: string, reason: string) {
   const topic = (await resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: 1, matchIndex: { name: "uid", value: uid } })).items[0];
-  if (!topic || topic.metadata.deletionTimestamp || !isDomainTopic(topic) || topic.spec.default || candidateVersion(topic) !== version)
+  if (!topic || topic.metadata.deletionTimestamp || !topic.spec.parentRef || topic.spec.default || candidateVersion(topic) !== version)
     throw new Error("Weave candidate changed; review the current domain");
   const review = { version, reason, at: new Date().toISOString() };
   await commitStatus(resources, [
-    { operation: "patchStatus", resource: topic, patch: { weaveReview: review } },
+    { operation: "patchStatus", resource: topic, patch: { weaveReview: review, ...(topic.status.placements?.[uid] && { placements: { ...topic.status.placements, [uid]: { ...topic.status.placements[uid], dispatchedAt: review.at } } }) } },
     { operation: "patchStatus", resource: weave, patch: {} },
   ]);
   return { uid, ...review };

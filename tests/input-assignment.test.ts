@@ -124,7 +124,7 @@ test("Revising a parent rationale retains pending Input assignments through peri
   await reconcileAssignments(f.context, f.read(f.child));
   const before = f.aide.topics.inputStore.get("pending")!;
   const child = f.read(f.child);
-  await f.resources.replace(child, { ...child.spec, parentRationale: "Handles delivery questions for this domain" }, child.status);
+  await f.resources.replace(child, child.spec, { ...child.status, parent: { reason: "Handles delivery questions for this domain" } });
   await reconcileAssignments(f.context, f.read(f.child));
   assert.equal(f.aide.topics.inputStore.get("pending")!.metadata.resourceVersion, before.metadata.resourceVersion);
 });
@@ -246,7 +246,7 @@ test("Organize reviews subtree distribution once and leaves low-information Inpu
   for (let i = 0; i < 10; i++) await f.input(`ack-${i}`, nested, "source:repeat");
   assert.deepEqual(await candidates(), []);
   const addNote = (name: string, topic: TopicResource) => f.resources.create(NOTE_TYPE, { name,
-    spec: { nature: "semantic", subject: resourceRef(topic), text: "Shared decision" }, status: { updatedAt: new Date().toISOString() } });
+    spec: { nature: "semantic", parentRef: resourceRef(topic), text: "Shared decision" }, status: { updatedAt: new Date().toISOString() } });
   await addNote("parent-note-a", root);
   await addNote("parent-note-b", root);
   await addNote("unrelated-note", f.other);

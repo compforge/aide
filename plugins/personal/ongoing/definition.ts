@@ -1,3 +1,4 @@
+import { parentFields } from "../node/parent.ts";
 import { OngoingNode } from "../node/model.ts";
 import type { ResourceDefinition, ResourceValidationContext } from "@compforge/aide-plugin";
 import { equalResourceValue } from "../../../src/resource/value.ts";
@@ -10,7 +11,7 @@ function validateMatter(matter: OngoingResource, context: ResourceValidationCont
   if (matter.metadata.namespace !== "v1" || matter.metadata.owner || matter.metadata.deletionTimestamp)
     throw new Error("Ongoing requires an independent domain resource");
   if (matter.status.closure && (matter.status.nextCheckAt || matter.spec.question)) throw new Error("Closed Ongoing cannot schedule checks");
-  requireContentWriter(requireTopic(matter.spec.topic, context), matter.status.writer, context);
+  requireContentWriter(requireTopic(matter.spec.parentRef, context), matter.status.writer, context);
 }
 
 /** @spec The emitted reminder and its scheduling receipt commit together.
@@ -18,7 +19,7 @@ function validateMatter(matter: OngoingResource, context: ResourceValidationCont
  */
 export const OngoingDefinition: ResourceDefinition<OngoingSpec, OngoingStatus> = {
   fs: { entryType: "file", open: r => new OngoingNode(r) },
-  type: ONGOING_TYPE, schema: { spec: OngoingSpecSchema, status: OngoingStatusSchema },
+  type: ONGOING_TYPE, normalizeFields: parentFields("topic"), indexVersion: 2, schema: { spec: OngoingSpecSchema, status: OngoingStatusSchema },
   validator: {
     create(matter, context) {
       if (matter.status.followupInputId || matter.status.closure || !matter.status.nextCheckAt)
@@ -41,18 +42,18 @@ export const OngoingDefinition: ResourceDefinition<OngoingSpec, OngoingStatus> =
       if (after.status.followupInputId && before.status.followupInputId !== after.status.followupInputId) {
         const input = id && context.page<InputSpec, InputStatus>(INPUT_TYPE, { limit: 1, matchIndex: { name: "followup", value: id } }).items[0];
         if (!input || before.status.followupInputId || input.spec.observation?.dueAt !== before.status.nextCheckAt || input.spec.observation?.ongoingUid !== before.metadata.uid || id !== after.status.followupInputId
-          || input.status.topic?.uid !== requireProcessingRoot(before.spec.topic, context).metadata.uid
+          || input.status.topic?.uid !== requireProcessingRoot(before.spec.parentRef, context).metadata.uid
           || !equalResourceValue(before.spec, after.spec) || !equalResourceValue({ ...before.status, followupInputId: id }, after.status))
           throw new Error("Ongoing check receipt must match the scheduled Input");
         return;
       }
-      if (!equalResourceValue(before.spec.topic, after.spec.topic)) {
+      if (!equalResourceValue(before.spec.parentRef, after.spec.parentRef) || before.status.parent?.reason !== after.status.parent?.reason) {
         const change = after.status.organization;
-        if (before.status.followupInputId || !change || change.fromUid !== before.spec.topic.uid || change.toUid !== after.spec.topic.uid
-          || !equalResourceValue({ ...before.spec, topic: after.spec.topic }, after.spec)
-          || !equalResourceValue({ ...before.status, organization: change }, after.status))
+        if ((before.spec.parentRef.uid !== after.spec.parentRef.uid && before.status.followupInputId) || !change || change.fromUid !== before.spec.parentRef.uid || change.toUid !== after.spec.parentRef.uid
+          || !equalResourceValue({ ...before.spec, parentRef: after.spec.parentRef }, after.spec)
+          || !equalResourceValue({ ...before.status, parent: after.status.parent, organization: change }, after.status))
           throw new Error("Ongoing move must preserve its plan and wait for the pending followup");
-        requireOrganization(change, context, [requireTopic(before.spec.topic, context), requireTopic(after.spec.topic, context)]);
+        requireOrganization(change, context, [requireTopic(before.spec.parentRef, context), requireTopic(after.spec.parentRef, context)]);
         return;
       }
       if (!equalResourceValue(before.status.organization, after.status.organization)) throw new Error("Organization requires an ownership change");
@@ -66,7 +67,7 @@ export const OngoingDefinition: ResourceDefinition<OngoingSpec, OngoingStatus> =
     },
     delete(matter) { if (!matter.status.closure) throw new Error("Close Ongoing before deletion"); },
   },
-  indexes: { liveTopic: r => r.metadata.deletionTimestamp ? [] : [r.spec.topic.uid], topic: r => [r.spec.topic.uid], openTopic: r => !r.status.closure && !r.metadata.deletionTimestamp ? [r.spec.topic.uid] : [] },
+  indexes: { liveTopic: r => r.metadata.deletionTimestamp ? [] : [r.spec.parentRef.uid], topic: r => [r.spec.parentRef.uid], openTopic: r => !r.status.closure && !r.metadata.deletionTimestamp ? [r.spec.parentRef.uid] : [] },
   retention: { releasedAt: r => r.status.closure?.at, canEvict: r => !!r.status.closure, references: () => [] },
   printer: { summarize: r => r.spec.title, describe: r => [r.spec.title, r.status.progress, r.status.closure?.outcome].filter(Boolean).join("\n") },
 };

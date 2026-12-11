@@ -218,7 +218,7 @@ live 有序索引的 order 发生变化时，对象可能移过游标并被重�
 
 ## Resource FS
 
-`FSNode.parentRationale` 是与 `parentRef` 并列的可选说明，由资源类型提供。`stat` 和 `read` 返回当前可见主父节点的挂载理由。查看符号链接本身或虚拟文件时，结果只描述该目录项；跟随链接查看资源时，理由对应目标资源的主父节点。
+`FSNode.parent` 是与 `parentRef` 并列的可选挂靠信息（reason、since），由资源类型提供。`stat` 和 `read` 返回当前可见主父节点的挂载理由。查看符号链接本身或虚拟文件时，结果只描述该目录项；跟随链接查看资源时，理由对应目标资源的主父节点。
 
 Aide FS 为 Aide 的 CRD 存储提供一个访问投影。接入的资源可以按路径定位、列举和读取，并按各自的契约写入。资源所有者通过可选的 `ResourceDefinition.fs` 接入。声明 `open(resource)` 返回节点的显示名、主父引用、附加链接和读取行为。根级资源可声明 `catalog`；一个单例资源也可通过 `mountRoot` 直接承接目录。未接入的资源继续使用原有 Resource API。
 

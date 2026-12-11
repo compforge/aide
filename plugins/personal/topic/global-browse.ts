@@ -39,15 +39,15 @@ export function browseGateNotes(storage: ResourceStorage, query: GateNoteQuery) 
   let where = `r.kind = 'aide.dev/Note' AND ${field("r", "apiVersion")} = ? AND ${field("r", "status.retired")} IS NULL`;
   if (query.nature === "unclassified") where += ` AND ${field("r", "spec.nature")} IS NULL`;
   else if (query.nature) { where += ` AND ${field("r", "spec.nature")} = ?`; args.push(query.nature); }
-  const joins = `LEFT JOIN resources s ON s.uid = ${field("r", "spec.subject.uid")} AND s.scope = r.scope
+  const joins = `LEFT JOIN resources s ON s.uid = coalesce(${field("r", "spec.parentRef.uid")}, ${field("r", "spec.subject.uid")}) AND s.scope = r.scope
     AND ${field("s", "metadata.deletionTimestamp")} IS NULL
-    ${topicJoin(`CASE WHEN s.kind = 'aide.dev/Topic' THEN s.uid ELSE ${field("s", "status.topic.uid")} END`)}`;
+    ${topicJoin(`CASE WHEN s.kind = 'aide.dev/Topic' THEN s.uid ELSE coalesce(${field("s", "spec.parentRef.uid")}, ${field("s", "status.topic.uid")}) END`)}`;
   return selectPage(storage, query, where, args, `${field("r", "status.updatedAt")} DESC`, joins,
     `s.uid AS ownerUid, coalesce(${field("s", "spec.name")}, ${field("s", "spec.title")}, ${field("s", "spec.id")}) AS ownerName, ${topicColumns}`, row => {
       const note = storage.decode("personal", row.data as string).object as NoteResource;
       return { uid: note.metadata.uid, title: noteName(note.spec), updatedAt: note.status.updatedAt, nature: note.spec.nature,
-        subject: note.spec.subject, summaryKind: note.spec.summaryOf?.kind, ownerAvailable: !!row.ownerUid,
-        ownerName: String(row.ownerName ?? note.spec.subject.name), topicId: row.topicId as string | null };
+        subject: note.spec.parentRef, summaryKind: note.spec.summaryOf?.kind, ownerAvailable: !!row.ownerUid,
+        ownerName: String(row.ownerName ?? note.spec.parentRef.name), topicId: row.topicId as string | null };
     });
 }
 
@@ -69,7 +69,7 @@ export function browseGateWork(storage: ResourceStorage, query: GateWorkQuery) {
   const checkAt = field("r", "status.nextCheckAt");
   const order = query.kind === "ongoing" && (query.state ?? "active") === "active"
     ? `${checkAt} IS NULL, julianday(${checkAt})` : "r.created DESC";
-  const joins = topicJoin(`coalesce(${field("r", "spec.topic.uid")}, ${field("r", "status.topic.uid")})`);
+  const joins = topicJoin(`coalesce(${field("r", "spec.parentRef.uid")}, ${field("r", "spec.topic.uid")}, ${field("r", "status.topic.uid")})`);
   return selectPage(storage, query, where, args, order, joins, topicColumns, row => {
     const resource = storage.decode("personal", row.data as string).object;
     const topic = { topicId: row.topicId as string | null, topicName: row.topicName as string | null };

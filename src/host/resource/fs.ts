@@ -304,10 +304,10 @@ export class ResourceFilesystem {
     });
   }
 
-  private parentEdge(entry: FSEntry, rationale?: string) {
+  private parentEdge(entry: FSEntry, details?: { reason?: string; since?: string }) {
     const parent = entry.parent.startsWith("@") ? this.entry(entry.parent.slice(1)) : undefined;
     if (!parent || !this.visible(parent)) return { parentRef: null };
-    return { parentRef: parent.ref, ...(rationale && { parentRationale: rationale }) };
+    return { parentRef: parent.ref, ...(details && { parent: details }) };
   }
 
   stat(path: string, followLinks = false) {
@@ -322,7 +322,7 @@ export class ResourceFilesystem {
       }
       const node = this.access.readable?.(entry) === false ? undefined : this.load(entry).node;
       const metadata = node?.stat?.();
-      return { ...item, ...(metadata && { metadata }), resourceVersion: entry.resourceVersion, ...this.parentEdge(entry, node?.parentRationale) };
+      return { ...item, ...(metadata && { metadata }), resourceVersion: entry.resourceVersion, ...this.parentEdge(entry, node?.parent) };
     });
   }
 
@@ -385,7 +385,7 @@ export class ResourceFilesystem {
       const value = projection ? projection.content : node.read(this.context);
       const text = typeof value === "string" ? value : JSON.stringify(value);
       if (text === undefined) throw new Error("FS read must return text or a JSON value");
-      return { ...(projection ? { contentVersion: projection.version } : {}), ref: entry.ref, ...this.parentEdge(entry, node.parentRationale), name: entry.name, resourceVersion: resource.metadata.resourceVersion,
+      return { ...(projection ? { contentVersion: projection.version } : {}), ref: entry.ref, ...this.parentEdge(entry, node.parent), name: entry.name, resourceVersion: resource.metadata.resourceVersion,
         text: text.slice(offset, offset + 8000), nextOffset: offset + 8000 < text.length ? offset + 8000 : null };
     });
   }

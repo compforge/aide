@@ -278,7 +278,7 @@ export class Aide {
       result = appendOutputComment(this.topics, target, text, key, contact);
     } else {
       const matter = this.topics.resources.find<OngoingSpec, OngoingStatus>(ONGOING_TYPE, target.id);
-      const topic = matter && this.topics.byRef(matter.spec.topic);
+      const topic = matter && this.topics.byRef(matter.spec.parentRef);
       if (!matter || matter.metadata.uid !== target.uid || matter.metadata.deletionTimestamp || !topic || topic.metadata.deletionTimestamp)
         throw new OngoingInputUnavailable("missing");
       result = await this.work(topic.spec.id).appendOngoingComment(target, text, contact, key);

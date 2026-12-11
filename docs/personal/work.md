@@ -26,7 +26,7 @@ Routine 的 spec 保存持续职责和 trigger。创建时指定 `instruction` �
 
 ### 受托 Agent 的办理与恢复
 
-Task 与 Routine 由各自的 Agent 执行。两者的当前归属均保存在 `status.topic`；空闲时可在责任树内迁移。修改目标以资源 generation 标记版本。更换工作类型时，创建新资源并按用户意图暂停或删除旧资源。
+Task 与 Routine 由各自的 Agent 执行。两者的当前归属均保存在 `spec.parentRef`；空闲时可在责任树内迁移。修改目标以资源 generation 标记版本。更换工作类型时，创建新资源并按用户意图暂停或删除旧资源。
 
 - **接纳与执行。** Reconciler 先保存执行和会话身份，再提交 Input。空闲时使用 prompt，运行中按紧迫程度使用 followUp 或 steer。同次执行可处理多条 Input；每条的办理回执独立确认。
 - **报告与等待。** `report_work` 原子记录本轮进展、依据和实际办理的 inputIds。done 提交结果，ask 保存待回答问题，wait 保存下次唤醒时间。对外提问或通知通过 `say` 创建 Output。目标中途变更时，Agent 重读目标后才能以当前 observedGeneration 确认结果。

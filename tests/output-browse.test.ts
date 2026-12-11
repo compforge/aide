@@ -43,7 +43,7 @@ test("Manual Lark handoff follows the pinned destination and current disclosure 
   const endpoint = larkAddress("sender", "oc_group");
   const group = addressRef(aide.addresses.observe(endpoint, [recipient], { type: "group", muted: true }));
   const dm = addressRef(aide.addresses.observe(larkPersonAddress("observer", "ou_recipient"), [recipient], { type: "direct", muted: false }));
-  const note = await client.create(NOTE_TYPE, { name: "fact", spec: { nature: "semantic", subject: resourceRef(topic),
+  const note = await client.create(NOTE_TYPE, { name: "fact", spec: { nature: "semantic", parentRef: resourceRef(topic),
     text: "结论", people: personRefs([recipient]), addresses: addressRefs([]), sensitivity: "L1", visibility: "people" },
     status: { updatedAt: new Date().toISOString() } }) as NoteResource;
   const content = { kind: "text" as const, text: "结论[ref_0]", notes: [{ uid: note.metadata.uid, version: noteVersion(note) }] };

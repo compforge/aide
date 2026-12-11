@@ -35,7 +35,7 @@ export async function noteCandidate(context: PluginContext, note: NoteResource, 
   if (due <= now) {
     if (batch.length < 8) {
       const offered = await context.resources.page<NoteResource["spec"], NoteResource["status"]>(NOTE_TYPE, {
-        matchIndex: { name: "offeredCuration", value: note.spec.subject.uid }, limit: 8 - batch.length, direction: "asc" });
+        matchIndex: { name: "offeredCuration", value: note.spec.parentRef.uid }, limit: 8 - batch.length, direction: "asc" });
       for (const prior of offered.items) {
         if (prior.status.curateAt! > at) break;
         if ((await noteRoot(context, prior))?.metadata.uid === topic.metadata.uid) batch.push(prior);

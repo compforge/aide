@@ -8,9 +8,10 @@ export const TOPIC_TYPE = { apiVersion: "aide.dev/v1alpha5", kind: "Topic" } as 
 export const DEFAULT_TOPIC_ID = "default";
 export const GATE_TOPIC_ID = "gate";
 export interface TopicSpec { maxNotes?: number; address?: import("../address/model.ts").AddressRef; id: string; name?: string; default?: boolean; review?: TopicReview;
-  people?: import("../person/model.ts").PersonRefs; topicKey?: string; parentRef?: ResourceRef & { uid: string }; parentRationale?: string }
+  people?: import("../person/model.ts").PersonRefs; topicKey?: string; parentRef?: ResourceRef & { uid: string } }
 export interface TopicStatus extends ResourceContext {
-  weaveReview?: { version: string; at: string; reason?: string };
+  parent?: import("../node/parent.ts").Parent;
+  weaveReview?: { version: string; at: string; reason?: string; reviewedVersion?: string };
   notePressure?: import("../note/pressure.ts").NotePressure;
   reclamation?: { version: string; reason: string; writer: NonNullable<import("../note/model.ts").NoteStatus["writer"]> };
   assignmentRefresh?: { version: string; cursor: string; complete: boolean };

@@ -99,7 +99,7 @@ test("Domain Note tools resolve only visible ID prefixes and filter linked evide
   const prefix = own.noteId.slice(0, 13);
   const other = await f.resources.patchStatus(await f.aide.topics.ensure("neighbor"), { execution: { id: "foreign", startedAt: new Date().toISOString() } });
   const id = prefix + (own.noteId[13] === "0" ? "1" : "0") + "0".repeat(23);
-  const hidden = await f.resources.create(NOTE_TYPE, { name: id, spec: { subject: resourceRef(other), text: "Private evidence", nature: "semantic", ...links },
+  const hidden = await f.resources.create(NOTE_TYPE, { name: id, spec: { parentRef: resourceRef(other), text: "Private evidence", nature: "semantic", ...links },
     status: { updatedAt: new Date().toISOString(), writer: { resource: resourceRef(other), executionId: "foreign" } } });
   const visible = domainNoteFilter(f.aide.personal.store, f.root);
   assert.equal((await readNote(f.resources, prefix, visible)).uid, own.uid);
@@ -285,8 +285,8 @@ test("Weave grouping rejects Note-only changes between review and commit", async
     await f.upsert({ nature: "semantic", text: "Evidence arrived after review" }, "weave-race");
     return f.resources.commit(writes);
   } };
-  await assert.rejects(groupTopics(race, weave, { reason: "A shared investigation uses both sources",
-    topics: [{ uid: root.metadata.uid, version: understandingVersion(root) }],
+  await assert.rejects(groupTopics(race, weave, {
+    topics: [{ reason: "A shared investigation uses both sources", uid: root.metadata.uid, version: understandingVersion(root) }],
     parent: { uid: parent.metadata.uid, version: understandingVersion(parent) },
   }, 4000), /understanding changed/);
   assert.equal(f.read().metadata.resourceVersion, root.metadata.resourceVersion, "Only the independent Note changed");

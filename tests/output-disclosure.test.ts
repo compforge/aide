@@ -49,7 +49,7 @@ async function setup(t: TestContext) {
   const checker = new OutputApproval(store, ports, pino({ level: "silent" }));
   store.check = (id, originalOnly) => checker.reconcile(id, originalOnly);
   async function note(sensitivity: Sensitivity = "L1", visibility: Visibility = "any", people: PersonRef[] = [], text = "A verified fact") {
-    return await client.create(NOTE_TYPE, { name: `n-${store.resources.list(NOTE_TYPE).length}`, spec: { nature: "semantic", subject: resourceRef(topic), text, sensitivity, visibility, people: personRefs(people) }, status: { updatedAt: new Date().toISOString() } }) as NoteResource;
+    return await client.create(NOTE_TYPE, { name: `n-${store.resources.list(NOTE_TYPE).length}`, spec: { nature: "semantic", parentRef: resourceRef(topic), text, sensitivity, visibility, people: personRefs(people) }, status: { updatedAt: new Date().toISOString() } }) as NoteResource;
   }
   function output(id: string, n?: NoteResource, target = larkPersonAddress("app", "ou_c")) {
     allowAddress(home, target);
@@ -223,7 +223,7 @@ test("Output policy combines current classifications and people across the cited
 /** @case A typed classification can be stored even when its current subject cannot yield a disclosure audience. */
 test("Person-subject topic visibility falls back to Me during disclosure", async t => {
   const f = await setup(t);
-  const note = await f.client.create(NOTE_TYPE, { name: "person-note", spec: { nature: "semantic", subject: personRef(f.other), text: "Profile fact", people: personRefs([]), sensitivity: "L1", visibility: "topic" }, status: { updatedAt: new Date().toISOString() } }) as NoteResource;
+  const note = await f.client.create(NOTE_TYPE, { name: "person-note", spec: { nature: "semantic", parentRef: personRef(f.other), text: "Profile fact", people: personRefs([]), sensitivity: "L1", visibility: "topic" }, status: { updatedAt: new Date().toISOString() } }) as NoteResource;
   f.output("person-scope", note); await f.checker.reconcile("person-scope");
   assert.equal(f.store.get("person-scope")!.status.approval!.decision, "denied");
   assert.deepEqual(f.store.get("person-scope")!.status.delivery!.target, webAddress("topic"));
@@ -565,9 +565,9 @@ test("retirement preserves queued Output disclosure and retained Streams pin the
 
 test("mixed Note and Work evidence pins the read report and stable zero-based slots", async t => {
   const f = await setup(t), n = await f.note("L1", "any", [], "Zhang chose Cantonese"), client = createResourceClient(f.store.resources);
-  const task = await client.create<TaskSpec, TaskStatus>(TASK_TYPE, { name: "dinner", spec: {
+  const task = await client.create<TaskSpec, TaskStatus>(TASK_TYPE, { name: "dinner", spec: { parentRef: resourceRef(f.topic),
     title: "Dinner", instruction: "Reserve a table", initialInputId: "request",
-  }, status: { topic: resourceRef(f.topic), conditions: [], lastReport: { at: new Date().toISOString(), text: "Zhang chose Cantonese" } } });
+  }, status: { conditions: [], lastReport: { at: new Date().toISOString(), text: "Zhang chose Cantonese" } } });
   const note = { kind: "Note" as const, uid: n.metadata.uid, version: noteVersion(n) };
   const work = { ...delegatedCitation(task), disclosureNoteUid: note.uid };
   const target = larkPersonAddress("app", "ou_c");

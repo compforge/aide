@@ -76,9 +76,9 @@ test("Task completion is generation-bound; Routine completion records one occurr
   const f = fixture(t), root = await f.topic("root");
   for (const type of [TASK_TYPE, ROUTINE_TYPE]) {
     const routine = type.kind === "Routine";
-    const spec: WorkSpec = { title: "Observe", instruction: "Check evidence", paused: false,
+    const spec: WorkSpec = { parentRef: resourceRef(root), title: "Observe", instruction: "Check evidence", paused: false,
       ...(routine ? { trigger: { cron: "0 * * * *", timezone: "UTC", event: null } } : { initialInputId: "fact" }) };
-    await commitStatus(f.resources, [{ operation: "create", type, name: type.kind, spec, status: { topic: resourceRef(root),
+    await commitStatus(f.resources, [{ operation: "create", type, name: type.kind, spec, status: {
       execution: { id: "run", startedAt: new Date().toISOString(), observedGeneration: 1 } } }]);
     const read = async () => (await f.resources.get<WorkSpec, WorkAgentStatus>({ ...type, namespace: "v1", name: type.kind }))!;
     const work = await read();

@@ -87,7 +87,7 @@ export function relatedWork(store: Store, topicId: string) {
         nextAt: work.nextAt, question: preview(work.question ?? "", 500), summary: preview(work.summary, 1000), summaryUid: work.summaryUid, summaryNote: previewNoteReference(work.summaryNote), notes: noteDirectory(store.resources.storage, w.metadata.uid),
         lastReport: work.lastReport ? { at: work.lastReport.at, text: preview(work.lastReport.text, 500) } : undefined };
     });
-  const ongoing = store.ongoingResources(scope).map(w => ({ id: w.metadata.name, uid: w.metadata.uid, topicId: store.topicId(w.spec.topic),
+  const ongoing = store.ongoingResources(scope).map(w => ({ id: w.metadata.name, uid: w.metadata.uid, topicId: store.topicId(w.spec.parentRef),
     kind: "ongoing" as const, title: preview(w.spec.title, 200), status: "open", nextAt: w.status.nextCheckAt, question: preview(w.spec.question, 500),
     progress: preview(w.status.progress, 500) }));
   return [...delegated, ...ongoing].sort((a, b) => (a.uid ?? "").localeCompare(b.uid ?? ""));

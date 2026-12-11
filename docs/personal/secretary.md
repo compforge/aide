@@ -36,6 +36,8 @@ Chief 忙时，秘书仍可为它准备下一批材料。兼容的 Deferred Inpu
 
 ### 材料归属复核
 
+`request_organization` 保留对象、证据与建议目的地。Note、Work 或 Input 的复核由 Secretary 派给本域 Organize。Topic 的复核按索引提交给 Weave，阅读当前子树与候选目的地后直接改挂，或确认保留当前挂靠。
+
 工作窗口内，领域 Chief 空闲且没有待投递业务时，秘书也可按父子间的材料分布以 Deferred 优先级参与选单；选中后投递普通 `aide:organize`。每个 Topic 按当前保留的直属业务 Input、以 Topic 为 subject 的活跃普通 Note，以及直属 Task、Routine、Ongoing 分别计数。三个直属数加上各子树对应数，得到 `subtreeInputCount`、`subtreeNoteCount`、`subtreeWorkCount`。统计按当前归属推导，包含已完成但仍保留的 Work。
 
 一个父 Topic 的整棵子树至少有 8 条业务 Input 时，分别计算每个孩子在这棵树中的 Input、Note 和 Work 份额。某类材料的份额相差至少 25 个百分点，且按 Input 份额折算相差至少 2 条时，可以提示 Chief 核对归属。父节点的直属材料计入分母。Chief 按内容判断：跨分支的结论可留在父节点，多次催审也可能只对应一项 Work。一次最多给出 8 个孩子，相同的分布提示只派一次。

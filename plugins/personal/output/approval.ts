@@ -79,7 +79,7 @@ export class OutputApproval {
       const subject = get<TopicSpec, TopicStatus & { topic?: ResourceRef }>(ref);
       if (!subject) return;
       if (subject.kind === "Topic") return subject;
-      return subject.status.topic ? get<TopicSpec, TopicStatus>(subject.status.topic) : undefined;
+      return subject.spec.parentRef ? get<TopicSpec, TopicStatus>(subject.spec.parentRef) : undefined;
     };
     const stream = this.store.streams.get(output.spec.stream).status;
     if (!privateMe && stream.phase === "interrupted" && stream.error?.startsWith("Unknown inline reference ")) refusal ||= stream.error;
@@ -100,7 +100,7 @@ export class OutputApproval {
       }
       const item: PolicyNote = { sensitivity: note.spec.sensitivity ?? "L3", visibility: note.spec.visibility ?? "people", people: [...note.spec.people].map(p => p.uid) };
       if (item.visibility === "topic" || item.visibility === "root") {
-        let topic = topicFor(note.spec.subject);
+        let topic = topicFor(note.spec.parentRef);
         item.topicPeople = topic ? [...topic.spec.people ?? []].map(p => p.uid) : undefined;
         const visited = new Set<string>();
         while (item.visibility === "root" && topic?.spec.parentRef && !isProcessingRoot(topic)) {

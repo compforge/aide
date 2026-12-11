@@ -17,7 +17,7 @@ type Request = Pick<Placement, "kind" | "id" | "evidenceId" | "reason" | "target
 export async function requestPlacement(store: Store, actor: TopicResource, args: Request) {
   const input = store.resources.find<InputSpec, InputStatus>(INPUT_TYPE, args.evidenceId);
   const note = input ? undefined : store.resources.find<NoteSpec, NoteStatus>(NOTE_TYPE, args.evidenceId);
-  const evidenceTopic = input && !isInternalInput(input.spec) ? input.status.topic : note?.spec.subject.kind === "Topic" ? note.spec.subject : undefined;
+  const evidenceTopic = input && !isInternalInput(input.spec) ? input.status.topic : note?.spec.parentRef.kind === "Topic" ? note.spec.parentRef : undefined;
   if (!evidenceTopic || input?.metadata.deletionTimestamp || note?.metadata.deletionTimestamp || note?.status.retired
     || !await readTopicInScope(store.client, actor, evidenceTopic.uid)) throw new Error("Cite a business Input or retained Topic Note in this domain");
 
@@ -27,14 +27,15 @@ export async function requestPlacement(store: Store, actor: TopicResource, args:
       if (topic) return { resource: topic, anchor: topic.metadata.uid, owner: topic.spec.parentRef?.uid };
     } else if (args.kind === "Note") {
       const item = store.resources.find<NoteSpec, NoteStatus>(NOTE_TYPE, args.id);
-      if (!item?.status.retired && item?.spec.subject.kind === "Topic") return { resource: item, anchor: item.spec.subject.uid, owner: item.spec.subject.uid };
+      if (!item?.status.retired && item?.spec.parentRef.kind === "Topic") return { resource: item, anchor: item.spec.parentRef.uid, owner: item.spec.parentRef.uid };
     } else if (args.kind === "Ongoing") {
       const item = store.resources.find<OngoingSpec, OngoingStatus>(ONGOING_TYPE, args.id);
-      if (item) return { resource: item, anchor: item.spec.topic.uid, owner: item.spec.topic.uid };
+      if (item) return { resource: item, anchor: item.spec.parentRef.uid, owner: item.spec.parentRef.uid };
     } else {
       const type = args.kind === "Input" ? INPUT_TYPE : DELEGATED_WORK_TYPES.find(t => t.kind === args.kind)!;
-      const item = store.resources.find<unknown, InputStatus | WorkResource["status"]>(type, args.id);
-      if (item?.status.topic) return { resource: item, anchor: item.status.topic.uid, owner: item.status.topic.uid };
+      const item = store.resources.find<Partial<WorkResource["spec"]>, InputStatus>(type, args.id);
+      const owner = args.kind === "Input" ? item?.status.topic : item?.spec.parentRef;
+      if (item && owner) return { resource: item, anchor: owner.uid, owner: owner.uid };
     }
   };
   const object = await resolve();

@@ -24,7 +24,7 @@ export function externalDirectory(topics: TopicStore) {
       if (hasExternalNotes(entry.ref.kind) || entry.ref.kind === OUTPUT_TYPE.kind) return true;
       if (entry.ref.kind !== NOTE_TYPE.kind) return false;
       const note = resources.find<NoteResource["spec"], NoteResource["status"]>(NOTE_TYPE, entry.ref.name);
-      return !!note && note.metadata.uid === entry.ref.uid && hasExternalNotes(note.spec.subject.kind)
+      return !!note && note.metadata.uid === entry.ref.uid && hasExternalNotes(note.spec.parentRef.kind)
         && !note.spec.summaryOf && !note.status.retired;
     },
     project(resource) {

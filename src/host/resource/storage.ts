@@ -259,11 +259,12 @@ export class ResourceStorage {
     if (!result) throw new Error(`Unknown resource definition: ${owner} ${type.apiVersion}/${type.kind}`);
     return result;
   }
-  private parse(scope: string, resource: Resource<unknown, unknown>): void {
+  private parse(scope: string, resource: Resource<unknown, unknown>, write?: { previous?: Resource<unknown, unknown>; at: string }): void {
     const definition = this.definition(scope, resource);
     // Parsers may supply defaults or normalize fields; only their canonical output is persisted.
-    (resource as { spec: unknown }).spec = definition.schema.spec.parse(resource.spec);
-    (resource as { status: unknown }).status = definition.schema.status.parse(resource.status);
+    const fields = definition.normalizeFields?.(resource.spec as Record<string, unknown>, resource.status as Record<string, unknown>, write) ?? resource;
+    (resource as { spec: unknown }).spec = definition.schema.spec.parse(fields.spec);
+    (resource as { status: unknown }).status = definition.schema.status.parse(fields.status);
   }
   getByUid<S, T>(scope: string, type: ResourceType, uid: string): Resource<S, T> | undefined {
     this.assertPrepared(scope, type);
@@ -440,8 +441,8 @@ export class ResourceStorage {
   write(key: string, scope: string, stored: StoredResource, receipt?: { key: string; value: string }): void {
     this.assertPrepared(scope, stored.object);
     this.transaction(() => {
-      this.parse(scope, stored.object);
       const prior = this.read(key), old = prior?.object;
+      this.parse(scope, stored.object, { previous: old, at: old ? new Date().toISOString() : stored.object.metadata.creationTimestamp });
       // Host scheduling is outside the Resource object and cannot renew a historical content writer.
       const controlOnly = prior && !equalResourceValue(prior.control, stored.control)
         && equalResourceValue({ ...prior, control: undefined }, { ...stored, control: undefined });

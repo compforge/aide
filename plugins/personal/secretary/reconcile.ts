@@ -57,7 +57,7 @@ export async function listInternalCandidates(context: PluginContext, initial: To
   }
   for (const member of topics) {
     for (const placement of Object.values(member.status.placements ?? {})) {
-      if (placement.dispatchedAt) continue;
+      if (placement.kind === "Topic" || placement.dispatchedAt) continue;
       const delay = Date.parse(placement.dueAt) - now;
       if (delay > 0) { next = Math.min(next, delay); continue; }
       candidates.push({ attention: InputAttention.Normal, createdAt: placement.dueAt,

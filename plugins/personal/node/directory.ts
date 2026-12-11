@@ -49,7 +49,7 @@ function domainNoteSubject(fs: ResourceFilesystem, domainUid: string, subjectUid
 
 export function domainNoteFilter(store: Store, domain: TopicResource) {
   const fs = new NodeDirectory(store, "domain", domain);
-  return (note: NoteResource) => domainNoteSubject(fs, domain.metadata.uid, note.spec.subject.uid);
+  return (note: NoteResource) => domainNoteSubject(fs, domain.metadata.uid, note.spec.parentRef.uid);
 }
 
 /** Personal selects the working directory and role boundary. The Host owns traversal. */
@@ -69,7 +69,7 @@ export class NodeDirectory extends ResourceFilesystem {
             return { content, version: digest(content) };
           },
         };
-        if (!isDomainTopic(topic) || topic.spec.default) return;
+        if (!topic.spec.parentRef || topic.spec.default) return;
         return {
           searchText: () => summaryText(store.resources, topic),
           read() {

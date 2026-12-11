@@ -15,7 +15,7 @@ import { isInternalInput } from "../../input/model.ts";
 import { contentVersion } from "../../context-write.ts";
 import { notes } from "../../note/query.ts";
 import { topicPersons } from "../../topic/persons.ts";
-import { createChildTopic, moveMaterial, moveTopic } from "../../topic/organize.ts";
+import { moveMaterial } from "../../topic/organize.ts";
 import type { Logger } from "pino";
 import { Type, type TSchema } from "typebox";
 import type { InputOrigin } from "../../input/model.ts";
@@ -35,7 +35,7 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
   };
   return [...directoryTools(store, "domain", active).map(t => ({ ...t, inputOrigins: INPUT_ORIGINS })),
     ...noteTools(store, active, log, origin),
-    tool({ name: "request_organization", inputOrigins: ["aide:curate"], label: "Request placement review",
+    tool({ name: "request_organization", inputOrigins: ["aide:curate", "aide:organize"], label: "Request placement review",
       description: "Flag an in-scope object for Organize. For a Topic pass its UID, otherwise use its resource id. Cite a business Input or retained Topic Note id in this domain. Optionally suggest a destination by name.",
       parameters: Type.Object({ kind: Type.Union([Type.Literal("Topic"), Type.Literal("Input"), Type.Literal("Note"), Type.Literal("Task"), Type.Literal("Routine"), Type.Literal("Ongoing")]),
         id: Type.String(), evidenceId: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }), target: Type.Optional(Type.String({ maxLength: 200 })) }),
@@ -53,9 +53,6 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
         log?.info({ topicUid: topic.metadata.uid, reason: args.reason }, "Topic approved for capacity reclamation");
         return result({ uid: updated.metadata.uid, eligibleWhenSafe: true });
       } }),
-    tool({ name: "create_topic", inputOrigins: ["aide:organize"], label: "Create child Topic", description: "Create a meaningful child inside this root tree. Give the reason for creating it and a parentRationale explaining why its scope fits this parent.",
-      parameters: Type.Object({ parentUid: Type.Optional(Type.String()), name: Type.String({ minLength: 1, maxLength: 200 }), parentRationale: Type.Optional(Type.String({ minLength: 1, maxLength: 2000 })), reason: Type.String({ minLength: 1, maxLength: 2000 }) }),
-      async execute(id, args) { return report(await createChildTopic(store.client, active(), args, id)); } }),
     tool({ name: "move_input", inputOrigins: ["aide:organize"], label: "Move Input", description: "Move an Input's current ownership within this tree. Finish any admitted assessment first. Facts, routing history and processing receipts remain intact.",
       parameters: Type.Object({ inputId: Type.String(), topicUid: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }) }),
       async execute(_id, args) { return report(await moveMaterial(store.client, active(), { ...args, id: args.inputId, kind: "Input" })); } }),
@@ -63,9 +60,6 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
       parameters: Type.Object({ kind: Type.Union([Type.Literal("Task"), Type.Literal("Routine"), Type.Literal("Ongoing")]), id: Type.String(), version: Type.Optional(Type.String()), topicUid: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }) }),
       async execute(_id, args) { return report(args.kind === "Ongoing" ? await moveOngoing(store.client, active(), args)
         : await moveMaterial(store.client, active(), { ...args, kind: args.kind })); } }),
-    tool({ name: "move_topic", inputOrigins: ["aide:organize"], label: "Reorganize Topic", description: "Move a descendant under another Topic in this tree, or use null parentUid to make its subtree independent. Wait for active processing in that subtree to finish. Supply the action reason and a parentRationale for the new relationship. Use the current parentUid to revise only its rationale.",
-      parameters: Type.Object({ uid: Type.String(), parentUid: Type.Union([Type.String(), Type.Null()]), parentRationale: Type.Optional(Type.String({ minLength: 1, maxLength: 2000 })), reason: Type.String({ minLength: 1, maxLength: 2000 }) }),
-      async execute(_id, args) { return report(await moveTopic(store.client, active(), args)); } }),
     tool({ name: "list_inputs", inputOrigins: INPUT_ORIGINS, label: "List Topic inputs", description: "Page through retained business Inputs directly assigned to a Topic in this tree, including previously delivered material. Use read_input for full evidence before reorganizing.",
       parameters: Type.Object({ topicUid: Type.Optional(Type.String()), offset: Type.Optional(Type.Integer({ minimum: 0 })) }),
       async execute(_id, { topicUid, offset = 0 }) {

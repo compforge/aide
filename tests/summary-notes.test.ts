@@ -68,8 +68,8 @@ test("Person summary is a Person subject and user edits share the Chief content 
   const f = await fixture(t), p = await f.aide.persons.observe({ provider: "test", scope: "summary", id: "one" });
   const edited = await f.aide.persons.edit(p.metadata.name, p.metadata.uid, p.metadata.resourceVersion, p.spec, "User correction");
   const note = (await singleSummary(f.client, edited))!;
-  assert.equal(note.spec.subject.kind, "Person");
-  assert.equal(note.spec.subject.uid, p.metadata.uid);
+  assert.equal(note.spec.parentRef.kind, "Person");
+  assert.equal(note.spec.parentRef.uid, p.metadata.uid);
   assert.equal(edited.summaryText, "User correction");
   assert.deepEqual(edited.recent, []);
   const updated = await f.aide.persons.summarize(p.metadata.name, p.metadata.uid, edited.summaryVersion, "User correction retained");
@@ -103,7 +103,7 @@ test("capacity evicts a Topic with cleared understanding, then its unreferenced 
   assert.ok(await f.client.get({ ...NOTE_TYPE, namespace: "v1", name: note.metadata.name }));
   f.aide.topics.resources.storage.configure(ResourceStorageConfigSchema.parse({ lowWatermark: 0.95, highWatermark: 0.99, kinds: { "aide.dev/Note": { maxCount: 1 } } }));
   await collectResources(f.aide.topics.resources.storage);
-  await f.client.create(NOTE_TYPE, { name: "new-note", spec: { nature: "semantic", subject: resourceRef(arrival), people: [], text: "New evidence" }, status: { updatedAt: new Date().toISOString() } });
+  await f.client.create(NOTE_TYPE, { name: "new-note", spec: { nature: "semantic", parentRef: resourceRef(arrival), people: [], text: "New evidence" }, status: { updatedAt: new Date().toISOString() } });
   assert.equal(await f.client.get({ ...NOTE_TYPE, namespace: "v1", name: note.metadata.name }), undefined);
 });
 
@@ -182,7 +182,7 @@ test("terminating subjects protect summaries but a same-name replacement does no
   f.aide.topics.resources.storage.configure(ResourceStorageConfigSchema.parse({ lowWatermark: 0.95, highWatermark: 0.99,
     kinds: { "aide.dev/Note": { maxCount: 1 } } }));
   const other = await f.aide.topics.ensure("other");
-  const create = () => f.client.create(NOTE_TYPE, { name: "arrival", spec: { nature: "semantic", subject: resourceRef(other), people: [], text: "Fresh evidence" },
+  const create = () => f.client.create(NOTE_TYPE, { name: "arrival", spec: { nature: "semantic", parentRef: resourceRef(other), people: [], text: "Fresh evidence" },
     status: { updatedAt: new Date().toISOString() } });
   await assert.rejects(create());
   // Keep the terminating Topic under Controller ownership while GC evaluates its summary.
