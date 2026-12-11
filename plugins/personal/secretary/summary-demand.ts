@@ -57,7 +57,7 @@ export async function summaryDemands(context: PluginContext, root: TopicResource
       const name = origin.slice(5) + "-" + digest([trigger, target.uid, revision, owner.metadata.resourceVersion]);
       const instructions = multiple
         ? "Read the Summary parts. Move each intact to the deepest Topic covering its entire meaning, when a better home exists. Keep correctly placed parts. Use move_note with asSummary=false and nature for an ordinary fact or procedure."
-        : `Read the whole oversized Summary. Use split_note with asSummary=true to extract independent Summary parts under this owner for organization. Aim for at most ${SUMMARY_SPLIT_CHARS} characters per part and in the remaining Summary. Shorten redundant prose, preserve evidence, and keep indivisible material intact.`;
+        : `Read the whole oversized Summary and trim repetition first. If it still needs splitting, use split_note with asSummary=true under this owner. Choose a distinct question a future reader might face for each part. Each part, including the remaining Summary, should make sense when read alone. Keep each conclusion with its supporting basis, conditions and exceptions. Aim for at most ${SUMMARY_SPLIT_CHARS} characters per part and keep indivisible material intact.`;
       try {
         await context.resources.commit([
           { operation: "create", type: INPUT_TYPE, name, spec: { origin, originId: "personal.topic", originRef: topic, topicId: root.spec.id, attention: InputAttention.Normal,
