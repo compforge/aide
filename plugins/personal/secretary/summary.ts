@@ -16,7 +16,7 @@ import { readProcessingOwner } from "../topic/scope.ts";
 
 const interval = 15 * 60_000;
 const reviewQuestions = {
-  Topic: "When someone returns to work on this Topic, what scope, constraints, decisions and reusable conclusions will help them understand it? Read the Topic in its current place in the tree. Keep child-specific details with the child and retain milestones only when they explain the current state.",
+  Topic: "When a new matter arises, what scope, constraints, decisions and reusable conclusions help someone understand how it relates to this Topic, what still applies, and what may have changed? Read the Topic in its current place in the tree. Keep child-specific details with the child and retain milestones only when they explain the current state.",
   Person: "When collaborating with this person on a different matter, what should you already know about their current responsibilities, expressed views, preferences or working style? Read their profile and Notes associated through people across Topics. Distinguish their own statements from others' accounts and one-off assignments from continuing roles.",
   Address: "When entering this communication place again, what do you need to know to decide whether it suits the discussion and how to communicate here? Read the Address and Notes associated through addresses. Keep its recurring purpose, audience and communication conventions. A conversation held here is evidence about the place only when it establishes a lasting use or convention. Known participants are partial evidence of audience and grant no disclosure authority.",
 } as const;
