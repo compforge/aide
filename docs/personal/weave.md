@@ -63,7 +63,9 @@ Weave Agent 判断关联价值，Controller 负责有界候选、扫描覆盖和
 
 ### 扫描与触发
 
-Weave 的 Reconcile 按周期或 domain Topic 数量压力选择有界候选，再触发 Weave Agent。默认 maxRoots=20、reviewIntervalMs=3600000、intervalMs=300000、batchSize=12，压力触发的调用间隔至少为 min(30000, intervalMs)。每轮最多分组一次。
+Reconcile 默认每 5 分钟检查一次。超过 `maxRoots`（默认 20）时，Weave 对现有 domain Topic 合并同类项。它优先读取未复核的 domain，每轮最多展示 12 个候选，只能调整 domain Topic。压力唤醒间隔至少为 `min(30000, intervalMs)`。
+
+当前挂靠满 2 小时后，周期检查可选中一个 Topic，包括域内子 Topic。Weave 只比较该 Topic 在其他 domain 的挂靠位置，也可确认保留；Chief 提交的跨域证据随候选提供。确认保留后结束该挂靠的两小时复核，换父后从新的 `status.parent.since` 重新计时。Chief Organize 负责同一 domain 内的 Topic 改挂。
 
 扫描进度按 Topic UID 保存明确判断时的候选版本、理由和检查时间；Note 单独变化不使已检查的版本失效。未检查的 Topic 优先，已变化的 Topic 按上次检查时间轮转；单个 Topic 的变化不重置其它进度。lastInputAt 只影响静默排序，不使已检查的认识失效。字符预算截掉的候选留给后续扫描。中断前成功提交的逐项决定可以回查，余下候选继续参与选单。检查期间认识发生变化的 Topic 会再次进入候选，离开 domain Topic 集合的记录被清理。
 

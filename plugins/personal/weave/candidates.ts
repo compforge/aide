@@ -11,6 +11,19 @@ function domainEntry(topic: TopicResource, qualify: boolean, path?: string) {
     path: path ?? "/topics/" + fsNameSegment(topicName(topic), qualify ? { ...topic, name: topic.metadata.name } : undefined) };
 }
 
+const PLACEMENT_REVIEW_DELAY_MS = 2 * 60 * 60_000;
+
+/** @spec One age-based review is due per recorded placement, two hours after attachment.
+ * @link docs/personal/weave.md#扫描与触发
+ * @case tests/weave.test.ts
+ */
+export function placementReviewDueAt(topic: TopicResource): string | undefined {
+  const since = topic.status.parent?.since;
+  if (!since || !topic.spec.parentRef || topic.spec.default || topic.metadata.deletionTimestamp) return;
+  const due = Date.parse(since) + PLACEMENT_REVIEW_DELAY_MS;
+  if (topic.status.weaveReview && Date.parse(topic.status.weaveReview.at) >= due) return;
+  return new Date(due).toISOString();
+}
 /** @why Review receipts depend on the candidate-view contract as well as Topic understanding.
  * Changing this contract invalidates old checks once, without repeatedly resetting scan progress.
  * @case tests/weave.test.ts

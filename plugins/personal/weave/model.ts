@@ -15,8 +15,13 @@ export const GroupSchema = z.object({
   if (group.parent !== undefined && (group.name || group.summary || group.people))
     ctx.addIssue({ code: "custom", message: "An existing parent retains its own name and understanding" });
 });
+export const WeaveReviewScopeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("domains") }).strict(),
+  z.object({ kind: z.literal("placement"), topicUid: z.string() }).strict(),
+]);
 export interface WeaveStatus extends LoopStatus {
   nextAt?: string;
   lastRunAt?: string;
+  review?: z.infer<typeof WeaveReviewScopeSchema>;
 }
 export type WeaveResource = Resource<Record<string, never>, WeaveStatus>;

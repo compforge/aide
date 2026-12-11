@@ -15,7 +15,7 @@ import { isInternalInput } from "../../input/model.ts";
 import { contentVersion } from "../../context-write.ts";
 import { notes } from "../../note/query.ts";
 import { topicPersons } from "../../topic/persons.ts";
-import { moveMaterial } from "../../topic/organize.ts";
+import { moveMaterial, moveTopicWithinDomain } from "../../topic/organize.ts";
 import type { Logger } from "pino";
 import { Type, type TSchema } from "typebox";
 import type { InputOrigin } from "../../input/model.ts";
@@ -53,6 +53,10 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
         log?.info({ topicUid: topic.metadata.uid, reason: args.reason }, "Topic approved for capacity reclamation");
         return result({ uid: updated.metadata.uid, eligibleWhenSafe: true });
       } }),
+    tool({ name: "move_topic", inputOrigins: ["aide:organize"], label: "Move a Topic within this domain",
+      description: "Move a child Topic to another parent in this domain. Read the child with read_node and supply its contentVersion. The subtree and its materials move together.",
+      parameters: Type.Object({ uid: Type.String(), parentUid: Type.String(), version: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }) }),
+      async execute(_id, args) { return report(await moveTopicWithinDomain(store.client, active(), args)); } }),
     tool({ name: "move_input", inputOrigins: ["aide:organize"], label: "Move Input", description: "Move an Input's current ownership within this tree. Finish any admitted assessment first. Facts, routing history and processing receipts remain intact.",
       parameters: Type.Object({ inputId: Type.String(), topicUid: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }) }),
       async execute(_id, args) { return report(await moveMaterial(store.client, active(), { ...args, id: args.inputId, kind: "Input" })); } }),
