@@ -48,8 +48,10 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
     const prepared = group.parent ? { writes: [], status: {} } : await prepareSummary(resources, parent, { maxChars, text: group.summary!, people: group.people });
     await commitStatus(resources, [
       ...prepared.writes,
-      ...children.map(resource => {
-        return { operation: "replace" as const, resource, spec: { ...resource.spec, parentRef: resourceRef(parent) },
+      ...children.map((resource, index) => {
+        const { parentRationale: _previous, ...spec } = resource.spec;
+        const { parentRationale } = group.topics[index]!;
+        return { operation: "replace" as const, resource, spec: { ...spec, parentRef: resourceRef(parent), ...(parentRationale && { parentRationale }) },
         status: { ...resource.status, placements: { ...resource.status.placements, [resource.metadata.uid]: {
           kind: "Topic", id: resource.spec.id, uid: resource.metadata.uid, ownerUid: parent.metadata.uid,
           reason: group.reason, evidenceId: resource.metadata.uid, fingerprint: digest([resource.metadata.uid, parent.metadata.uid, resource.metadata.resourceVersion]),

@@ -304,6 +304,12 @@ export class ResourceFilesystem {
     });
   }
 
+  private parentEdge(entry: FSEntry, rationale?: string) {
+    const parent = entry.parent.startsWith("@") ? this.entry(entry.parent.slice(1)) : undefined;
+    if (!parent || !this.visible(parent)) return { parentRef: null };
+    return { parentRef: parent.ref, ...(rationale && { parentRationale: rationale }) };
+  }
+
   stat(path: string, followLinks = false) {
     return this.storage.transaction(() => {
       const resolved = this.resolve(path);
@@ -314,9 +320,9 @@ export class ResourceFilesystem {
         const file = resolved.virtual.type === "file" && this.files(entry)[resolved.virtual.path];
         return { ...item, ...(file && { contentVersion: file.version }) };
       }
-      const metadata = this.access.readable?.(entry) === false ? undefined : this.load(entry).node.stat?.();
-      const parent = entry.parent.startsWith("@") ? this.entry(entry.parent.slice(1)) : undefined;
-      return { ...item, ...(metadata && { metadata }), resourceVersion: entry.resourceVersion, parentRef: parent && this.visible(parent) ? parent.ref : null };
+      const node = this.access.readable?.(entry) === false ? undefined : this.load(entry).node;
+      const metadata = node?.stat?.();
+      return { ...item, ...(metadata && { metadata }), resourceVersion: entry.resourceVersion, ...this.parentEdge(entry, node?.parentRationale) };
     });
   }
 
@@ -379,7 +385,7 @@ export class ResourceFilesystem {
       const value = projection ? projection.content : node.read(this.context);
       const text = typeof value === "string" ? value : JSON.stringify(value);
       if (text === undefined) throw new Error("FS read must return text or a JSON value");
-      return { ...(projection ? { contentVersion: projection.version } : {}), ref: entry.ref, parentRef: node.parentRef, name: entry.name, resourceVersion: resource.metadata.resourceVersion,
+      return { ...(projection ? { contentVersion: projection.version } : {}), ref: entry.ref, ...this.parentEdge(entry, node.parentRationale), name: entry.name, resourceVersion: resource.metadata.resourceVersion,
         text: text.slice(offset, offset + 8000), nextOffset: offset + 8000 < text.length ? offset + 8000 : null };
     });
   }

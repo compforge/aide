@@ -62,6 +62,7 @@ function summaryFiles(owner: TopicResource | WorkResource | PersonResource | Add
 
 export class TopicNode extends Node<TopicResource, SummaryWrite, ReturnType<typeof summary>> {
   constructor(r: TopicResource) { super(r, r.spec.parentRef ?? null, topicName(r)); }
+  get parentRationale() { return this.resource.spec.parentRationale; }
   get files() { return summaryFiles(this.resource); }
   read(store: FSReadContext) { return summary(store, this.resource); }
   searchText(store: FSReadContext) { return summaryText(store.resources, this.resource); }

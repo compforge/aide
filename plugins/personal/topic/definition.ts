@@ -16,7 +16,7 @@ import { guardContext } from "../context-write.ts";
 import { guardTopicOrganization } from "./organization.ts";
 import { requireTopic } from "./ownership.ts";
 import { ConditionsSchema } from "../conditions.ts";
-import { OrganizationSchema, PlacementSchema } from "../topic/ref.ts";
+import { OrganizationSchema, ParentRationaleSchema, PlacementSchema } from "../topic/ref.ts";
 import { digest } from "../identity.ts";
 import { AgentStatusSchema } from "../execution/session.ts";
 import { ContextFields } from "../context.ts";
@@ -37,6 +37,7 @@ import { understandingVersion } from "./tree.ts";
  * @link docs/personal/topic.md#默认主题
  */
 function validateDefault(resource: Readonly<TopicResource>, context: ResourceValidationContext, previous?: Readonly<TopicResource>) {
+  if (resource.spec.parentRationale && !resource.spec.parentRef) throw new Error("Topic parentRationale requires a parent");
   const gate = isRootTopic(resource);
   if ((gate && resource.metadata.namespace !== "v1") || gate !== (resource.spec.id === GATE_TOPIC_ID) || gate !== (resource.metadata.name === digest(GATE_TOPIC_ID)))
     throw new Error("Gate Topic identity is reserved for the system");
@@ -68,7 +69,7 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
   fs: { directories: topicDirectories, catalog: "topics", mountRoot: true, open: r => new TopicNode(r) },
   type: TOPIC_TYPE, indexVersion: 13,
   schema: { spec: z.object({ maxNotes: z.number().int().min(1).max(999).optional(), id: z.string(), address: AddressRefSchema.optional(), name: z.string().optional(), default: z.boolean().optional(),
-    people: PersonRefsSchema(1000).optional(), review: TopicReviewSchema.optional(), topicKey: z.string().min(1).max(500).optional(), parentRef: ResourceRefSchema.optional() }).strict(),
+    people: PersonRefsSchema(1000).optional(), review: TopicReviewSchema.optional(), topicKey: z.string().min(1).max(500).optional(), parentRef: ResourceRefSchema.optional(), parentRationale: ParentRationaleSchema.optional() }).strict(),
     status: z.object({ conditions: ConditionsSchema, organization: OrganizationSchema.optional(), receipts: z.array(z.object({ key: z.string(), responseId: z.string() }).strict()).default([]),
       weaveReview: z.object({ reason: z.string().trim().min(1).max(2000).optional(), version: z.string(), at: z.string().datetime() }).strict().optional(),
       placements: z.record(z.string(), PlacementSchema).optional(),

@@ -132,6 +132,43 @@ test("Work moves without changing objective, schedule or history, and running co
   await assert.rejects(moveMaterial(f.resources, f.root(), { kind: "Input", id: "busy", topicUid: outsider.metadata.uid, reason: "Cross tree" }), /outside/);
 });
 
+test("Chief can revise the current parent rationale without restarting the organization cooldown", async t => {
+  const f = await fixture(t), sibling = await f.child();
+  const child = await createChildTopic(f.resources, f.root(), { name: "Rollout", reason: "Split rollout tracking",
+    parentRationale: "  This domain owns release readiness  " }, "rollout");
+  assert.equal(child.spec.parentRationale, "This domain owns release readiness");
+  const original = await f.resources.patchStatus(child, { organization: { ...child.status.organization!, actorUid: "weave" } });
+  const edit = { uid: child.metadata.uid, parentUid: f.root().metadata.uid, reason: "Clarify scope", parentRationale: "Release readiness is tracked here" };
+  const ownerVersion = f.root().metadata.resourceVersion;
+  const revised = await moveTopic(f.resources, f.root(), edit);
+  assert.deepEqual(revised.status, original.status);
+  assert.equal(f.root().metadata.resourceVersion, ownerVersion);
+  assert.equal((await moveTopic(f.resources, f.root(), edit)).metadata.resourceVersion, revised.metadata.resourceVersion);
+  const dir = new NodeDirectory(f.aide.personal.store, "domain", f.root());
+  for (const result of [dir.stat("Rollout"), dir.read("Rollout")])
+    assert.equal("parentRationale" in result && result.parentRationale, edit.parentRationale);
+  assert.ok(!("parentRationale" in dir.ls(".").items.find(entry => entry.uid === child.metadata.uid)!));
+  await assert.rejects(moveTopic(f.resources, f.root(), { ...edit, parentUid: sibling.metadata.uid }), /cooling down/);
+  await f.resources.patchStatus(revised, { organization: child.status.organization });
+  const moved = await moveTopic(f.resources, f.root(), { ...edit, parentUid: sibling.metadata.uid, parentRationale: "Tracks rollout of this component" });
+  assert.equal(moved.spec.parentRationale, "Tracks rollout of this component");
+  const detached = await moveTopic(f.resources, f.root(), { uid: child.metadata.uid, parentUid: null, reason: "Now owns releases independently" });
+  assert.equal(detached.spec.parentRationale, undefined);
+  assert.equal(detached.spec.parentRef?.name, digest("gate"));
+});
+
+test("A Chief that lost its branch cannot revise the child's rationale", async t => {
+  const f = await fixture(t), parent = await f.child(), other = await f.aide.topics.ensure("another-domain");
+  const leaf = await createChildTopic(f.resources, f.root(), { name: "Leaf", parentUid: parent.metadata.uid, reason: "Track integration" }, "leaf");
+  const concurrent: ResourceClient = { ...f.resources, async commit(writes) {
+    await f.resources.replace(parent, { ...parent.spec, parentRef: resourceRef(other) }, parent.status);
+    return f.resources.commit(writes);
+  } };
+  await assert.rejects(moveTopic(concurrent, f.root(), { uid: leaf.metadata.uid, parentUid: parent.metadata.uid,
+    reason: "Clarify", parentRationale: "Old responsibility" }), { name: "ResourceVersionConflict" });
+  assert.equal(f.aide.topics.resource(leaf.spec.id)!.spec.parentRationale, undefined);
+});
+
 test("Detaching preserves a subtree, releases its root responsibility and prevents immediate Weave reversal", async t => {
   const f = await fixture(t), child = await f.child();
   await f.resources.patchStatus(child, { idleReviewCount: 3, reviewCheckedAt: new Date().toISOString() });

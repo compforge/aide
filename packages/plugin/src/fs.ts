@@ -35,6 +35,8 @@ export interface FSVirtualFile {
 export interface FSNode<W = unknown> {
   readonly name: string;
   readonly parentRef: ResourceOwnerReference | null;
+  /** Why this node currently belongs under its primary parent. */
+  readonly parentRationale?: string;
   readonly links?: readonly ResourceOwnerReference[];
   /** Optional owner-derived files. The Host indexes names and reads content on demand. */
   readonly files?: Readonly<Record<string, FSVirtualFile>>;

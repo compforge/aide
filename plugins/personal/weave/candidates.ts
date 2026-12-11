@@ -17,7 +17,8 @@ function domainEntry(topic: TopicResource, qualify: boolean) {
  */
 const REVIEW_CONTRACT = "topic-fs-v4";
 export function candidateVersion(topic: TopicResource) {
-  return createHash("sha256").update(JSON.stringify([REVIEW_CONTRACT, topic.spec.name, summaryVersion(topic), topic.status.organization])).digest("hex");
+  return createHash("sha256").update(JSON.stringify([REVIEW_CONTRACT, topic.spec.name, summaryVersion(topic), topic.status.organization,
+    ...(topic.spec.parentRationale ? [topic.spec.parentRef?.uid, topic.spec.parentRationale] : [])])).digest("hex");
 }
 /** @spec Discovery pages expose no grouping version; read_node supplies the reviewed Note-inclusive version.
  * @case tests/weave.test.ts
@@ -29,7 +30,7 @@ export function candidatePage(topics: readonly TopicResource[], limit: number, s
   return topicPage(topics, topic => {
     const content = summary(topic);
     return { ...domainEntry(topic, duplicates.has(topicName(topic))), reviewVersion: candidateVersion(topic), summary: content?.summary.slice(0, 1200) ?? "",
-      summaryUid: content?.summaryUid, summaryNote: previewNoteReference(content?.summaryNote), summaryNotes: previewSummaryParts(content?.summaryNotes, 1200),
+      parentRationale: topic.spec.parentRationale, summaryUid: content?.summaryUid, summaryNote: previewNoteReference(content?.summaryNote), summaryNotes: previewSummaryParts(content?.summaryNotes, 1200),
       lastInputAt: topic.status.lastInputAt, organization: topic.status.organization };
   }, 0, limit);
 }

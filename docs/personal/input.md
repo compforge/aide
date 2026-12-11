@@ -178,7 +178,7 @@ Input v1alpha6 使用 AddressRef 保存来源位置，并将内容归属和处�
 
 `status.topic` 是归属事实，沿 parent 链计算负责接单的 Topic 的成本为 O(h)。未领取 Input 的 `assess.topic` 是最终一致的负责人缓存，也是负责接单的 Topic 查询待办的索引键。Input Reconcile 在缓存为空或与当前负责人不同时修正；领取事务沿真实祖先链校验，拒绝过期负责人并持久化缓存失效，随后重新分派。
 
-每个 Topic 的接收 Reconcile 在固定周期及启动时检查祖先 UID/generation 指纹，发现变化后持久化 `assignmentRefresh`，通过 live 分页每轮最多检查 40 条直属未领取 Input，清空负责人后保存游标。指纹包含祖先 generation，连续移走又移回也会重新检查；中途再发生结构变化就按新指纹重开刷新。每个后代独立检查当前祖先链，不在 Watch 中执行子树扫描或一次性广播。parentRef/generation 本身是持久化的变化事实，漏掉通知也会由周期检查发现。
+每个 Topic 的接收 Reconcile 在固定周期及启动时检查祖先 UID/generation 指纹，发现变化后持久化 `assignmentRefresh`，通过 live 分页每轮最多检查 40 条直属未领取 Input，清空与当前 Chief 不符的负责人后保存游标。指纹包含祖先 generation，连续移走又移回也会重新检查；中途再发生结构变化就按新指纹重开刷新。每个后代独立检查当前祖先链，不在 Watch 中执行子树扫描或一次性广播。parentRef/generation 本身是持久化的变化事实，漏掉通知也会由周期检查发现。
 
 刷新进度使用 Topic CAS，失败页面可以重复；已领取和已完成 Input 排除在刷新集合之外。缓存清空触发 Input Watch，Topic 每轮也按直属 unassigned 索引修复最多 40 条缺失缓存，覆盖通知丢失。普通材料移动将挂载变化与未领取缓存失效一起提交；这样在 live 游标之前移入的待办也可通过 unassigned 索引恢复。分派收敛的及时性受 Topic 协调周期和待办规模影响。
 

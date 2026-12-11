@@ -95,9 +95,9 @@ test("Recursive FS queries respect link cycles, live visibility and a view's sea
   const spec = z.object({ parent: z.string().optional(), links: z.array(z.string()) });
   const groups: ResourceDefinition<z.infer<typeof spec>, {}> = { type, schema: { spec, status: z.object({}) },
     fs: { catalog: "groups", open: r => ({ name: r.metadata.name, parentRef: r.spec.parent ? ref(r.spec.parent) : null,
-      links: r.spec.links.map(ref), read: () => "private", searchText: () => "private" }) } };
+      parentRationale: r.spec.parent ? `belongs to ${r.spec.parent}` : undefined, links: r.spec.links.map(ref), read: () => "private", searchText: () => "private" }) } };
   store.register("example", [groups]);
-  for (const [name, parent, links] of [["a", undefined, ["b"]], ["b", "a", []], ["c", "b", []]] as const) {
+  for (const [name, parent, links] of [["a", undefined, ["b"]], ["b", "a", ["c"]], ["c", "b", []]] as const) {
     store.write(name, "example", { object: { ...type, metadata: { name, uid: name, namespace: "v1",
       creationTimestamp: new Date(0).toISOString(), resourceVersion: "1", generation: 1 }, spec: { parent, links: [...links] }, status: {} } });
   }
@@ -106,13 +106,24 @@ test("Recursive FS queries respect link cycles, live visibility and a view's sea
   const fs = new ResourceFilesystem(store, "example", ctx, { view: "limited", visible: e => e.ref.uid !== hidden,
     project: () => ({ read: () => ({ version: "public-1", content: "public" }) }) });
   const paths = fs.tree("/groups", { followLinks: true, depth: 5 }).items.map(i => i.path);
-  assert.deepEqual(paths, ["/groups", "/groups/a", "/groups/a/b", "/groups/a/b/a", "/groups/a/b/c"]);
-  assert.deepEqual(fs.find("/groups", { entryType: "symlink" }).items.map(i => i.target?.uid), ["a"]);
+  assert.deepEqual(paths, ["/groups", "/groups/a", "/groups/a/b", "/groups/a/b/a", "/groups/a/b/c", "/groups/a/b/c/b"]);
+  assert.deepEqual(fs.find("/groups", { entryType: "symlink" }).items.map(i => i.target?.uid), ["a", "b"]);
   assert.equal(fs.read("/groups/a").text, "public");
+  // A visible working directory can have a hidden primary parent.
+  const fromB = new ResourceFilesystem(store, "example", ctx, { cwd: ref("b"), visible: e => e.ref.uid !== hidden });
+  for (const item of [fromB.stat("c"), fromB.read("c")]) assert.equal("parentRationale" in item && item.parentRationale, "belongs to b");
+  const alias = fromB.stat("a");
+  assert.equal(alias.entryType, "symlink");
+  assert.ok(!("parentRationale" in alias));
+  const fromChild = new ResourceFilesystem(store, "example", ctx, { cwd: ref("c"), visible: e => e.ref.uid !== hidden });
+  assert.ok(!("parentRationale" in fromChild.stat("b")));
+  for (const result of [fromChild.stat("b", true), fromChild.read("b")])
+    assert.equal("parentRationale" in result && result.parentRationale, "belongs to a");
   assert.equal(fs.rg("/groups", "private").items.length, 0);
   const first = fs.tree("/groups", { limit: 3, depth: 5 });
   assert.ok(first.next);
   hidden = "b";
+  for (const item of [fromChild.stat("."), fromChild.read(".")]) assert.ok(!("parentRationale" in item));
   assert.throws(() => fs.tree("/groups", { after: first.next!, depth: 5 }), /unavailable/);
   assert.deepEqual(fs.tree("/groups").items.map(i => i.name), ["groups", "a"]);
 });

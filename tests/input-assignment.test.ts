@@ -118,6 +118,17 @@ test("Missing assignment triggers only the Input watch and is repaired even when
   assert.equal(f.aide.topics.inputStore.get("deep")!.status.assess!.topic!.uid, f.root.metadata.uid);
 });
 
+test("Revising a parent rationale retains pending Input assignments through periodic reconciliation", async t => {
+  const f = await fixture(t);
+  await f.input("pending");
+  await reconcileAssignments(f.context, f.read(f.child));
+  const before = f.aide.topics.inputStore.get("pending")!;
+  const child = f.read(f.child);
+  await f.resources.replace(child, { ...child.spec, parentRationale: "Handles delivery questions for this domain" }, child.status);
+  await reconcileAssignments(f.context, f.read(f.child));
+  assert.equal(f.aide.topics.inputStore.get("pending")!.metadata.resourceVersion, before.metadata.resourceVersion);
+});
+
 test("Periodic direct reconciliation notices ancestor moves, including an A-B-A move between checks", async t => {
   const f = await fixture(t); await f.input("deep");
   await reconcileAssignments(f.context, f.read(f.child));

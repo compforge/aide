@@ -7,14 +7,14 @@ import { digest } from "../identity.ts";
 /** @spec Only parentRef stores hierarchy. Grouping preserves current Input ownership; explicit material moves change status.topic.
  * @link docs/personal/topic.md
  */
-export function topicPath(all: readonly TopicResource[], leaf: TopicResource): TopicResource[] {
+export function topicPath(all: readonly TopicResource[], leaf: TopicResource, throughUid?: string): TopicResource[] {
   const path: TopicResource[] = [];
   let current: TopicResource | undefined = leaf;
   while (current) {
     if (current.metadata.deletionTimestamp || path.some(t => t.metadata.uid === current!.metadata.uid)) throw new Error("Topic path unavailable");
     path.push(current);
     const parent: TopicSpec["parentRef"] = current.spec.parentRef;
-    if (!parent) break;
+    if (!parent || current.metadata.uid === throughUid) break;
     current = all.find(t => t.metadata.uid === parent.uid && t.metadata.name === parent.name);
     if (!current) throw new Error("Topic parent no longer exists");
   }
@@ -62,11 +62,16 @@ export async function readTopicSubtree(resources: ResourceReader, ref: ResourceR
   return topics;
 }
 
-/** Version the Topic summary separately from the knowledge used for Weave and reclamation. */
+/** Reclamation depends on knowledge. Weave also considers the current parent relationship. */
 export const summaryVersion = (topic: TopicResource): string =>
   createHash("sha256").update(topic.status.summaryRevision ?? "").digest("hex");
-export const understandingVersion = (topic: TopicResource, notes: readonly import("../note/model.ts").Note[] = []): string =>
+export const knowledgeVersion = (topic: TopicResource, notes: readonly import("../note/model.ts").Note[] = []): string =>
   createHash("sha256").update(JSON.stringify([topic.status.summaryRevision ?? "", notes.map(n => [n.uid, n.version])])).digest("hex");
+
+export function understandingVersion(topic: TopicResource, notes: readonly import("../note/model.ts").Note[] = []) {
+  const knowledge = knowledgeVersion(topic, notes);
+  return topic.spec.parentRationale ? digest([knowledge, topic.spec.parentRef?.uid, topic.spec.parentRationale]) : knowledge;
+}
 
 /** @spec Source identity is reusable; Topic identity is new after expiry. Uniqueness is checked in the storage transaction.
  * @spec A source name initializes a new Topic; later messages never rename an existing Topic or its Weave parent.

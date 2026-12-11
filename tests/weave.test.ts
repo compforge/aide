@@ -66,6 +66,29 @@ function fixture(t: { after(fn: () => Promise<void>): void }) {
   return { keep, aide, resources, context, weave, initialize, refresh, group, input, reviewed, mark };
 }
 
+test("Grouping preserves each child's own rationale and fences a previously read placement", async t => {
+  const f = fixture(t); await f.initialize();
+  const a = await f.aide.topics.ensure("chat"), b = await f.aide.topics.ensure("repo"), domain = await f.aide.topics.ensure("delivery");
+  const parent = await f.resources.replace(domain, { ...domain.spec, parentRationale: "Owns delivery across product teams" }, domain.status);
+  const current = await f.resources.replace(a, { ...a.spec, parentRationale: "Previously coordinated a different launch" }, a.status);
+  const group = { parent: { uid: parent.metadata.uid, version: understandingVersion(parent) }, reason: "Coordinate the same launch",
+    topics: [{ uid: a.metadata.uid, version: understandingVersion(a), parentRationale: "The chat coordinates this launch" },
+      { uid: b.metadata.uid, version: understandingVersion(b), parentRationale: "The repo implements the release checks" }] };
+  const weave = await f.weave();
+  await assert.rejects(keepDomain(f.resources, weave, a.metadata.uid, candidateVersion(a), "Independent"), /candidate changed/);
+  await assert.rejects(groupTopics(f.resources, weave, group, 4000), /understanding changed/);
+  group.topics[0]!.version = understandingVersion(current);
+  await groupTopics(f.resources, weave, group, 4000);
+  for (const [index, topic] of [a, b].entries()) {
+    const updated = f.refresh(topic);
+    assert.equal(updated.spec.parentRef?.uid, parent.metadata.uid);
+    assert.equal(updated.spec.parentRationale, group.topics[index]!.parentRationale);
+    assert.equal(updated.status.organization?.reason, group.reason);
+  }
+  assert.equal(f.refresh(parent).spec.parentRationale, parent.spec.parentRationale);
+  assert.equal(f.refresh(parent).status.organization?.reason, group.reason);
+});
+
 test("Weave reparents a running Chief immediately; materials and old Work stay while new Work belongs to the new root", async t => {
   const f = fixture(t); await f.initialize();
   const first = await f.input("first", "source:a");

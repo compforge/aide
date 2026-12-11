@@ -4,7 +4,7 @@ import { ensureGateTopic } from "./root.ts";
 import { isDomainTopic } from "./boundary.ts";
 import { commitStatus } from "../status.ts";
 import { ORGANIZATION_COOLDOWN_MS } from "../weave/config.ts";
-import { OrganizationSchema } from "./ref.ts";
+import { OrganizationSchema, ParentRationaleSchema } from "./ref.ts";
 import { z } from "zod";
 import type { ResourceClient } from "@compforge/aide-plugin";
 import { digest } from "../identity.ts";
@@ -12,7 +12,7 @@ import { INPUT_TYPE, type InputSpec, type InputStatus } from "../input/model.ts"
 import { resourceRef } from "../input/state.ts";
 import { DELEGATED_WORK_TYPES, type WorkResource } from "../work/resources.ts";
 import { TOPIC_TYPE, type TopicResource } from "./model.ts";
-import { readTopicSubtree } from "./tree.ts";
+import { readTopicSubtree, topicPath } from "./tree.ts";
 import { readProcessingScope } from "./scope.ts";
 
 const reasonSchema = z.string().trim().min(1).max(2000);
@@ -28,7 +28,7 @@ async function scope(resources: ResourceClient, actor: TopicResource) {
     throw new Error("Organization requires the active domain Chief");
   return { root, topics };
 }
-export async function createChildTopic(resources: ResourceClient, actor: TopicResource, args: { parentUid?: string; name: string; reason: string }, callId: string) {
+export async function createChildTopic(resources: ResourceClient, actor: TopicResource, args: { parentUid?: string; name: string; reason: string; parentRationale?: string }, callId: string) {
   const { root, topics } = await scope(resources, actor);
   const parent = topics.find(t => t.metadata.uid === (args.parentUid ?? root.metadata.uid));
   if (!parent) throw new Error("Child parent is unavailable");
@@ -38,9 +38,11 @@ export async function createChildTopic(resources: ResourceClient, actor: TopicRe
     if (!topics.some(t => t.metadata.uid === existing.metadata.uid)) throw new Error("Created Topic has moved; reread the tree");
     return existing;
   }
+  const parentRationale = ParentRationaleSchema.optional().parse(args.parentRationale);
   const organization = OrganizationSchema.parse({ at: new Date().toISOString(), reason: args.reason, actorUid: root.metadata.uid, executionId: root.status.execution!.id, toUid: parent.metadata.uid });
   await commitStatus(resources, [{ operation: "create", type: TOPIC_TYPE, name,
-    spec: { id, name: z.string().trim().min(1).max(200).parse(args.name), parentRef: resourceRef(parent) },
+    spec: { id, name: z.string().trim().min(1).max(200).parse(args.name), parentRef: resourceRef(parent),
+      ...(parentRationale && { parentRationale }) },
     status: { receipts: [], organization } }]);
   return (await resources.get<TopicResource["spec"], TopicResource["status"]>({ ...TOPIC_TYPE, namespace: "v1", name }))!;
 }
@@ -65,23 +67,34 @@ export async function moveMaterial(resources: ResourceClient, actor: TopicResour
   ]);
   return (await resources.get<InputSpec | WorkResource["spec"], InputStatus | WorkResource["status"]>(resourceRef(material)))!;
 }
-export async function moveTopic(resources: ResourceClient, actor: TopicResource, args: { uid: string; parentUid: string | null; reason: string }) {
+export async function moveTopic(resources: ResourceClient, actor: TopicResource, args: { uid: string; parentUid: string | null; reason: string; parentRationale?: string }) {
   const { root, topics } = await scope(resources, actor);
   const topic = topics.find(t => t.metadata.uid === args.uid);
   const parent = args.parentUid ? topics.find(t => t.metadata.uid === args.parentUid) : undefined;
   if (!topic || topic.metadata.uid === root.metadata.uid || topic.spec.default) throw new Error("Only a descendant may move or become independent");
   if (args.parentUid && !parent) throw new Error("Parent is outside this root");
-  if (topic.spec.parentRef?.uid === parent?.metadata.uid) return topic;
+  const parentRationale = ParentRationaleSchema.optional().parse(args.parentRationale);
+  if (parent && topic.spec.parentRef?.uid === parent.metadata.uid) {
+    if (parentRationale === undefined || parentRationale === topic.spec.parentRationale) return topic;
+    // Fence the active Chief and the path it owns without recording a responsibility handoff.
+    const ancestors = topicPath(topics, parent, root.metadata.uid);
+    const [updated] = await resources.commit([
+      { operation: "replace", resource: topic, spec: { ...topic.spec, parentRationale }, status: topic.status },
+      ...ancestors.map(resource => ({ operation: "patch" as const, resource, patch: { type: "json" as const, value: [] },
+        options: { resourceVersion: resource.metadata.resourceVersion } })),
+    ]);
+    return updated as TopicResource;
+  }
   if (topic.status.organization && topic.status.organization.actorUid !== root.metadata.uid
     && Date.parse(topic.status.organization.at) + ORGANIZATION_COOLDOWN_MS > Date.now())
     throw new Error("Topic organization is cooling down; review its recorded reason before reversing");
   const subtree = await readTopicSubtree(resources, resourceRef(topic));
   if (subtree.some(t => t.metadata.uid === parent?.metadata.uid)) throw new Error("Topic parent cycle");
-  const { parentRef: _, ...spec } = topic.spec;
+  const { parentRationale: _oldRationale, ...spec } = topic.spec;
   const organization = OrganizationSchema.parse({ at: new Date().toISOString(), reason: reasonSchema.parse(args.reason), actorUid: root.metadata.uid, executionId: root.status.execution!.id,
     fromUid: topic.spec.parentRef?.uid, ...(parent ? { toUid: parent.metadata.uid } : {}) });
   await commitStatus(resources, [
-    { operation: "replace", resource: topic, spec: { ...spec, parentRef: resourceRef(parent ?? await ensureGateTopic(resources)) },
+    { operation: "replace", resource: topic, spec: { ...spec, parentRef: resourceRef(parent ?? await ensureGateTopic(resources)), ...(parentRationale && { parentRationale }) },
       status: { ...topic.status, organization, reviewCheckedAt: null, idleReviewCount: 0, idleReviewReset: null, idleSince: organization.at,
         ...changedTree(topic.status, organization.at) } },
     // Notify the old root of changed responsibility and reject admissions prepared against its previous tree.
