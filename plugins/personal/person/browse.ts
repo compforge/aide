@@ -21,6 +21,7 @@ const order = "known DESC, id ASC, uid ASC";
  * @spec Search and understanding-first ordering precede SQL paging. Only configured identities establish pinned Me entries.
  * @spec Pinned entries do not consume the page quota or total; lists never load full profiles or touch retention times.
  * @spec Understanding-first ranking reads summary membership, while summary text and presentation fields are read only after page selection.
+ * @why Seek Person rows by kind before decoding profiles or checking summary membership.
  * @link docs/channel/web.md#人物导航与编辑
  */
 export function browsePersons(storage: ResourceStorage, marks: Me, query: PersonBrowseQuery = {}) {
@@ -33,7 +34,7 @@ export function browsePersons(storage: ResourceStorage, marks: Me, query: Person
       ON json_extract(identity.value, '$.provider') = json_extract(mark.value, '$.provider')
       AND json_extract(identity.value, '$.scope') = json_extract(mark.value, '$.scope')
       AND json_extract(identity.value, '$.id') = json_extract(mark.value, '$.id')) AS isMe
-    FROM resources WHERE scope = 'personal' AND kind = 'aide.dev/Person'
+    FROM resources INDEXED BY resource_kind WHERE scope = 'personal' AND kind = 'aide.dev/Person'
       AND ${field("metadata.namespace")} = 'v1' AND ${field("metadata.deletionTimestamp")} IS NULL),
     matches AS (SELECT * FROM people WHERE ${clauses.join(" AND ")})`;
   const map = (row: Record<string, unknown>): PersonListItem => ({ id: row.id as string, uid: row.uid as string, version: row.version as string,

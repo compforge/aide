@@ -31,6 +31,7 @@ const scope = `scope = 'personal' AND kind = 'aide.dev/Input' AND ${field("apiVe
 /**
  * @spec Filter before paging, newest first with a stable key tie-breaker. Browsing does not refresh retention access times.
  * @spec Processing completion requires route and every assigned consumer receipt; it never implies a reply or Work completion.
+ * @why Count and page by kind before applying JSON predicates. The kind index also supplies creation-time order.
  * @link docs/personal/input.md
  */
 export function browseInputs(store: InputStore, query: InputBrowseQuery = {}) {
@@ -48,10 +49,10 @@ export function browseInputs(store: InputStore, query: InputBrowseQuery = {}) {
   }
   const where = clauses.join(" AND ");
   return store.storage.transaction(() => {
-    const total = Number(store.storage.db.prepare(`SELECT count(*) AS count FROM resources WHERE ${where}`).get(...args)!.count);
+    const total = Number(store.storage.db.prepare(`SELECT count(*) AS count FROM resources INDEXED BY resource_kind WHERE ${where}`).get(...args)!.count);
     const bounds = pageBounds(total, size, query.page);
     const rows = store.storage.db.prepare(`SELECT data, ${connector} AS connector, ${completed} AS completed, ${failed} AS failed, ${errors} AS errors
-      FROM resources WHERE ${where} ORDER BY created DESC, key DESC LIMIT ? OFFSET ?`).all(...args, size, (bounds.page - 1) * size);
+      FROM resources INDEXED BY resource_kind WHERE ${where} ORDER BY created DESC, key DESC LIMIT ? OFFSET ?`).all(...args, size, (bounds.page - 1) * size);
     return { ...bounds, items: rows.map(row => ({
       input: store.storage.decode("personal", row.data as string).object as Resource<InputSpec, InputStatus>,
       connector: row.connector as string, state: row.completed ? "completed" as const : row.failed ? "failed" as const : "pending" as const, errors: Boolean(row.errors),
