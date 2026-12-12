@@ -64,7 +64,7 @@ plugins:
 配置 key 是 Connector 名称，config.host 是访问地址，config.forge 可覆盖业务身份。GitHub 的 GITHUB_TOKEN / GH_TOKEN 和 GitLab 的 GITLAB_TOKEN 优先于 config.token。启用的 Forge 缺少凭证时会在创建时报错。
 凭证决定可访问范围，author 显式决定 PR 作者。
 `connectors.<名称>.config.me.username` 显式标记本人账号；GitHub、GitLab 及提供相同公开 metadata 的 Forge Connector 都可使用。
-Host 将其映射为 `{ provider, scope: forge, id: username }`，与 Web、Lark、Meego 的本人身份汇总到同一个 Person。
+Host 将其映射为 `{ provider, scope: forge, id: username }`，与 Web、Lark 等渠道的本人身份汇总到同一个 Person。
 省略 me 不会从 token、执行账号或 Source 的 author 筛选推断本人；相同用户名在不同平台或 Forge 范围内仍是不同身份。
 PullRequest 策略选择 repositories 引用或 forge 账号范围之一；每种 Source 的 id 唯一，
 一个 Forge 配置一个 RepositorySource，同一 Forge/author 只使用一条 PR 发现策略，避免重叠观察。
@@ -153,4 +153,4 @@ tests/repository-source.test.ts 覆盖分页恢复、缓存复用、刷新失败
 范围退出，以及真实 Runner IPC→RepositorySource→PullRequestSource→Input→Route→Chief 链路。
 tests/pull-request-source.test.ts 覆盖合并接纳、冻结计划恢复、退出排空、历史去重及跨 Forge 故障隔离。
 tests/forge.test.ts 与 tests/plugin-runner.test.ts 覆盖两平台仓库分页、公共事实序列化、限流提示和插件 IPC。
-上述验证使用平台替身；真实 Codebase/GitHub 账号的枚举覆盖与部署效果需另行验收。
+上述验证使用平台替身；真实代码托管平台账号的枚举覆盖与部署效果需另行验收。

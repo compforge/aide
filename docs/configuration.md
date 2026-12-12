@@ -251,7 +251,7 @@ aide harness sync routine
 
 启动只读取同步成功的包；缺包、声明改变、无 skills 或 skill 元数据无效时报错。
 同步中断后须重新同步，不继续使用半更新状态。对话创建和模型调用不会触发安装或更新。
-同步包不会安装 ascli 等业务 CLI；它们及凭证由运行环境独立提供。
+包同步只安装声明的包。Skill 依赖的外部 CLI 和凭证由运行环境提供。
 
 环境配置见 [Connector](connector/README.md)，Chief 的角色、工具和会话行为见 [Chief](personal/chief.md)。
 

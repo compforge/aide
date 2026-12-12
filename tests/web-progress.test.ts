@@ -358,10 +358,10 @@ test("Source receipts expose original evidence before processing and remain visi
   const store = aide.personal.topics;
   await assert.rejects(store.submit("missing-origin", { origin: "source", text: "缺少来源身份" } as InputSpec), /originId/);
   assert.equal(store.inputStore.get("missing-origin"), undefined);
-  const observation = { type: "workload.changed", environment: "test", namespace: "vke-system", changes: [
-    { before: { kind: "Deployment", name: "sandbox-server", generation: 1129 }, after: { kind: "Deployment", name: "sandbox-server", generation: 1130 } },
+  const observation = { type: "workload.changed", environment: "test", namespace: "library", changes: [
+    { before: { kind: "Deployment", name: "catalog-api", generation: 12 }, after: { kind: "Deployment", name: "catalog-api", generation: 13 } },
   ] };
-  await seedInput(store, "environment", { topicId: "inbox", origin: "source", originId: SOURCES.environments.id, text: "test / vke-system：Deployment sandbox-server generation 1129 → 1130", observation }, { phase: "done", result: { summary: "No delegated work" } });
+  await seedInput(store, "environment", { topicId: "inbox", origin: "source", originId: SOURCES.environments.id, text: "test / library：Deployment catalog-api generation 12 → 13", observation }, { phase: "done", result: { summary: "No delegated work" } });
   await seedInput(store, "mention", { topicId: "inbox", origin: "source", originId: SOURCES.lark.id, text: "Lark 群内 @：请确认发布窗口", observation: {
     provider: "lark", kind: "mention", message: { id: "om_example", content: "请确认发布窗口" }, context: { messages: [{ content: "完整上下文" }] },
   } });
@@ -377,7 +377,7 @@ test("Source receipts expose original evidence before processing and remain visi
   assert.equal(environment.icon, SOURCES.environments.icon);
   assert.equal(environment.label, SOURCES.environments.label);
   assert.equal(environment.status, "done", "Historical facts stay visible after their invocation completes");
-  assert.match(environment.content, /Deployment sandbox-server/);
+  assert.match(environment.content, /Deployment catalog-api/);
   assert.doesNotMatch(JSON.stringify(environment), /snapshotEvidence/);
   assert.deepEqual(aide.topics.inputStore.get("environment")!.spec.observation, observation);
   const mention = receipts.find((block) => block.inputId === "mention")!;

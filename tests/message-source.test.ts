@@ -544,7 +544,7 @@ test("Real Runner shares Lark chat topics across Source and Channel without infe
 test("Group speech from explicit Me identities is independently discovered with stable topic affinity", async t => {
   const f = fixture(t, watch({ personIds: ["ou_human", "ou_second"] }), "sent");
   const mine = message("om_config", { sender: { id: "ou_human", type: "user" }, mentions: ["ou_colleague"],
-    content: "@colleague Please update workspaceSync.trustedDownloadHosts" });
+    content: "@colleague Please update reminders.maxRetries" });
   const plain = message("om_plain", { sender: { id: "ou_second", type: "user" }, mentions: [] });
   const threaded = message("om_threaded", { ...mine, id: "om_threaded", threadId: "omt_topic" });
   f.incoming(async query => {

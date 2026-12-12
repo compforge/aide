@@ -189,12 +189,12 @@ test("Lark chat names use the existing SDK client and timeout", async t => {
   Lark.defaultHttpInstance.defaults.adapter = async config => {
     assert.equal(config.timeout, 15_000);
     const data = config.url?.includes("tenant_access_token") ? { code: 0, tenant_access_token: "fixture", expire: 7200 }
-      : (requests.push(config.url!), { code, data: { name: "沙箱支持群" } });
+      : (requests.push(config.url!), { code, data: { name: "读者交流群" } });
     return { data, status: 200, statusText: "OK", headers: {}, config };
   };
   const transport = larkTransport({ appId: "cli_names_sdk", appSecret: "fixture" }, log);
   t.after(() => transport.close());
-  assert.equal(await transport.chatName("oc_group"), "沙箱支持群");
+  assert.equal(await transport.chatName("oc_group"), "读者交流群");
   assert.ok(requests[0]!.endsWith("/im/v1/chats/oc_group"));
   code = 99991672;
   await assert.rejects(transport.chatName("oc_group"), /99991672/);

@@ -40,19 +40,53 @@ Host 和 Runner 不互相导入实现。跨进程消息放在 `src/protocol/`，
 
 ## 代码地图
 
-| 入口 | 用途 |
-| --- | --- |
-| `src/main.ts`、`src/app.ts` | 启动与装配 ApplicationRuntime、Personal、Channel 和 Harness |
-| `src/host/`、`src/runner/` | 宿主资源与执行服务、插件运行和调度 |
-| `src/plugin/`、`src/reconcile/`、`src/protocol/`、`packages/plugin/` | 共享插件能力、调度机制、进程间协议与公共接口 |
-| `plugins/personal/plugin.ts`、`definitions.ts`、`aide.ts` | Personal 的 Runner 注册、资源定义和 Host 服务装配 |
-| `plugins/personal/` 下的 `input/`、`batch/`、`route/`、`secretary/`、`chief/` | 输入归属、批次、选单、接纳与办理 |
-| `plugins/personal/` 下的 `topic/`、`node/`、`weave/`、`note/`、`person/`、`address/` | 主题树、目录视图、关系调整和对象认识 |
-| `plugins/personal/` 下的 `work/`、`task/`、`routine/`、`ongoing/`、`output/` | 后续责任、回报与投递 |
-| `src/channel/`、`connectors/`、`plugins/personal/source/` | 对话、外部操作与持续观察 |
-| `agents/pi/`、`src/host/harness/`、`plugins/personal/execution/` | Pi 适配、通用执行能力与业务调用 |
-| `src/api/`、`src/web/`、`cli/` | Web 子进程、按页面组织的前端与独立 CLI |
-| `tests/`、`scripts/` | 契约测试、集成场景、回放和运维脚本 |
+```text
+aide/
+├── src/                       # 通用运行时与应用入口
+│   ├── main.ts                # 进程启动、配置与命令行参数
+│   ├── app.ts                 # 装配 ApplicationRuntime、Personal、Channel 和 Harness
+│   ├── host/                  # 资源存储、事务、外部连接与执行现场
+│   │   └── harness/           # Agent 执行、取消与会话恢复
+│   ├── runner/                # 加载插件，运行 Controller 和 Watch
+│   ├── plugin/                # Host 与 Runner 共享的插件能力
+│   ├── reconcile/             # 协调队列、定时与容量控制
+│   ├── protocol/              # 进程间通信协议
+│   ├── channel/               # 对话接入、回复与投递
+│   ├── api/                   # Web 子进程、HTTP 与 SSE
+│   └── web/                   # 按页面组织的前端
+├── plugins/personal/          # 个人助理的业务模型与协作规则
+│   ├── plugin.ts              # 在 Runner 注册角色与协调器
+│   ├── definitions.ts         # 组装资源定义
+│   ├── aide.ts                # 装配 Host 侧业务服务
+│   ├── source/                # 持续观察外部变化
+│   ├── input/                 # 输入事实、分派与办理回执
+│   ├── route/                 # 确定 Input 的 Topic
+│   ├── batch/                 # Deferred Input 批次
+│   ├── secretary/             # 选单、合批与维护调度
+│   ├── chief/                 # 接纳与办理、角色提示词与工具
+│   ├── topic/                 # 主题树、责任范围与生命周期
+│   ├── node/                  # Personal FS 视图、挂靠与评论
+│   ├── weave/                 # 跨域关系复核与子树调整
+│   ├── note/                  # 事实、方法与 Summary
+│   ├── person/                # 人物身份与认识
+│   ├── address/               # 沟通场合、参与者与禁言策略
+│   ├── work/                  # 共享工作模型、查询与交接
+│   ├── task/                  # 一次性目标
+│   ├── routine/               # 循环职责
+│   ├── ongoing/               # 持续跟进的事项
+│   ├── output/                # 沟通意图、披露检查与送达回执
+│   ├── execution/             # 跨角色共享的调用与执行收尾
+│   └── observation/           # 业务执行证据与用量
+├── agents/pi/                 # Pi 适配、原生会话与工具
+├── connectors/                # 外部系统连接与操作
+├── packages/                  # 公共包
+│   ├── common/                # 共享错误契约
+│   ├── connector/             # Connector 接口
+│   └── plugin/                # Plugin、Resource 与 Controller 接口
+├── cli/                       # 独立的 Go 客户端 aidecli
+├── tests/                     # 契约测试与集成场景
+└── scripts/                   # 回放与运维脚本
+```
 
 ## 开发约定
 

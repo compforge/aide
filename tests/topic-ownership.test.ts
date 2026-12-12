@@ -349,24 +349,24 @@ test("Moving unclaimed material invalidates its processing cache atomically", as
   assert.equal(f.aide.topics.inputStore.query("unassigned", child.metadata.uid).length, 1);
 });
 
-test("Curate files a cloud-app finding once and the destination Chief resumes the same source subtree", async t => {
+test("Curate files a placement finding once and the destination Chief resumes the same source subtree", async t => {
   const f = await fixture(t);
   const { listInternalCandidates } = await import("../plugins/personal/secretary/reconcile.ts");
   const { topicPolicy } = await import("../plugins/personal/topic/config.ts");
   const { routeByRules } = await import("../plugins/personal/route/rules.ts");
   const { ORGANIZATION_COOLDOWN_MS } = await import("../plugins/personal/weave/config.ts");
   const context = { resources: f.resources, logger, instance: { config: {} } } as unknown as import("@compforge/aide-plugin").PluginContext;
-  const source = await ensureSourceTopic(f.resources, "cloud-app", "Workplace collaboration");
+  const source = await ensureSourceTopic(f.resources, "project-chat", "Project chat");
   const misplaced = await f.resources.replace(source, source.spec, { ...source.status, move: { parentRef: resourceRef(f.root()) } });
   const read = () => f.aide.topics.resource(source.spec.id)!;
-  const january = await f.aide.topics.submit("january-business", { origin: "source", originId: "fixture", topicKey: "cloud-app", text: "January: the group supports the existing business" });
+  const january = await f.aide.topics.submit("january-business", { origin: "source", originId: "fixture", topicKey: "project-chat", text: "January: the group reviews book suggestions" });
   await routeByRules(context, january);
   const historical = f.aide.topics.inputStore.get(january.metadata.name)!;
   assert.equal(historical.status.topic?.uid, source.metadata.uid);
-  const evidence = await f.aide.topics.submit("workplace-design", { origin: "source", originId: "fixture", topicKey: "cloud-app", text: "From February the group owns workplace design" });
+  const evidence = await f.aide.topics.submit("catalog-release", { origin: "source", originId: "fixture", topicKey: "project-chat", text: "From February the group manages catalog releases" });
   await routeByRules(context, evidence);
   const finding = { kind: "Topic" as const, id: source.metadata.uid, evidenceId: evidence.metadata.name,
-    reason: "The collaboration flow uses cloud-app workbench design", target: "AgentSphere workbench" };
+    reason: "The group now coordinates releases of the library catalog", target: "Library catalog" };
   const submit = () => f.aide.comment({ kind: "Topic", id: source.spec.id, uid: source.metadata.uid }, finding.reason, "placement", "move");
   const request = await submit();
   assert.ok(request);
@@ -374,7 +374,7 @@ test("Curate files a cloud-app finding once and the destination Chief resumes th
   const agenda = await listInternalCandidates(context, f.root(), topicPolicy(), false);
   assert.deepEqual(read().status.move, misplaced.status.move);
   assert.equal(agenda.candidates.length, 0);
-  const destination = await f.aide.topics.ensure("AgentSphere");
+  const destination = await f.aide.topics.ensure("Library");
   const weave = await f.resources.create(WEAVE_TYPE, { name: "global", spec: {}, status: {} });
   const { NOTE_TYPE, noteVersion, SubjectSchema } = await import("../plugins/personal/note/model.ts");
   const { moveNote } = await import("../plugins/personal/note/operations.ts");
@@ -398,9 +398,9 @@ test("Curate files a cloud-app finding once and the destination Chief resumes th
   assert.equal(commentsFor(f.aide.topics.resources, source.metadata.uid)[0]?.id, request.commentId);
   assert.deepEqual(await f.resources.get(resourceRef(draft)), note);
   assert.deepEqual(await f.resources.get(resourceRef(filed)), filed);
-  const input = await f.aide.topics.submit("next-collaboration", { origin: "source", originId: "fixture", topicKey: "cloud-app", text: "The collaboration change shipped" });
+  const input = await f.aide.topics.submit("next-release", { origin: "source", originId: "fixture", topicKey: "project-chat", text: "The new catalog shipped" });
   await routeByRules(context, input);
-  const routed = f.aide.topics.inputStore.get("next-collaboration")!;
+  const routed = f.aide.topics.inputStore.get("next-release")!;
   assert.equal(routed.status.topic?.uid, source.metadata.uid);
   assert.equal(routed.status.assess?.topic?.uid, destination.metadata.uid);
   const prior = f.aide.topics.inputStore.get(january.metadata.name)!;

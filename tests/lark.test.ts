@@ -175,7 +175,7 @@ test("Lark accepts exact bot mentions, strips SDK placeholders, isolates chats a
   }, home, [], home, "cli_group"), log);
   const { transport, sent } = fakeTransport({ openId: "ou_aide", name: "Aide" });
   const lookups: string[] = [];
-  transport.chatName = async chatId => { lookups.push(chatId); return chatId === "oc_group" ? "沙箱支持群" : "另一支持群"; };
+  transport.chatName = async chatId => { lookups.push(chatId); return chatId === "oc_group" ? "读者交流群" : "另一支持群"; };
   transportFixture(aide);
   let channel = new LarkChannel(home, "cli_group", aide, transport, log);
   t.after(async () => { await channel.close(); await aide.close(); rmSync(home, { recursive: true, force: true }); });
@@ -201,9 +201,9 @@ test("Lark accepts exact bot mentions, strips SDK placeholders, isolates chats a
   assert.equal(prompts.length, 3);
   assert.deepEqual(lookups, ["oc_group", "oc_other_group"]);
   const namedTopic = aide.topics.byKey("lark:oc_group")!;
-  assert.equal(namedTopic.spec.name, "沙箱支持群");
-  assert.equal(aide.topics.get(namedTopic.spec.id)!.name, "沙箱支持群");
-  assert.ok(prompts.some(prompt => prompt.includes("沙箱支持群")));
+  assert.equal(namedTopic.spec.name, "读者交流群");
+  assert.equal(aide.topics.get(namedTopic.spec.id)!.name, "读者交流群");
+  assert.ok(prompts.some(prompt => prompt.includes("读者交流群")));
   assert.ok(prompts.some((prompt) => prompt.includes("看下 @小王 的需求")));
   assert.ok(prompts.every((prompt) => JSON.parse(prompt.split("Activation: ")[1]!.split("\n")[0]!).inputs
     .some((input: { description: string }) => input.description.includes('"assistant":{"id":"ou_aide","name":"Aide"}'))),
