@@ -9,6 +9,7 @@ import { participatingProfiles } from "../input/participation.ts";
 import { SummaryOwnerSchema } from "../input/review.ts";
 import type { TopicResource } from "../topic/model.ts";
 import { digest } from "../identity.ts";
+import { summaryGuidance } from "./summary.ts";
 import type { InternalCandidate } from "./candidate.ts";
 
 /** @spec A long individual Summary goes to summary. Multiple parts go to organize under their actual owner.
@@ -73,7 +74,8 @@ export async function summaryDemands(context: PluginContext, root: TopicResource
       const instructions = multiple
         ? "Read all parts together. Keep each part that future readers should know by default about this owner. Move a part specific to a narrower Topic intact to the deepest Topic covering its entire meaning. Use move_note with asSummary=false and nature for an ordinary fact or procedure."
         : [
-          "Read the whole oversized Summary. Before splitting, reconsider every claim. Which insights about this owner will still matter in a different situation?",
+          "Read the whole oversized Summary. Before splitting, reconsider every claim.",
+          summaryGuidance(target, root),
           "Distill those insights and merge repetition. Keep the evidence, conditions and exceptions needed to interpret them. Preserve useful case details in ordinary Notes, using split_note with nature when needed.",
           "Only if the remaining insights still need separate parts, use split_note with asSummary=true under this owner. Each part, including the original, must independently answer a distinct question worth including in the owner's default context.",
           `Aim for at most ${SUMMARY_SPLIT_CHARS} characters per part and keep indivisible material intact.`,

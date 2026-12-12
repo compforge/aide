@@ -428,6 +428,22 @@ test("Weave distinguishes a single candidate from its catalog and extends an exi
   assert.equal(f.reviewed()?.[candidate.metadata.uid], undefined, "grouped children leave the root scan");
 });
 
+test("Weave still reviews existing domains when Topic capacity prevents creating Default", async t => {
+  const f = fixture(t); await f.initialize();
+  const a = await ensureSourceTopic(f.resources, "a", "A"), b = await ensureSourceTopic(f.resources, "b", "B");
+  f.aide.topics.resources.storage.configure({ kinds: { "aide.dev/Topic": { maxCount: 3 } } });
+  let reconcile!: (execution: any, owner: any) => Promise<unknown>;
+  registerWeave({ ...f.context, instance: { config: { weave: { maxDomains: 1 } } },
+    controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
+  await reconcile({ executionId: "at-capacity", verbs: { async harness(args: any) {
+    if (args.operation === "create") return { state: "success", value: { outcome: "accepted" }, agent: { harness: "weave", sessionId: "full" } };
+    await f.keep(JSON.parse(args.prompt.split("\n").at(-1)));
+    return { state: "success", value: { result: { stopReason: "end_turn" } } };
+  } } }, await f.weave());
+  assert.equal(f.aide.topics.resource("default"), undefined);
+  assert.deepEqual(Object.keys(f.reviewed()).sort(), [a.metadata.uid, b.metadata.uid].sort());
+});
+
 test("Weave retains the old binding and coverage when session release fails", async t => {
   const f = fixture(t); await f.initialize();
   await ensureSourceTopic(f.resources, "a", "A"); await ensureSourceTopic(f.resources, "b", "B");
@@ -471,7 +487,9 @@ test("Weave revisits unchanged roots above its soft target without spinning betw
   deadlineClock(t)(60_000);
   await reconcile(execution, await f.weave());
   assert.equal(prompts.length, 2);
-  assert.equal(f.aide.topics.list().filter(t => isRootTopicRef(t.parentRef)).length, 2, "soft pressure does not force a grouping");
+  assert.ok(roots.every(root => isDomainTopic(f.refresh(root))), "soft pressure does not force a grouping");
+  assert.equal(f.aide.topics.resource("default")?.spec.default, true);
+  assert.equal(prompts[1].domainCount, 2, "Default consumes no dedicated domain slot");
 });
 
 /** @case An unchanged nested placement gets one age-based review, even below the domain pressure threshold. */
@@ -552,6 +570,39 @@ test("A placement review below maxDomains can group two Gate children under a ne
   assert.ok(updated.every(child => child.status.move!.parentRef.uid === parent.metadata.uid));
   assert.deepEqual(f.refresh(fallback), fallback);
   assert.equal(f.refresh(fallback).status.move?.parentRef.uid, parent.status.move!.parentRef.uid);
+});
+
+test("Weave can host a source under Default and promote it again without changing routing identity", async t => {
+  const f = fixture(t); await f.initialize();
+  const source = await ensureSourceTopic(f.resources, "device", "Devices");
+  const fallback = await f.aide.topics.ensure("default");
+  const dir = new NodeDirectory(f.aide.personal.store, "weave", source);
+  const read = (path: string) => {
+    const node = dir.read(path);
+    return { uid: node.ref.uid, version: node.contentVersion! };
+  };
+  assert.equal(JSON.parse(dir.read("/topics/Default").text).default, true);
+  const domains = await f.resources.patchStatus(await f.weave(), { review: { kind: "domains" } });
+  const parent = read("/topics/Default");
+  const topics = [{ ...read("/topics/Devices"), reason: "Occasional device support needs no dedicated Chief" }];
+  await patchSummary(f.resources, fallback, { summary: "Independent support requests" });
+  await assert.rejects(groupTopics(f.resources, domains, { topics, parent }, 4000), /understanding changed/);
+  await groupTopics(f.resources, domains, { topics, parent: read("/topics/Default") }, 4000);
+  const hosted = read("/topics/Default/Devices");
+  assert.equal(hosted.uid, source.metadata.uid);
+  assert.throws(() => dir.ls("/topics/Default/inputs"));
+  const input = await f.input("device-support", "device");
+  assert.equal(input.status.topic?.uid, hosted.uid);
+  assert.equal(input.status.assess?.topic?.uid, parent.uid);
+  await f.resources.patchStatus(input, { assess: { ...input.status.assess!, completedAt: new Date().toISOString() } });
+  const placement = await f.resources.patchStatus(await f.weave(), { review: { kind: "placement", topicUid: hosted.uid,
+    candidateVersion: candidateVersion(f.refresh(source)) } });
+  await groupTopics(f.resources, placement, { parent: null, topics: [
+    { ...read("/topics/Default/Devices"), reason: "Fleet management needs dedicated attention" },
+  ] }, 4000);
+  assert.ok(isDomainTopic(f.refresh(source)));
+  assert.ok(isDomainTopic(f.refresh(fallback)));
+  assert.equal((await f.input("fleet", "device")).status.assess?.topic?.uid, hosted.uid);
 });
 
 test("Creating a common domain requires the selected placement and fresh evidence", async t => {

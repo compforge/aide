@@ -1,6 +1,7 @@
 import { workloadSignals } from "./workload.ts";
 import { commentPressure, readCommentFields, recentDiscussions, type Comment, type CommentPressure } from "../node/comment.ts";
 import { fsNameSegment } from "@compforge/aide-plugin";
+import { ensureDefaultTopic } from "../topic/default.ts";
 import { isDomainTopic } from "../topic/boundary.ts";
 import { readSummary } from "../note/summary.ts";
 import { patchStatus } from "../status.ts";
@@ -137,6 +138,15 @@ export function registerWeave(context: PluginContext) {
       }
       const shouldRun = pending.length > 0;
       const review = target ? { kind: "placement" as const, topicUid: target.metadata.uid, candidateVersion: candidateVersion(target) } : { kind: "domains" as const };
+      // A source-only installation may never have needed a routing fallback.
+      if (shouldRun && aboveTarget) {
+        try { await ensureDefaultTopic(context.resources); }
+        catch (error) {
+          if (!String(error).includes("Resource capacity exhausted")) throw error;
+          context.logger.warn("Weave continuing without Default at resource capacity", {
+            attributes: { weaveUid: initial.metadata.uid, error: String(error) } });
+        }
+      }
       const batch = pending.slice(0, policy.batchSize);
       const summaries = new Map(await Promise.all(batch.map(async t => [t.metadata.uid, await readSummary(context.resources, t)] as const)));
       const duplicates = new Set<string>();
@@ -165,8 +175,8 @@ export function registerWeave(context: PluginContext) {
           topicUid: target.metadata.uid, workload: !!candidate!.workload, priority: candidate!.priority, since: candidate!.since, commentCount: candidate!.comments?.count ?? 0 } });
         const fresh = await releasePreviousSession(context, execution, owner);
         const instruction = review.kind === "placement"
-          ? "Read the selected Topic and its comments with read_node. Compare its current responsibilities with related Topics in /topics, including peers under Gate. Check a redundant domain for dissolution. Keep it, move it across domains, promote it to a domain, or group it with related Topics from other domains under a new common domain. Confirm an unchanged placement with keep_domain."
-          : "The number of domains exceeds the soft target. Compare existing domain Topics in /topics and group domains with durable shared responsibilities or dissolve a redundant domain. Compare relevant domains outside this batch. Confirm independent domains that should stay.";
+          ? "Read the selected Topic and its comments with read_node. Compare its current subject and responsibilities with related Topics in /topics, including peers under Gate. Check a redundant domain for dissolution. Keep it, move it across domains, promote it to a domain, or group it with related Topics from other domains under a new common domain. Confirm an unchanged placement with keep_domain."
+          : "The number of domains exceeds the soft target. Compare subjects across /topics, including domains outside this batch. Group related domains first. Consider Default if available for independent subjects needing little attention, or dissolve a redundant domain. Confirm independent domains that should stay.";
         const completed = await runInput(context, execution, fresh, "weave",
           { customType: "aide.topic-directory", details: { scope: review.kind, topicUids: page.items.map(t => t.uid) },
             content: instruction + "\n" + JSON.stringify({ review: review.kind, domainCount: domains.items.length, domainCountExact: !domains.metadata.continue,
