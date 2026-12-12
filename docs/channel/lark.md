@@ -1,8 +1,10 @@
 # Lark Channel
 
-实现位于 `src/channel/lark/`：`index.ts` 负责 Channel 生命周期与收发，`client.ts` 封装 SDK，`card.ts` 负责进展卡片。
-
 Lark Channel 把机器人单聊和群内 @机器人的文字接到现有 Personal 请求入口，再把持久消息送回原聊天。它是当前两个 [Channel](README.md) 之一，负责平台协议、收发记录和重连；Chief 负责接话与判断，Task / Routine 由 Personal Plugin 推进。
+
+机器人接收发给 Aide 的消息。以用户身份观察单聊、群内提及和本人发言的配置见 [Lark 消息观察](../connector/lark-messages.md)。
+
+实现位于 `src/channel/lark/`：`index.ts` 负责 Channel 生命周期与收发，`client.ts` 封装 SDK，`card.ts` 负责进展卡片。
 
 ## 配置机器人
 
@@ -63,20 +65,6 @@ Stream 结束后关闭 streaming_mode，最终更新成功才返回回执；Outp
 
 需要额外开通 `cardkit:card:write` 并发布应用，客户端需支持 Card JSON 2.0。协议依据：[创建卡片实体](https://open.feishu.cn/document/cardkit-v1/card/create)、[流式更新文本](https://open.feishu.cn/document/cardkit-v1/card-element/content)、[更新卡片配置](https://open.feishu.cn/document/cardkit-v1/card/settings)、[批量局部更新](https://open.feishu.cn/document/cardkit-v1/card/batch_update)、[全量更新](https://open.feishu.cn/document/cardkit-v1/card/update)。
 
-## 验证与边界
-
-发“先问我的称呼，收到回答后写一句问候”，应收到 Chief 追问；回复称呼后收到问候，无需创建事项。需要验证持久工作时明确交办 Task，并核对工作状态和结果。再交办一个定期检查任务，关闭网页后等待 Lark 通知；重启 Aide 后，已送达消息不应重新发送。
-
-自动测试覆盖真实 Plugin Worker 下的单聊问答，以及收件恢复、去重、异步通知、发送失败补投和消息隔离；SDK 传输使用替身。长连接建立、应用权限和真实 Lark 投递必须用已配置的机器人验收。`/health` 成功只证明 HTTP 服务存活，`channel started` 也不等于连接成功。
-
-当前接收用户单聊文字与群内 @本机器人的文字；已寻址的非文字消息或空文字会提示改发有效文字。Codex 的原生工具授权和 Hook 信任仍到网页处理；Lark 文字不会被当作这些授权的自动确认。图片与卡片入站、多账号和通用 Channel SDK 暂不提供。
-
-Chief 通过 say 提问，用户在原聊天回复形成新 Input，群内回复仍需 @Aide。消息不会自动转换为确认结果；Chief 根据上下文理解。Hooks 信任和工具权限仍通过网页 Approval 处理。详见 [Personal](../personal/README.md)。
-
-流式协议测试覆盖真实 SDK 请求、积累文本与递增序号、问答续轮、重启去重、更新失败重试、超长答复，以及真实 Harness 事件写入 Stream 的思考和正文增量；网络与模型使用替身。正文使用原生 Markdown，卡片代码没有独立搜索开关；消息搜索与客户端内查找能否命中正文，需要在真实 Lark 客户端单独验收，不能仅以默认展开推定。真实效果需在已授权机器人上验收：发起需多次工具调用的问题，观察处理状态、思考和正文变化，完成后检查过程折叠、最终答案不重复，再验证追问和中断。
-
-群聊自动测试覆盖真实 SDK mention 解析、精确身份匹配、清理占位符、其他人名保留、并发重复事件、重启恢复与群/单聊隔离。真实验收还需在目标群 @Aide，核对事件收到、进入 Chief、卡片送回原群；随后发送不 @、@其他机器人和 @所有人的消息，确认不触发新的 Chief 输入。截图或替身测试不代替这项群聊现场验证。
-
 ## 话题内回复
 
 群话题的 Input 引用按 appId/chatId 归一的 Address，另存原消息 ID；say 回复该 Input 时，Output 保留这个位置。投递使用原生 SDK 的 message.reply 与 reply_in_thread，按 Output 分段生成稳定 UUID 并保存回执。普通群消息、私聊和按 open_id 主动联系仍走对应的发送路径。Topic key 决定信息归属，回复地址决定实际投递位置，两者分别保存。
@@ -98,3 +86,17 @@ Output 重试继续使用稳定的分片 UUID；已持久确认的分片不重�
 引用消息的 `parentId` / `rootId` 随 Input 保留，Chief 可按需读取原文；详见[引用消息读取](../connector/lark-messages.md#引用消息读取)。
 
 事件的 `mentioned_type` 区分真人与机器人；适配器保留 mention 的占位符、open_id、姓名和类型，Personal 只为明确的真人发现 Person 与联系 Address，不额外请求通讯录权限。协议来源：[接收消息](https://open.feishu.cn/document/server-docs/im-v1/message/events/receive.md)。缺少类型的 mention 保留证据，不猜测身份。私信中的 mention 与群聊一样使用 SDK 转为可读名字，原始对应关系仍可从 Input observation 回查。
+
+## 验证与边界
+
+发“先问我的称呼，收到回答后写一句问候”，应收到 Chief 追问；回复称呼后收到问候，无需创建事项。需要验证持久工作时明确交办 Task，并核对工作状态和结果。再交办一个定期检查任务，关闭网页后等待 Lark 通知；重启 Aide 后，已送达消息不应重新发送。
+
+自动测试覆盖真实 Plugin Worker 下的单聊问答，以及收件恢复、去重、异步通知、发送失败补投和消息隔离；SDK 传输使用替身。长连接建立、应用权限和真实 Lark 投递必须用已配置的机器人验收。`/health` 成功只证明 HTTP 服务存活，`channel started` 也不等于连接成功。
+
+当前接收用户单聊文字与群内 @本机器人的文字；已寻址的非文字消息或空文字会提示改发有效文字。Codex 的原生工具授权和 Hook 信任仍到网页处理；Lark 文字不会被当作这些授权的自动确认。图片与卡片入站、多账号和通用 Channel SDK 暂不提供。
+
+Chief 通过 say 提问，用户在原聊天回复形成新 Input，群内回复仍需 @Aide。消息不会自动转换为确认结果；Chief 根据上下文理解。Hooks 信任和工具权限仍通过网页 Approval 处理。详见 [Personal](../personal/README.md)。
+
+流式协议测试覆盖真实 SDK 请求、积累文本与递增序号、问答续轮、重启去重、更新失败重试、超长答复，以及真实 Harness 事件写入 Stream 的思考和正文增量；网络与模型使用替身。正文使用原生 Markdown，卡片代码没有独立搜索开关；消息搜索与客户端内查找能否命中正文，需要在真实 Lark 客户端单独验收，不能仅以默认展开推定。真实效果需在已授权机器人上验收：发起需多次工具调用的问题，观察处理状态、思考和正文变化，完成后检查过程折叠、最终答案不重复，再验证追问和中断。
+
+群聊自动测试覆盖真实 SDK mention 解析、精确身份匹配、清理占位符、其他人名保留、并发重复事件、重启恢复与群/单聊隔离。真实验收还需在目标群 @Aide，核对事件收到、进入 Chief、卡片送回原群；随后发送不 @、@其他机器人和 @所有人的消息，确认不触发新的 Chief 输入。截图或替身测试不代替这项群聊现场验证。

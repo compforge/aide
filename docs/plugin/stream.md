@@ -1,7 +1,7 @@
 # Stream
 
 Stream 是带 Resource 身份、结构性 owner 和终态的追加记录，使用 `aide.dev/v1alpha1 Stream`。
-底座负责存储和生命周期，不解释正文，也不认识 Person、Address、Note 的权限或禁言。
+[Resource](resource.md) 提供身份和生命周期。Personal 用 Stream 保存[流式输出](../personal/output.md#流式生成与投递)，由业务层判断披露权限、禁言和实际投递结果。
 
 `metadata.owner` 必须携带 owner UID；同名重建不继承数据。`spec.protocol` 标识邮件协议，创建后不可变。
 `status` 保存 `phase: open | completed | interrupted`、`lastSeq` 和 `references`；终态还保存

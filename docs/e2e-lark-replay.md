@@ -2,6 +2,8 @@
 
 用同一份消息快照运行 Weave 关闭、开启两组实验，观察 Topic 归组、后续 Input 的 root 研判与 Output 质量。回放使用真实 MessageSource、Route、Chief、Weave 和 Pi SDK；自动测试中的协议替身只证明数据链路，不代表真实模型效果。
 
+回放的输入范围见 [Lark 消息观察](connector/lark-messages.md)，归组效果的判断依据见 [Weave](personal/weave.md#效果验证)。实际机器人收发另按[真实 Channel 验证](e2e.md)检查。
+
 ## 准备
 
 在安装好依赖、已通过 `lark-cli` 用户身份授权的机器运行。采集复用 `connectors.lark.config` 的 appId、userId、Me 身份和超时配置；不会启用配置里的其他 Connector 或 Source。每个查询串行分页，`--max-pages` 默认 100，是单个查询的上限。先选半天做小样本，再扩大时间范围。

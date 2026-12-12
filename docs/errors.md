@@ -1,6 +1,6 @@
 # Aide 错误契约
 
-`@compforge/aide-common` 定义跨 Host、Plugin、Connector 和 Channel 的 `AideError`。两个 SDK 从同一实现重新导出它；公共层不依赖 Personal 或具体平台。普通编程异常仍可使用原生 Error，不要求全仓替换。
+`@compforge/aide-common` 定义跨 Host、Plugin、Connector 和 Channel 的 `AideError`。两个 SDK 从同一实现重新导出它；公共层不依赖 Personal 或具体平台。普通编程异常仍可使用原生 Error。外部写入错误如何映射到投递结果，见 [Host 投递错误](connector/extensions.md#host-投递错误)和 [Output 恢复](personal/output.md#投递与恢复)。
 
 ```ts
 throw new AideError({

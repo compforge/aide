@@ -2,7 +2,7 @@
 
 一个 Forge Connector 提供外部操作，RepositorySource 与 PullRequestSource 分别拥有仓库发现和 PR 观察策略。
 RepositorySource 维护低频刷新的仓库清单，并为配置的作者创建每仓库独立的 PullRequestSource。
-PullRequestSource 保存 PR 基线，将 merged 变化形成 Input，交给 Route 与 Chief 处理。
+PullRequestSource 保存 PR 基线，把合并事件提交为 [Input](../personal/input.md)，交给 [Route](../personal/route.md) 和 [Chief](../personal/chief.md) 处理。
 Source 不直接创建 Work 或 Output。
 
 ## 职责与公共契约

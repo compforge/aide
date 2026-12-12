@@ -1,6 +1,6 @@
 # 环境目录与 Workload 观察
 
-Connector 声明访问坐标并读取运行事实，Personal Source 保存观察状态并提交 Input。
+[Connector](README.md) 声明环境的访问坐标并读取 Workload 快照。Personal Source 保存观察基线，将符合条件的变化提交为 [Input](../personal/input.md)。
 
 ## 配置
 

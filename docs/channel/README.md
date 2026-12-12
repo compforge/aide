@@ -7,6 +7,11 @@ Channel 是 Aide 与用户沟通的入口和出口，负责接收消息、提供
 | [Web](web.md) | URL 选择 topicId，左侧列表切换已有会话 | 消息、流式进展、历史执行、事项与安排；回答问题和原生 Harness 请求 |
 | [Lark](lark.md) | 应用 ID + chat ID 确定会话；接收单聊与群内 @本机器人 | 流式卡片展示处理阶段与已投递回复；业务 Output 经披露检查后送到实际目标 |
 
+## 与业务层的分工
+
+- **入站。** Channel 提供发言人、来源地址、话题线索和原始回复坐标。[Route](../personal/route.md) 决定 Input 挂在哪个 Topic。以用户身份持续观察消息的入口见 [Lark 消息观察](../connector/lark-messages.md)。
+- **出站。** [Output](../personal/output.md) 记录发送意图和目标。通过[披露检查](../personal/disclosure.md)后，由对应适配器投递。处理进度与最终送达分别记录。
+
 ## 默认通知地址
 
 Default Topic 是系统维护的输入兜底处；defaultAddress 是 Aide 主动联系 Me 的具体私有场合，两者独立。缺省使用稳定的 Me Web 收件处，Web 仍按产出 Topic 展示消息记录。

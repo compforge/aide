@@ -1,10 +1,37 @@
 # Topic
 
-Topic 把同一主题下的输入、认识、工作和沟通放在一起。例如一项供应商准入可以跨群聊和工单：Input 保留每次变化及来源，Person 和 Address 标明涉及谁、发生在哪里；审批还有下文就用 Ongoing 跟进，核实出的准入规则可以记为 Note，发出的询问由 Output 留下记录。同一个人物或场合可以出现在多个主题里。[Personal 数据与处理流程](README.md)
+Topic 按事项组织 Input、Note、Work 和相关沟通。父子关系表达主题范围，也决定材料由哪个 Chief 处理。一个 Topic 可以跨多个场合，同一场合也能涉及多个 Topic。[Personal 主流程](README.md#从-input-到认识与成果)
 
 ## 材料归属与处理责任
 
-Router、秘书和 Chief 处理同一棵 Topic tree。Router 为 Input 确定材料挂在哪个节点，秘书为可独立接活的节点选择下一件待办，Chief 在选中节点上办理。当前为控制唤醒成本，只在根和直属领域（domain）独立运行 Chief。更深的 Topic 仍可持有自己的 Input、Note 和 Work，由所属 domain 承接。查祖先和后代时沿父子关系遍历整棵树。为办理 Input 或修改材料时，从当前 Topic 沿树向下查到下一个可独立接活的节点为止，该节点及其材料由它自己办理。反向查找负责人时，从材料所在 Topic 向上取最近的可独立接活节点。[树查询](../../plugins/personal/topic/tree.ts) · [办理范围](../../plugins/personal/topic/scope.ts)
+| 节点 | 材料与职责 | 处理者 |
+| --- | --- | --- |
+| 根 Gate | Me 与 Aide 的单聊、跨域查询和交办、全局 Routine | root Chief |
+| 根的直接子节点（domain） | 本领域及其子树的输入、认识和工作 | 各自的 domain Chief |
+| 更深的子 Topic | 本主题的局部证据、认识和工作 | 所属 domain Chief |
+
+为控制唤醒成本，当前只有根和直属领域独立运行 Chief。主题划分可以继续细化。
+
+Gate 是唯一无父节点的 Topic。Web 的 `/gate` 和 Me 与 Aide 的 Lark 单聊从这里进入。群内提及和 Source 观察按领域规则路由。见 [World](world.md) 和 [Chief 接纳与执行](chief.md#reconciler)。
+
+- **材料归属。** [Route](route.md) 确定 Input 的挂载点。查祖先和后代时可以沿父子关系遍历整棵树。
+- **处理责任。** 从挂载点向上找最近的独立接活节点，[Secretary](secretary.md) 为其选单。反过来，从某个节点向下确定办理范围时，遇到下一个独立接活节点就停在那里，该节点和它的材料由它自己处理。[树查询](../../plugins/personal/topic/tree.ts) · [办理范围](../../plugins/personal/topic/scope.ts)
+
+## 主题、人物与场合
+
+Topic 摘要保留对事情的认识，包括适用范围、约束、决策及其依据。[Person](person.md) 和 [Address](address.md) 分别保留对人和沟通场合的认识。三者通过 Input 和 Note 关联。
+
+领域 Chief 维护本域内的 Topic 摘要。多个领域若各自保留了人物发言或场合使用的证据，就能共同维护对应的 Person 或 Address 摘要。具体证据和并发派单规则见[摘要复核](secretary.md#摘要复核)。
+
+## 主题认识与汇总
+
+普通 [Note](note.md) 保存事实和方法，[Work](work.md) 承接需要继续推进的责任。确定归属时，选择能覆盖整篇 Note 含义或整项 Work 职责的最深 Topic。
+
+Topic 的 Summary 提炼下次处理这个主题时值得默认读到的认识。它可由多篇 Note 组成，读取时合成一份正文，`status.summaryRevision` 随成员或内容变化。父主题可综合子主题的结论，保留来源与分歧。业务活动时间 `lastInputAt` 从子节点异步向上传播；阅读、梳理和修改摘要不刷新它。[Note](note.md) · [Secretary](secretary.md)
+
+例如，仓库 Topic 可以持续接收已合入 MR 的 Input。针对某个 MR 的决定或待办可归入已有的对应子 Topic。若几份 MR 的评审证据共同支持一条在该仓适用的兼容性约定，这条 Note 归仓库 Topic；跨这些 MR 的同一项迁移工作也归仓库。仓库摘要可据此提炼评审时值得默认了解的约定。重复的状态更新本身可以不产生新的 Note 或 Work。
+
+## 生命周期
 
 ### TopicLocator 能力
 
@@ -14,11 +41,7 @@ Aide 也可以自行组织 Topic。没有明确定位线索的 Input 由 Route �
 
 ### 默认主题
 
-从根的单聊进入且没有合适领域的请求由根承接。其他没有合适归属的输入进入 Default。系统首次需要时创建并持续复用这个 domain Topic。Default 可以有子主题，受保护、不可删除，也不参加 Weave 归组。主动联系 Me 的地址由 Channel 单独确定。[默认通知地址](../channel/README.md#默认通知地址)
-
-## CRD
-
-`aide.dev/v1alpha5 Topic` 有独立 ID 和 UID。Topic、Note、Task、Routine、Ongoing 的 `spec.parentRef` 记录首次挂靠，历史数据仅在首次归属可证实时回填。`status.move.parentRef` 指向当前父节点，直接子节点由索引反查。`since` 由系统在首次挂靠或换父时记录，修订 `reason` 保留原时间。组件可以通过 `request` 和 `requestAt` 提交一条待复核的文字建议。FS 的 `stat` 和 `read` 在父节点可见时返回 `move`。根是唯一无父节点的 Topic。系统以保留 ID `gate` 创建并复用它，Web 的 `/gate` 和 Me 与 Aide 的 Lark 单聊都进入这个节点。群内提及和 Source 观察按领域规则路由。根的直接子节点称为 domain Topic，Default 是其中之一。每个 domain Chief 处理其子树的材料，子节点之间可以分别保存局部认识。[Topic 模型](../../plugins/personal/topic/model.ts) · [Chief 接纳与执行](chief.md#reconciler)
+从根的单聊进入且没有合适领域的请求由根承接。其他没有合适归属的输入进入 Default。系统首次需要时创建并持续复用这个 domain Topic。Default 可以有子主题，受保护、不可删除，也不参加 Weave 归组。Default 与其他领域按相同的参与证据维护共享摘要。主动联系 Me 的地址由 Channel 单独确定。[默认通知地址](../channel/README.md#默认通知地址)
 
 ### 归属调整与责任交接
 
@@ -26,23 +49,15 @@ Input 的 `status.initialTopic` 记录最初接收它的 Topic，`status.topic` 
 
 Chief Organize 整理域内材料并调整域内子 Topic 的父节点。Weave 按各 Topic 的职责跨域调整子树。改变父子关系保留材料的直接归属；单独移动材料保留身份及回执，已完成的 Input 不会因此再次消费。结构写入在事务内核验操作者、祖先链、环和在途执行。Weave 移交已有子树时校验在途执行；归组领域时旧 Chief 可以收尾，后续处理由新 domain Chief 接手。[树内整理](chief.md#按-input-选择工具) · [跨领域组织](weave.md)
 
-## 主题认识与汇总
-
-普通 Note 保存事实和方法。Topic 的 Summary 提炼下次处理这个主题时值得默认读到的认识。它可由多篇 Note 组成，读取时合成一份正文，`status.summaryRevision` 随成员或内容变化。父主题可综合子主题的结论，保留来源与分歧。业务活动时间 `lastInputAt` 从子节点异步向上传播；阅读、梳理和修改摘要不刷新它。[Note](note.md) · [Secretary](secretary.md)
-
-例如，仓库 Topic 可以持续接收已合入 MR 的 Input。针对某个 MR 的决定或待办可归入已有的对应子 Topic。若几份 MR 的评审证据共同支持一条在该仓适用的兼容性约定，这条 Note 归仓库 Topic；跨这些 MR 的同一项迁移工作也归仓库。仓库摘要可据此提炼评审时值得默认了解的约定。重复的状态更新本身可以不产生新的 Note 或 Work。
-
-## 生命周期
-
 ### 回收资格
 
 释放静默 Chief 会话会保留 Topic。容量不足时，底座按最后业务活动时间检查叶子节点；没有 Input 时使用创建时间。Gate、Default 以及持有会话、执行、错误或子节点的 Topic 受保护。待处理的 Input、仍归属该主题的 Task 或 Routine、开放的 Ongoing 也会阻止回收。有知识的叶子还需要 Chief 针对当前 `reclamationVersion` 记录释放理由，Note 内容或归属变化会使旧许可失效。没有安全候选时，底座拒绝超限写入。[资源容量与释放](../plugin/resource.md#resource-容量与释放)
 
 复核回收时应覆盖嵌套子树、重启后继续协调，以及签发许可后又有新材料到达的情况。删除在事务中重新检查依赖。新输入以后可以用同一 key 创建新的 Topic，其 UID 独立；历史证据继续引用原实例。
 
-### 验收
+## CRD
 
-[接纳测试](../../tests/topic-intake.test.ts)覆盖输入接纳，[归属测试](../../tests/topic-ownership.test.ts)覆盖树调整与并发，[默认主题](../../tests/default-topic.test.ts)和[删除测试](../../tests/topic-delete.test.ts)覆盖保护条件；跨领域组织见 [Weave 场景](../../tests/weave.test.ts)。
+`aide.dev/v1alpha5 Topic` 有独立 ID 和 UID。Topic、Note、Task、Routine、Ongoing 的 `spec.parentRef` 记录首次挂靠，历史数据仅在首次归属可证实时回填。`status.move.parentRef` 指向当前父节点，直接子节点由索引反查。`since` 由系统在首次挂靠或换父时记录，修订 `reason` 保留原时间。组件可以通过 `request` 和 `requestAt` 提交一条待复核的文字建议。FS 的 `stat` 和 `read` 在父节点可见时返回 `move`。系统以保留 ID `gate` 创建并复用根节点。[Topic 模型](../../plugins/personal/topic/model.ts)
 
 ## Aide FS 中的 Personal 目录
 
@@ -53,3 +68,7 @@ Topic、Person、Address、Task 和 Routine 有活跃摘要时，其目录出现
 同一父 Topic 下的活动子 Topic 按 FS 显示名精确匹配，创建、改名和归组时在写入事务中检查唯一性。显式写入遇到冲突后由调用方换名，自动来源的同名标题从 `标题 (2)` 起顺延。不同父目录可以各有同名 Topic。历史同名项仍可按 FS 返回的限定路径访问，更新状态时保留原名。
 
 Input 的主路径为 `/inputs/<name>`。其 `status.topic` 确定哪一个 Topic 的 `inputs/` 显示链接。换归属后主路径稳定，旧链接消失。首次接收方和历史回执仅作为历史证据。Output 在 `/outputs` 与所属 Topic 的链接共用一个名字，由 UTC 创建时间和最多 48 个 Unicode 码点的正文预览组成。创建时尚无正文的流式回复用「回复 + Topic ID」定位。名字固定后可复制路径读取后续正文。领域 Chief 的当前目录是自己的 Topic，本轮 Input 可携带材料所在的相对路径。Gate、领域 Chief、Route 和 Weave 按自身视图访问这些路径。
+
+## 验收
+
+[接纳测试](../../tests/topic-intake.test.ts)覆盖输入接纳，[归属测试](../../tests/topic-ownership.test.ts)覆盖树调整与并发，[默认主题](../../tests/default-topic.test.ts)和[删除测试](../../tests/topic-delete.test.ts)覆盖保护条件；跨领域组织见 [Weave 场景](../../tests/weave.test.ts)。

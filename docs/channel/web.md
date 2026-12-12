@@ -14,19 +14,29 @@ Persons 的状态留在自己的页面入口，人物选择、资料草稿与认
 
 `src/api/assets.ts` 独立管理固定静态资源路由：`/`、`/people`、`/addresses`、`/inputs` 与 `/outputs` 提供页面，分别使用 `/app`、`/persons`、`/addresses`、`/inputs` 与 `/outputs` 前缀的 JavaScript / CSS 资产。每页入口首次请求时由 Bun 打包并缓存；HTML、CSS 和依赖随页面归属组织，不另设浏览器 SDK 汇总入口。资源构建失败进入 HTTP 日志，后续请求可以重新构建。
 
-## 产品图标
+## 会话导航
 
-`src/web/assets/aide.png` 是共用的 512 × 512 产品图标，用于 Web 页头、中英文 README，也可作为机器人头像素材。`favicon.ico`（32 × 32）用于各页面的浏览器标签和书签，`apple-touch-icon.png`（180 × 180）用于手机主屏幕收藏。尺寸版本均由同一图稿缩放导出，保持图形一致。
+浏览器 Tab 标题固定为 `Aide`，会话名称只显示在页面内。
 
-HTTP 层按固定路由提供图片并保留二进制字节；页面 CSP 允许同源图片。聊天内容仍由 Markdown 渲染器禁用图片语法。产品图标不替代区分 Channel、Source 与 Harness 的分类图标。
+root 会话条目以孩子图标加数字（如 `👶 3`）显示直属子主题数量（含 0），悬停提示“直属子主题”，只统计存活的直接子主题，不含孙级；计数按当前页及定位条目的 parent 索引批量聚合，与列表搜索条件独立。每个条目同时以 `📝 数量` 显示直接挂载的事项 Note 总数（含 0），不含 summary、已删除 Note 或子主题的 Note；按当前页、置顶和祖先路径的 Topic UID 批量统计，不受 recent 上下文窗口限制。
 
-## 来源身份与图标
+Topic 列表由 Personal 在 SQLite 中先筛选、按最近活动排序，再使用 LIMIT / OFFSET 分页；浏览器每页请求 10 条。`GET /topics` 接收 `page`、`pageSize`、`q`、`parentId` 和 `selectedId`，返回 `{ items, pinned, total, page, pageSize, pages, path }`。接口默认每页 20 条，上限 100；`total` 只统计普通条目，Default 放在 `pinned`，不占普通页名额。计数与页面读取处于同一数据库事务，不更新容量访问时间。分页候选只读取身份、筛选字段与最近活跃时间；Input / Output 通过有序索引定位最新记录，不遍历每个候选的完整历史。确定当前页后，才查询名称、回顾状态、回复预览和关联计数。
 
-Channel 与输入 Source 分别用 `ChannelDefinition`、`SourceDefinition` 声明身份、名称和图标；Input 保存 `origin` 与 `originId` 引用。SourceDefinition 表达输入来源，不承担框架资源发现 Source 的生命周期。Harness 的图标属于现有 HarnessDefinition。图标为 24 × 24 坐标内的 SVG path 数据，浏览器只设置 path 属性，不执行标记或请求远端图片。`originId` 为必填；来源缺失的输入直接拒绝，来源由提交入口明确提供。图标由共享固定列表按 `channel:<id>`、`source:<id>`、`harness:<id>` 做稳定哈希，列表顺序、长度与哈希算法保持不变；名称用于区分可能的图标碰撞。
+过滤区域位于列表与详情上方。`q` 按名称或 Topic ID 做字面子串搜索；`parentId` 留空时只查询 root，填写父主题 ID 后只查询其直接子主题，不递归展开。过滤发生在分页前，Default 也必须匹配当前条件才置顶。筛选、页码和选中项保存在 URL，筛选变化回到第一页，重置恢复 root 列表。不存在的父主题返回空列表。
 
-Channel 与 Source 都从 Topic 关联的 Input 生成输入卡片，不创建或反查用户 Message 副本。Source 在提交时生成可读的事实正文，原始证据留在 observation；重要性判断、授权与处理策略属于 Chief。View 只消费事实正文、状态和应用装配的定义目录，不解析各 Source 的业务数据。
+未指定页码时，`selectedId` 将选中主题定位到当前 parent 范围内的所在页；root 列表中的深层链接定位到其 root。`path` 只读取选中主题的祖先链，供标题和定位使用，不枚举整棵树。新聊天尚未持久化时可进入详情，不因浏览列表创建资源。显式翻页保持页码，删除导致页数减少时回到有效的最后一页。
 
-接入时通过绑定入口确定 Definition：Channel 的入口补齐来源分类；Source 的入口同时记录产生观察的资源引用 `originRef`。定义分类决定稳定图标，资源实例保存观察范围、水位与错误；目标 sessionId 仅用于路由。Chief 的连续推理由原生上下文承接，业务概览由 Topic summary / recent 保存。
+列表从资源的轻量字段、Input 绑定索引及 Output 索引读取活动时间和最近回复预览，不调用装配完整输入、输出历史的 Topic 详情投影。静默 Source 输入更新活动时间但不覆盖回复预览；Topic UID 和目标创建时间继续隔离旧实例的消息。Task / Routine 数量只按返回条目批量聚合，包含已完成但尚未删除的工作。列表不返回观察正文或 Harness 执行细节。
+
+列表轮询间隔为 5 秒，只在页面可见时运行；同一列表请求不重叠，查询变化取消旧请求并拒绝迟到响应。当前 Topic 的消息与执行仍由 SSE 更新。列表查询记录 query、耗时、页码、总数、返回条数和响应字节数；查询达到 500 毫秒时记录 warning，不记录搜索正文。
+
+列表每项保留复制 ID 图标，其余操作收在三点菜单中；点击展开，点击外部或按 Escape 关闭，也可使用方向键选择。主动回顾显示“开启回顾／取消回顾”，普通主题还提供“删除主题”。Default Topic 由系统维护，不提供设置或切换入口。复制和三点按钮位于条目内部右上角；条目底部以小房子表示系统兜底主题、小闹钟表示主动回顾已开启，悬停显示说明。默认主题的业务语义见 [Personal](../personal/topic.md#默认主题)。打开首页时进入已存在的 Default Topic；URL 明确指定的会话优先。系统尚未创建 Default 时展示会话选择与列表顶部的“新聊天”条目，不注入固定的 `me` 会话。新对话在首次发送消息时才持久化。
+
+点击会话导航到 `/?topic=...`，消息 SSE 与事项查询使用同一个 topicId。发送消息读取列表中的 sessionId；尚未创建的会话使用 topicId 作为新 sessionId。页面导航重新建立该会话的展示快照，刷新和前进后退保留 URL 选择；后台执行不受影响。列表更新失败保留已显示条目并独立提示，不覆盖发送状态。业务问题作为 Output 显示在会话中，回复形成新 Input。原生工具权限与 Hook 信任在独立 Approval 区域处理。
+
+普通会话三点菜单提供“删除主题”；系统 Default 不提供删除入口。确认后删除该 Topic 的聊天记录与定时回顾；删除当前会话后切换到剩余会话，优先进入剩余默认会话，没有其它会话时回到会话选择页。待处理输入、执行或问题尚未结束，或仍有关联事项、安排时，需先处理这些内容。空的占位会话不显示删除入口。
+
+`POST /topics/delete` 接收 `{ topicId, uid, revision }`。Personal 校验资源身份、版本与关联状态后，经 ResourceClient 删除会话；会话不存在返回 404，状态变化或仍有待处理内容返回 409。共享 Input 与独立 Output 按各自生命周期保留；同一入口再次创建会话时使用新的上下文，旧聊天与执行过程不会重新出现在新会话中。
 
 ## 消息与 Markdown
 
@@ -68,29 +78,11 @@ Gate 与 Topic 使用相同的对话组件。主对话直接显示 Input 和正�
 
 tests/web-progress.test.ts 用真实 Host / Runner / HTTP、浏览器 reducer 和模拟 Harness 验证 SSE、隔离、重连、结束、会话上下文与重启边界；tests/pi-agent.test.ts 另用真实 Pi SDK 和模拟模型验证增量事件。这些测试不代表真实模型或平台验收。
 
-## 会话导航
+## 主题组织
 
-浏览器 Tab 标题固定为 `Aide`，会话名称只显示在页面内。
+详情页的“组织”tab 展示当前 Topic 的直属子主题。没有子主题时，可点击父主题名称进入父主题详情。顶层 Topic 显示空态。使用独立接口 `GET /topics/{topicId}/children?page=1&pageSize=20`，返回 `items: [{ id, uid, name, hasChildren }]` 与 `total/page/pageSize/pages`。没有子主题且有可导航的父主题时附带 `parent: { id, name }`。无名称时用 Topic ID 展示，当前主题不存在或正在删除时返回 404。按名称、ID、UID 稳定排序，默认每页 20 条、最多 100 条。查询使用当前父 Topic 的 UID 过滤直属孩子，先分页，再通过索引判断本页孩子是否可展开，不计算活动排序、对话预览、Note/Work 数量或祖先路径。
 
-root 会话条目以孩子图标加数字（如 `👶 3`）显示直属子主题数量（含 0），悬停提示“直属子主题”，只统计存活的直接子主题，不含孙级；计数按当前页及定位条目的 parent 索引批量聚合，与列表搜索条件独立。每个条目同时以 `📝 数量` 显示直接挂载的事项 Note 总数（含 0），不含 summary、已删除 Note 或子主题的 Note；按当前页、置顶和祖先路径的 Topic UID 批量统计，不受 recent 上下文窗口限制。
-
-Topic 列表由 Personal 在 SQLite 中先筛选、按最近活动排序，再使用 LIMIT / OFFSET 分页；浏览器每页请求 10 条。`GET /topics` 接收 `page`、`pageSize`、`q`、`parentId` 和 `selectedId`，返回 `{ items, pinned, total, page, pageSize, pages, path }`。接口默认每页 20 条，上限 100；`total` 只统计普通条目，Default 放在 `pinned`，不占普通页名额。计数与页面读取处于同一数据库事务，不更新容量访问时间。分页候选只读取身份、筛选字段与最近活跃时间；Input / Output 通过有序索引定位最新记录，不遍历每个候选的完整历史。确定当前页后，才查询名称、回顾状态、回复预览和关联计数。
-
-过滤区域位于列表与详情上方。`q` 按名称或 Topic ID 做字面子串搜索；`parentId` 留空时只查询 root，填写父主题 ID 后只查询其直接子主题，不递归展开。过滤发生在分页前，Default 也必须匹配当前条件才置顶。筛选、页码和选中项保存在 URL，筛选变化回到第一页，重置恢复 root 列表。不存在的父主题返回空列表。
-
-未指定页码时，`selectedId` 将选中主题定位到当前 parent 范围内的所在页；root 列表中的深层链接定位到其 root。`path` 只读取选中主题的祖先链，供标题和定位使用，不枚举整棵树。新聊天尚未持久化时可进入详情，不因浏览列表创建资源。显式翻页保持页码，删除导致页数减少时回到有效的最后一页。
-
-列表从资源的轻量字段、Input 绑定索引及 Output 索引读取活动时间和最近回复预览，不调用装配完整输入、输出历史的 Topic 详情投影。静默 Source 输入更新活动时间但不覆盖回复预览；Topic UID 和目标创建时间继续隔离旧实例的消息。Task / Routine 数量只按返回条目批量聚合，包含已完成但尚未删除的工作。列表不返回观察正文或 Harness 执行细节。
-
-列表轮询间隔为 5 秒，只在页面可见时运行；同一列表请求不重叠，查询变化取消旧请求并拒绝迟到响应。当前 Topic 的消息与执行仍由 SSE 更新。列表查询记录 query、耗时、页码、总数、返回条数和响应字节数；查询达到 500 毫秒时记录 warning，不记录搜索正文。
-
-列表每项保留复制 ID 图标，其余操作收在三点菜单中；点击展开，点击外部或按 Escape 关闭，也可使用方向键选择。主动回顾显示“开启回顾／取消回顾”，普通主题还提供“删除主题”。Default Topic 由系统维护，不提供设置或切换入口。复制和三点按钮位于条目内部右上角；条目底部以小房子表示系统兜底主题、小闹钟表示主动回顾已开启，悬停显示说明。默认主题的业务语义见 [Personal](../personal/topic.md#默认主题)。打开首页时进入已存在的 Default Topic；URL 明确指定的会话优先。系统尚未创建 Default 时展示会话选择与列表顶部的“新聊天”条目，不注入固定的 `me` 会话。新对话在首次发送消息时才持久化。
-
-点击会话导航到 `/?topic=...`，消息 SSE 与事项查询使用同一个 topicId。发送消息读取列表中的 sessionId；尚未创建的会话使用 topicId 作为新 sessionId。页面导航重新建立该会话的展示快照，刷新和前进后退保留 URL 选择；后台执行不受影响。列表更新失败保留已显示条目并独立提示，不覆盖发送状态。业务问题作为 Output 显示在会话中，回复形成新 Input。原生工具权限与 Hook 信任在独立 Approval 区域处理。
-
-普通会话三点菜单提供“删除主题”；系统 Default 不提供删除入口。确认后删除该 Topic 的聊天记录与定时回顾；删除当前会话后切换到剩余会话，优先进入剩余默认会话，没有其它会话时回到会话选择页。待处理输入、执行或问题尚未结束，或仍有关联事项、安排时，需先处理这些内容。空的占位会话不显示删除入口。
-
-`POST /topics/delete` 接收 `{ topicId, uid, revision }`。Personal 校验资源身份、版本与关联状态后，经 ResourceClient 删除会话；会话不存在返回 404，状态变化或仍有待处理内容返回 409。共享 Input 与独立 Output 按各自生命周期保留；同一入口再次创建会话时使用新的上下文，旧聊天与执行过程不会重新出现在新会话中。
+点击名称进入对应主题详情，保留原生链接的新标签页打开与返回能力；展开箭头独立控制折叠，首次展开才请求该孩子的 children。同级数量较多时提供分页，手动刷新重新读取；切换主题后取消旧请求。树视图不混入 Input、Note 或 Work。
 
 ## 工作管理
 
@@ -113,6 +105,50 @@ Topic 列表由 Personal 在 SQLite 中先筛选、按最近活动排序，再�
 事项和安排卡片都可手动删除，确认后通过会话范围内的 WorkService 执行。删除保留已有消息，并停止后续跟进；已发起的外部操作可能仍会完成。失败时展示原因，工作版本变化时需刷新后重新确认。
 
 `POST /work/delete` 接收 `id`、`topicId` 和 `revision`，沿用 Work 工具的删除流程。当前会话找不到工作返回 404，版本不匹配返回 409。
+
+## 人物导航与编辑
+
+主导航从左到右提供 Inputs、Topics、Persons、Addresses 和 Outputs 五个同级页面，切换时保持位置一致，滚动内容时页头仍留在视口顶部。Topics 保留会话列表、消息和工作；Persons 展示跨会话共享的人物列表，以“我”标记服务对象，可按姓名搜索并进入详情。消息带 sender 时提供人物详情链接，Input 卡片提供处理 Timeline 链接。
+
+Outputs 提供跨 Topic 的生成与投递目录，独立展示原始发送意图、披露结果和实际投递，详见 [Output Web 查询](../personal/output.md#web-查询)。
+
+Inputs 提供全局输入目录，支持按 Connector、来源类型、具体观察源、处理状态、异常记录和正文或 ID 组合筛选。筛选区位于主导航下方，横跨列表与详情；宽屏横向排列，窄屏自动换行，列表和详情在其下方展示。服务端先筛选再分页，默认每页 20 条，按接收时间倒序并以资源键稳定排序；列表不读取完整来源证据，也不刷新输入的容量访问时间。筛选和选中项保存在 URL 中，页面轮询刷新已保留的处理事实。
+
+详情展示原文、来源证据，以及接收、路由、各 Topic 研判、各 Work 请求应用与办理回执；显式关联的 Output 独立展示创建与投递。已删除或被同名新资源替换的消费者仍保留旧处理记录，链接只指向 UID 匹配的当前实例。时间线依据和重试历史的范围见 [Input](../personal/input.md#web-检索与处理-timeline)。
+
+人物详情默认以只读正文展示当前认识，标题后的编辑图标进入编辑状态。编辑框右下角提供取消与确认：取消恢复原文，确认直接保存当前认识，不提交姓名或身份中尚未保存的修改。人物详情分为“认识”（默认）、“相关记录”和“身份”三个子 tab，沿用 Topic 的 tab 样式，支持方向键、Home 和 End 导航。姓名在顶部只读展示，点击旁边的编辑图标展开称呼输入框，取消或保存后收起；身份页单独保存外部身份，并展示同名合并候选。切换 tab 保留各区域草稿，保存一个区域不提交其它区域的修改。编辑提交 uid 和 resourceVersion；并发冲突保留编辑状态和草稿，提示重新加载并合并。外部身份重复或 Me 绑定冲突会拒绝保存，本地单人身份不可移除。
+
+`GET /persons/notes?id=...&uid=...&page=1&pageSize=5` 按 Note.people 查询人物相关记录，展示总数、页码及上一页/下一页，默认每页 5 条，与 Topic 相关记录一致。按更新时间倒序、资源名稳定排序，先按索引分页再解码当页正文；不受 Agent recent 窗口限制。记录首次打开 tab 时加载，刷新保留当前页；失败保留已显示内容，可重试目标页，删除导致页数减少时回到有效页。Person UID 校验拒绝旧实例请求，切换人物取消旧请求，Person 不存储记录副本。未携带 page/pageSize 的旧请求继续支持每批 20 条的 continue 游标。
+
+`GET /addresses/notes?name=...&uid=...&page=1&pageSize=5` 按 Note.addresses 查询场合相关记录，复用上述索引分页与每页 5 条的交互：首次打开 tab 加载，显示总数和页码，刷新和切换 tab 保留当前页，失败可重试目标页，切换地址取消旧请求。Address UID 校验拒绝旧实例请求；未携带 page/pageSize 的请求保留 continue 游标。记录展示保留 sensitivity、visibility 和已设置的 nature。
+
+`GET /persons` 使用同样的固定分页契约，额外返回 `pinned`。`q` 在 SQL 中按姓名筛选；普通人物先按是否已有认识排序，再按资源名稳定排序，显式 Me 根据配置身份置顶，不按名字推断。排序通过 Note 的非空 summary 索引判断是否已有认识，不在候选集合中读取 summary 正文；确定当前页和置顶项后，才读取认识预览、版本和更新时间。列表只返回 ID、UID、版本、姓名、认识预览和更新时间；完整身份、summary、recent 通过 `GET /persons?id=...&uid=...` 按需读取。点击人物不重新获取全量目录，5 秒轮询只刷新当前列表页，编辑草稿不被轮询覆盖。
+
+同名合并候选使用独立的 `name` 精确筛选和 `excludeUid` 条件分页查询，与导航当前页无关。候选列表不判断身份相同；进入确认框时重新读取双方完整身份和资源版本，继续执行原有 UID / version 校验。`POST /persons/edit` 和 `/persons/merge` 沿用同一 Personal 人物服务。打开页面不创建 Topic。
+
+`GET /inputs/list` 保留已有 SQL 分页；筛选选项改由独立的 `GET /inputs/filters` 读取。选项只在页面进入、返回及手动刷新时更新，不随翻页、筛选或 5 秒列表轮询重复聚合。已有筛选值暂不出现在选项中时仍保留当前选择。
+
+`tests/topic-list.test.ts` 与 `tests/person-list.test.ts` 覆盖筛选后分页、置顶、稳定排序、父主题范围、选中项定位和独立候选；`tests/input-browse.test.ts` 覆盖 Input 分页和筛选项独立查询。HTTP 用例同时检查浏览器入口可构建。
+
+## 主动回顾开关
+
+会话列表的「主动回顾」开关修改对应 Topic 的 trigger，默认关闭、间隔 3600 秒。各 Topic 独立控制。尚未持久保存的空会话没有开关。页面不提供间隔编辑。
+
+`GET /topics` 的条目返回 `id` 和 `review`；`POST /topics/review` 接收 `{ topicId, enabled }`，校验会话存在后持久化，拒绝额外的间隔字段。关闭不会取消已有输入或委托。调度和判断见 [Personal](../personal/secretary.md#工作量与时间窗口)。
+
+## 产品图标
+
+`src/web/assets/aide.png` 是共用的 512 × 512 产品图标，用于 Web 页头、中英文 README，也可作为机器人头像素材。`favicon.ico`（32 × 32）用于各页面的浏览器标签和书签，`apple-touch-icon.png`（180 × 180）用于手机主屏幕收藏。尺寸版本均由同一图稿缩放导出，保持图形一致。
+
+HTTP 层按固定路由提供图片并保留二进制字节；页面 CSP 允许同源图片。聊天内容仍由 Markdown 渲染器禁用图片语法。产品图标不替代区分 Channel、Source 与 Harness 的分类图标。
+
+## 来源身份与图标
+
+Channel 与输入 Source 分别用 `ChannelDefinition`、`SourceDefinition` 声明身份、名称和图标；Input 保存 `origin` 与 `originId` 引用。SourceDefinition 表达输入来源，不承担框架资源发现 Source 的生命周期。Harness 的图标属于现有 HarnessDefinition。图标为 24 × 24 坐标内的 SVG path 数据，浏览器只设置 path 属性，不执行标记或请求远端图片。`originId` 为必填；来源缺失的输入直接拒绝，来源由提交入口明确提供。图标由共享固定列表按 `channel:<id>`、`source:<id>`、`harness:<id>` 做稳定哈希，列表顺序、长度与哈希算法保持不变；名称用于区分可能的图标碰撞。
+
+Channel 与 Source 都从 Topic 关联的 Input 生成输入卡片，不创建或反查用户 Message 副本。Source 在提交时生成可读的事实正文，原始证据留在 observation；重要性判断、授权与处理策略属于 Chief。View 只消费事实正文、状态和应用装配的定义目录，不解析各 Source 的业务数据。
+
+接入时通过绑定入口确定 Definition：Channel 的入口补齐来源分类；Source 的入口同时记录产生观察的资源引用 `originRef`。定义分类决定稳定图标，资源实例保存观察范围、水位与错误；目标 sessionId 仅用于路由。Chief 的连续推理由原生上下文承接，业务概览由 Topic summary / recent 保存。
 
 ## 本地 HTTP 接口
 
@@ -223,39 +259,3 @@ Codex 发送端只选择人主动提交的自然语言和面向人的最终答�
 - `attention` 可选，使用 Input 已有的 `immediate`、`high`、`normal`、`deferred`。省略时外部 Source 按 `normal` 调度。Codex 插件的提问与最终答复均传 `deferred`，供 Aide 按 Topic 策略批量整理开发材料。对话中交给 Codex 的任务仍由 Codex 承接。
 - `topicKey` 可选。由生产者选择稳定的分组键。Aide 按完整字符串匹配，调用方自行决定如何从外部上下文生成该键。可选的 `topicName` 是创建时的展示名。省略 key 时由 Route 判断归属。
 - HTTP 200 和 `{"inputId":"…","at":"…"}` 表示 Aide 已接纳。网络超时后按原 `producer + id` 重投，在 Input 或其去重回执保留期间返回首次回执。首次接纳的内容生效，正文相同的独立消息也应各自分配 ID。Input 以 `source/personal.push` 进入现有路由流程。
-
-## 主动回顾开关
-
-会话列表的「主动回顾」开关修改对应 Topic 的 trigger，默认关闭、间隔 3600 秒。各 Topic 独立控制。尚未持久保存的空会话没有开关。页面不提供间隔编辑。
-
-`GET /topics` 的条目返回 `id` 和 `review`；`POST /topics/review` 接收 `{ topicId, enabled }`，校验会话存在后持久化，拒绝额外的间隔字段。关闭不会取消已有输入或委托。调度和判断见 [Personal](../personal/secretary.md#工作量与时间窗口)。
-
-## 人物导航与编辑
-
-主导航从左到右提供 Inputs、Topics、Persons、Addresses 和 Outputs 五个同级页面，切换时保持位置一致，滚动内容时页头仍留在视口顶部。Topics 保留会话列表、消息和工作；Persons 展示跨会话共享的人物列表，以“我”标记服务对象，可按姓名搜索并进入详情。消息带 sender 时提供人物详情链接，Input 卡片提供处理 Timeline 链接。
-
-Outputs 提供跨 Topic 的生成与投递目录，独立展示原始发送意图、披露结果和实际投递，详见 [Output Web 查询](../personal/output.md#web-查询)。
-
-Inputs 提供全局输入目录，支持按 Connector、来源类型、具体观察源、处理状态、异常记录和正文或 ID 组合筛选。筛选区位于主导航下方，横跨列表与详情；宽屏横向排列，窄屏自动换行，列表和详情在其下方展示。服务端先筛选再分页，默认每页 20 条，按接收时间倒序并以资源键稳定排序；列表不读取完整来源证据，也不刷新输入的容量访问时间。筛选和选中项保存在 URL 中，页面轮询刷新已保留的处理事实。
-
-详情展示原文、来源证据，以及接收、路由、各 Topic 研判、各 Work 请求应用与办理回执；显式关联的 Output 独立展示创建与投递。已删除或被同名新资源替换的消费者仍保留旧处理记录，链接只指向 UID 匹配的当前实例。时间线依据和重试历史的范围见 [Input](../personal/input.md#web-检索与处理-timeline)。
-
-人物详情默认以只读正文展示当前认识，标题后的编辑图标进入编辑状态。编辑框右下角提供取消与确认：取消恢复原文，确认直接保存当前认识，不提交姓名或身份中尚未保存的修改。人物详情分为“认识”（默认）、“相关记录”和“身份”三个子 tab，沿用 Topic 的 tab 样式，支持方向键、Home 和 End 导航。姓名在顶部只读展示，点击旁边的编辑图标展开称呼输入框，取消或保存后收起；身份页单独保存外部身份，并展示同名合并候选。切换 tab 保留各区域草稿，保存一个区域不提交其它区域的修改。编辑提交 uid 和 resourceVersion；并发冲突保留编辑状态和草稿，提示重新加载并合并。外部身份重复或 Me 绑定冲突会拒绝保存，本地单人身份不可移除。
-
-`GET /persons/notes?id=...&uid=...&page=1&pageSize=5` 按 Note.people 查询人物相关记录，展示总数、页码及上一页/下一页，默认每页 5 条，与 Topic 相关记录一致。按更新时间倒序、资源名稳定排序，先按索引分页再解码当页正文；不受 Agent recent 窗口限制。记录首次打开 tab 时加载，刷新保留当前页；失败保留已显示内容，可重试目标页，删除导致页数减少时回到有效页。Person UID 校验拒绝旧实例请求，切换人物取消旧请求，Person 不存储记录副本。未携带 page/pageSize 的旧请求继续支持每批 20 条的 continue 游标。
-
-`GET /addresses/notes?name=...&uid=...&page=1&pageSize=5` 按 Note.addresses 查询场合相关记录，复用上述索引分页与每页 5 条的交互：首次打开 tab 加载，显示总数和页码，刷新和切换 tab 保留当前页，失败可重试目标页，切换地址取消旧请求。Address UID 校验拒绝旧实例请求；未携带 page/pageSize 的请求保留 continue 游标。记录展示保留 sensitivity、visibility 和已设置的 nature。
-
-`GET /persons` 使用同样的固定分页契约，额外返回 `pinned`。`q` 在 SQL 中按姓名筛选；普通人物先按是否已有认识排序，再按资源名稳定排序，显式 Me 根据配置身份置顶，不按名字推断。排序通过 Note 的非空 summary 索引判断是否已有认识，不在候选集合中读取 summary 正文；确定当前页和置顶项后，才读取认识预览、版本和更新时间。列表只返回 ID、UID、版本、姓名、认识预览和更新时间；完整身份、summary、recent 通过 `GET /persons?id=...&uid=...` 按需读取。点击人物不重新获取全量目录，5 秒轮询只刷新当前列表页，编辑草稿不被轮询覆盖。
-
-同名合并候选使用独立的 `name` 精确筛选和 `excludeUid` 条件分页查询，与导航当前页无关。候选列表不判断身份相同；进入确认框时重新读取双方完整身份和资源版本，继续执行原有 UID / version 校验。`POST /persons/edit` 和 `/persons/merge` 沿用同一 Personal 人物服务。打开页面不创建 Topic。
-
-`GET /inputs/list` 保留已有 SQL 分页；筛选选项改由独立的 `GET /inputs/filters` 读取。选项只在页面进入、返回及手动刷新时更新，不随翻页、筛选或 5 秒列表轮询重复聚合。已有筛选值暂不出现在选项中时仍保留当前选择。
-
-`tests/topic-list.test.ts` 与 `tests/person-list.test.ts` 覆盖筛选后分页、置顶、稳定排序、父主题范围、选中项定位和独立候选；`tests/input-browse.test.ts` 覆盖 Input 分页和筛选项独立查询。HTTP 用例同时检查浏览器入口可构建。
-
-### 主题组织
-
-详情页的“组织”tab 展示当前 Topic 的直属子主题。没有子主题时，可点击父主题名称进入父主题详情。顶层 Topic 显示空态。使用独立接口 `GET /topics/{topicId}/children?page=1&pageSize=20`，返回 `items: [{ id, uid, name, hasChildren }]` 与 `total/page/pageSize/pages`。没有子主题且有可导航的父主题时附带 `parent: { id, name }`。无名称时用 Topic ID 展示，当前主题不存在或正在删除时返回 404。按名称、ID、UID 稳定排序，默认每页 20 条、最多 100 条。查询使用当前父 Topic 的 UID 过滤直属孩子，先分页，再通过索引判断本页孩子是否可展开，不计算活动排序、对话预览、Note/Work 数量或祖先路径。
-
-点击名称进入对应主题详情，保留原生链接的新标签页打开与返回能力；展开箭头独立控制折叠，首次展开才请求该孩子的 children。同级数量较多时提供分页，手动刷新重新读取；切换主题后取消旧请求。树视图不混入 Input、Note 或 Work。

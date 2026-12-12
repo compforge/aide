@@ -2,7 +2,7 @@
 
 ## 整体定位
 
-Chief 在根 Topic Gate 和直属 domain 上执行。根的 World 提供跨域查询、交办和全局 Routine 管理。在 domain 中，Chief 处理 Input／Batch，结合上下文快速判断，当轮能处理的问题直接回答或调用工具完成；需要独立推进、等待和跟踪的事情，优先关联已有 Work，再按需要创建 Task 或 Routine。分流依据是是否需要独立的工作生命周期，复杂度只是参考，调用工具不必先创建工作。
+Chief 在根 Topic Gate 和直属 domain 上执行。根的 World 提供跨域查询、交办和全局 Routine 管理。在 domain 中，Chief 处理 Input／Batch，结合上下文快速判断，当轮能处理的问题直接回答或调用工具完成；需要独立推进、等待和跟踪的事情，优先关联已有 [Work](work.md)，再按目标、周期职责或持续跟进的需要选择 Task、Routine 或 Ongoing。分流依据是是否需要独立的工作生命周期，复杂度只是参考，调用工具不必先创建工作。
 
 Route 将用户消息或外部观察归入话题后，Chief 结合话题中的 Work 判断下一步；Secretary 根据处理事实与压力准备回顾等维护 Input。输入分配到 Topic、Task 或 Routine，本质是让一件事进入能解释它、承接它的上下文，具体模型见 [Personal 的主动性与上下文](README.md#主动性与上下文)。Chief 可直接处理、创建或删除工作，或通过 `append_input` 向已有 Work 交接输入；Work Reconcile 决定如何改变状态与推进。需要用户决定时询问，没有值得打扰的新情况时保持安静。Chief 的判断质量，尤其是提示词、上下文组织与记忆机制，是 Personal Agent 的持续优化重点。
 
@@ -27,6 +27,8 @@ Chief 有两个研判时机。**业务 Input 受理**从刚收到的消息、观
 ### 接纳与连续执行
 
 Secretary 在根空闲时选择业务 Input，在 domain 空闲时选择业务 Input、就绪 Batch 或内部维护。选中维护才生成对应 Input。Chief 接收所选事项，按 origin 装配工具并办理。
+
+Chief Reconcile 只接纳当前可处理的非 Deferred Input／Batch，并按 origin 选择工具与执行路径。业务投递和整理、跟进各计一次 Chief 工作量，Stow 单独统计；一个 Batch 始终计一项。维护的生成时机、冷却和退避归 [Secretary](secretary.md)，Chief 完成事务只保存结果与对应水位事实。
 
 运行时在同一事务中占用接活 Topic 的 execution 并接纳所选 Input 或 Batch。材料进入原生上下文时写入投递回执。执行结束后清除 execution，Topic Watch 触发秘书重新选单。会话和投递恢复见 [Input](input.md#归属与-chief-通知)。
 
@@ -93,6 +95,10 @@ Chief 持续关注用户已交付的目标，并发现与这些目标相关的�
 - **保持安静。** 没有新的依据或可推进事项时静默结束。不重复发送同一进展，也不反复提出尚无新依据或用户回应的建议。
 
 沟通应帮助用户了解结果或作出决定。可自行调查的信息先调查，已经明确交付的工作持续跟进，提问聚焦真正缺少的判断。质量以用户是否少催进度、少重复背景、少纠正操作衡量，具体场景见 [持续委托验收](../e2e.md#持续委托与主动沟通)。
+
+### 当前发送能力
+
+Chief 通过 `read_person.contacts` 找到联系地址，再由 `read_address.delivery.configured` 核对 Host 的当前发送路径。该值复用 Output 的目标配置检查，不证明平台可达、权限或投递成功，也不覆盖禁言和披露判定。Lark open_id 单聊不要求已经观察到机器人私聊或先拉群；Host Channel 凭证独立于 lark-cli 登录与 shell 配置。历史 Note 的能力判断不能替代当前 Host 查询；实际发信仍经 Output。
 
 ### 提示词与工具
 
@@ -207,9 +213,3 @@ maxChars 默认 4000，是普通 Note 与 summary Note 共用的篇幅软预算�
 `tests/person.test.ts` 与消息 Source 测试验证身份作用域、机器人与本人区分、关系持久化和混合上下文逐条归因。
 
 现有 Source → Chief → 用户决定 → Work 验证继续覆盖 Personal 装配。以上不能证明真实模型会正确选择值得保存的事实，或后台提炼、压缩后召回的实际质量；这些效果需要真实使用评估。真实 Channel 验收见 [E2E](../e2e.md)。
-
-### 当前发送能力
-
-Chief 通过 `read_person.contacts` 找到联系地址，再由 `read_address.delivery.configured` 核对 Host 的当前发送路径。该值复用 Output 的目标配置检查，不证明平台可达、权限或投递成功，也不覆盖禁言和披露判定。Lark open_id 单聊不要求已经观察到机器人私聊或先拉群；Host Channel 凭证独立于 lark-cli 登录与 shell 配置。历史 Note 的能力判断不能替代当前 Host 查询；实际发信仍经 Output。
-
-Chief Reconcile 只接纳当前可处理的非 Deferred Input／Batch，并按 origin 选择工具与执行路径。业务投递和整理、跟进各计一次 Chief 工作量，Stow 单独统计；一个 Batch 始终计一项。维护的生成时机、冷却和退避归 [Secretary](secretary.md)，Chief 完成事务只保存结果与对应水位事实。

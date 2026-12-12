@@ -1,34 +1,16 @@
 # Aide 配置
 
 Host 在启动时加载一份配置快照，验证后按职责装配 Connector、Harness 和 Plugin。
-`config.yaml` 是 Aide 声明的事实来源。启动时完成模块校验后才恢复业务资源 和启动 Channel；连接和运行参数修改后重启服务；Web 保存默认通知地址可立即生效。
+`config.yaml` 是 Aide 声明的事实来源。启动时完成模块校验后才恢复业务资源并启动 Channel。修改连接和运行参数后需重启服务。Web 保存默认通知地址可立即生效。
 新建、恢复和重建 Harness 都复用启动配置，运行期间修改 Aide 或 Pi 的 models/settings 文件不会改变它。
 
-## Agent Session
-
-`npm start` 默认以 `--agent-session=continue` 启动。根及 domain 的 Chief 接到 Input 时复用该 Topic 保存的 Session，没有绑定时创建。如果本次发布修改了 agent 指令或工具，可以单次运行 `npm start -- --agent-session=new`。每个 Topic 首次接活时创建并保存新的 Session，随后继续复用。仅重启 Personal Runner 也沿用这个决定。在这次运行中始终空闲的 Topic，下次以 `continue` 启动时仍可接续原 Session。systemd 常驻启动命令使用默认值。
-
-Input 的投递回执、Note 和 Work 的进展保存在 CRD。启动恢复先按旧回执核对中断的投递。新 Session 从当前 Input 和 CRD 取得业务背景，原 Session 可用于查证。此参数作用于根及直属 Topic 的 Chief。
-
-## 沟通渠道
-
-```yaml
-channels:
-  lark-work:
-    kind: lark
-    label: 飞书 · 工作账号
-    enabled: true
-    appId: cli_yourAppId
-    appSecret: your-app-secret
-    me:                         # 可选，与应用凭证独立
-      openId: ou_yourOpenId      # 必须属于上面的机器人应用
-```
-
-`defaultAddress` 保存具体 Address 的完整 UID 引用，由 Addresses 页面选择。缺省使用稳定的“Me 的 Web 收件处”。可选择当前连接可用、已确认仅面向 Me 的私有地址；选择不会解除禁言。应用 ID 在 Channel 实例间唯一，启动时为配置确认的 Me 发现私聊 Address，不要求先收到一条私聊。
-
-连接配置在配置文件中维护，修改后需重启。Addresses 列表每个地址的三点菜单可选择默认通知地址，保存后立即生效，只影响新通知，已有 Output 继续使用原目标。实际连接和投递仍需检查运行日志及 Output 状态。
-
-Lark Channel 不再读取 `AIDE_LARK_APP_ID` / `AIDE_LARK_APP_SECRET`。机器人配置属于 channels；`connectors.lark` 的应用与用户登录态继续用于观察消息，二者互不替代。详细语义见 [Channel](channel/README.md#默认通知地址)。
+| 配置范围 | 相关章节 |
+| --- | --- |
+| 启动与接入 | [来源与优先级](#来源与优先级) · [模块归属](#模块归属) · [沟通渠道](#沟通渠道) · [外部观察](connector/README.md#接入目录) |
+| 模型与会话 | [默认执行 Harness](#默认执行-harness) · [Agent Session](#agent-session) · [能力包同步](#能力包同步) |
+| 调度与容量 | [Reconcile 调度](#reconcile-调度) · [Topic 定时协调与回顾](#topic-定时协调与回顾) · [Resource 容量](#resource-容量) |
+| 主题组织 | [Route](#route-连续分类与模型) · [Weave](#weave-主题整理) · [Gate](#gate) |
+| 诊断 | [Observation](#observation) · [部署与诊断](deployment.md) |
 
 ## 来源与优先级
 
@@ -128,6 +110,40 @@ plugins:
         intervalMs: 300000
       requirements: []
 ```
+
+## 模块归属
+
+顶层 `src/config.ts` 加载文件并组合各模块 schema。Harness 配置位于 `src/host/harness/<name>/config.ts`，
+Connector 配置由 `connectors/config.ts` 组合，Environment 和需求平台分别声明自己的字段与校验。需求平台的 `me.userKey` 标记本人，`profile` 选择执行账号，Source 的 `userKeys` 选择观察负责人；三者独立，完整示例见 [需求平台](connector/requirements.md)。
+Personal 的 `config.ts` 组合各类 Source 策略，装配阶段解析后仅向所属 Runner 下发有效观察范围。
+配置输入允许缺省和引用；有效配置已补齐默认值、解析模型与路径，并在创建运行实例之前验证。
+Personal 只绑定会话与业务工具，不参与模型配置来源或覆盖顺序的判断。执行归属见 [Harness](harness/README.md#operator-调用边界)。
+
+## Agent Session
+
+`npm start` 默认以 `--agent-session=continue` 启动。根及 domain 的 Chief 接到 Input 时复用该 Topic 保存的 Session，没有绑定时创建。如果本次发布修改了 agent 指令或工具，可以单次运行 `npm start -- --agent-session=new`。每个 Topic 首次接活时创建并保存新的 Session，随后继续复用。仅重启 Personal Runner 也沿用这个决定。在这次运行中始终空闲的 Topic，下次以 `continue` 启动时仍可接续原 Session。systemd 常驻启动命令使用默认值。
+
+Input 的投递回执、Note 和 Work 的进展保存在 CRD。启动恢复先按旧回执核对中断的投递。新 Session 从当前 Input 和 CRD 取得业务背景，原 Session 可用于查证。此参数作用于根及直属 Topic 的 Chief。
+
+## 沟通渠道
+
+```yaml
+channels:
+  lark-work:
+    kind: lark
+    label: 飞书 · 工作账号
+    enabled: true
+    appId: cli_yourAppId
+    appSecret: your-app-secret
+    me:                         # 可选，与应用凭证独立
+      openId: ou_yourOpenId      # 必须属于上面的机器人应用
+```
+
+`defaultAddress` 保存具体 Address 的完整 UID 引用，由 Addresses 页面选择。缺省使用稳定的“Me 的 Web 收件处”。可选择当前连接可用、已确认仅面向 Me 的私有地址；选择不会解除禁言。应用 ID 在 Channel 实例间唯一，启动时为配置确认的 Me 发现私聊 Address，不要求先收到一条私聊。
+
+连接配置在配置文件中维护，修改后需重启。Addresses 列表每个地址的三点菜单可选择默认通知地址，保存后立即生效，只影响新通知，已有 Output 继续使用原目标。实际连接和投递仍需检查运行日志及 Output 状态。
+
+Lark Channel 不再读取 `AIDE_LARK_APP_ID` / `AIDE_LARK_APP_SECRET`。机器人配置属于 channels；`connectors.lark` 的应用与用户登录态继续用于观察消息，二者互不替代。详细语义见 [Channel](channel/README.md#默认通知地址)。
 
 ## Reconcile 调度
 
@@ -265,14 +281,6 @@ plugins:
 
 agentIdleMs 范围为 1000–2147483647 毫秒。Routine 保留 sessionId 和职责资源，之后由 cron、事件或 Chief Input 唤醒；没有静默回收阶段，显式删除才 finalize。见 [Routine Agent](personal/work.md#routine)。
 
-## 模块归属
-
-顶层 `src/config.ts` 加载文件并组合各模块 schema。Harness 配置位于 `src/host/harness/<name>/config.ts`，
-Connector 配置由 `connectors/config.ts` 组合，Environment 和需求平台分别声明自己的字段与校验。需求平台的 `me.userKey` 标记本人，`profile` 选择执行账号，Source 的 `userKeys` 选择观察负责人；三者独立，完整示例见 [需求平台](connector/requirements.md)。
-Personal 的 `config.ts` 组合各类 Source 策略，装配阶段解析后仅向所属 Runner 下发有效观察范围。
-配置输入允许缺省和引用；有效配置已补齐默认值、解析模型与路径，并在创建运行实例之前验证。
-Personal 只绑定会话与业务工具，不参与模型配置来源或覆盖顺序的判断。执行归属见 [Harness](harness/README.md#operator-调用边界)。
-
 ## Topic 定时协调与回顾
 
 ```yaml
@@ -395,16 +403,16 @@ harnesses:
 
 周期扫描使用有界候选、搜索和认识指纹；root 超过软目标时提前检查，已检查且未变化的候选按 reviewIntervalMs 重查。每轮最多归组一次，可挂入已有 root 或创建共同父节点。静默优先级来自 lastInputAt，分组和摘要更新不刷新活动时间。具体交接、锁与回收见 [Topic](personal/topic.md)。
 
-## Observation
-
-`observation.captureRequests` 控制 Pi 请求补录，默认关闭。原生 Session 可直接导出；补录的单 Session 和总磁盘预算、查看与导出入口见 [Observation](observation.md)。
-
 ## Topic 整理与 root 软目标
 
-[Topic 阈值](#topic-定时协调与回顾)只统计直属材料。maxUnfiledInput 包含已研判、无 topicKey 的业务 Input。maxInput 保留配置，当前策略使用 maxUnfiledInput。超限后 Secretary 通过 `aide:organize` 请求空闲 Chief 整理，同种请求去重并按 capacityCooldownSeconds 冷却。`aide:summary` 每 15 分钟检查一次，本轮需求持续等待可升 High。[容量与维护请求](personal/secretary.md#容量与维护请求)
+[Topic 阈值](#topic-定时协调与回顾)只统计直属材料。maxUnfiledInput 包含已研判、无 topicKey 的业务 Input。maxInput 保留配置，当前策略使用 maxUnfiledInput。超限后 Secretary 通过 `aide:organize` 请求空闲 Chief 整理，同种请求去重并按 capacityCooldownSeconds 冷却。`aide:summary` 每 15 分钟检查一次，本轮需求持续等待可升 High。[维护请求与优先级](personal/secretary.md#chief-空闲时如何选单)
 
-[Weave 的 maxRoots](#weave-主题整理)统计 Default 以外的domain Topic。独立子树有 15 分钟观察期；没有合适归组时可以超过软目标。已有来源 topicKey 继续定位到原来的主题。[Topic](personal/topic.md)
+[Weave 的 maxRoots](#weave-主题整理)统计 Default 以外的 domain Topic。独立子树有 15 分钟观察期；没有合适归组时可以超过软目标。已有来源 topicKey 继续定位到原来的主题。[Topic](personal/topic.md)
 
 ## Gate
 
 根 Topic 使用 `harnesses.chief` 的模型和技能配置。旧 `harnesses.gate` 配置可随原文件启动，日志会提示清理。首次办理新 Input 时根 Topic 建立新的 Chief session，历史记录可继续查询。[Chief 会话](personal/chief.md#会话释放)
+
+## Observation
+
+`observation.captureRequests` 控制 Pi 请求补录，默认关闭。原生 Session 可直接导出；补录的单 Session 和总磁盘预算、查看与导出入口见 [Observation](observation.md)。

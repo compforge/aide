@@ -4,7 +4,7 @@
 
 Weave 将不同来源、不同领域但存在有价值联系的 Topic 组织到共同上下文，让知识相互解释、补充和启发，同时收敛独立处理上下文，控制路由与推理成本。
 
-归组后，新 Input 仍绑定原来的 Topic，由共同的 domain Chief 处理。已有 Work、Note 和 Output 保留各自的归属与来源。[Personal 主流程](README.md#对象与主流程)
+[域内整理](topic.md#归属调整与责任交接)决定材料和子主题放在哪里。Weave 跨领域调整父子关系后，沿用原有来源标识的新 Input 仍绑定原 Topic，由共同的 domain Chief 处理。已有 Work、Note 和 Output 保留各自的归属与来源。[Personal 主流程](README.md#对象与主流程)
 
 例如，同一个群一月负责业务一，二月起持续承接业务二。原领域 Chief 在 Curate 时对照近期 Input、session 和既有认识，提请 Organize 检查整个群 Topic。确认职责已转移后，Organize 将原 Topic 提为独立 Topic；经过冷却期，Weave 读取拆出理由和当前证据，挂入业务二所在的 domain。后续群消息沿用同一个 Topic，由新领域 Chief 承接。一次临时讨论只需判断相应材料的归属。
 
