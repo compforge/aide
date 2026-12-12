@@ -14,7 +14,7 @@ import type { Destination } from "./model.ts";
 import { ensureSourceTopic } from "../topic/tree.ts";
 
 /**
- * @spec Lark topics create/reuse their Topic directly; other inputs may inherit original-input destinations.
+ * @spec A topicKey selects or creates its Topic before mentions, explicit IDs or semantic routing.
  * @spec Without any live non-Default candidate, fallback is deterministic; explicit topic creation takes precedence.
  * @link docs/personal/route.md
  * @link docs/connector/lark-messages.md#topic-创建与归属
@@ -23,7 +23,12 @@ import { ensureSourceTopic } from "../topic/tree.ts";
 export async function routeByRules(context: RoutingContext, original: RoutingInput): Promise<boolean> {
   const input = (await context.resources.get<InputSpec, InputStatus>({ ...INPUT_TYPE, ...original.metadata }))!;
   if (routed(input)) return true;
-  if (isGateInput(input.spec, input.status.initialTopic)) {
+  if (input.spec.topicKey) {
+    const topic = await ensureSourceTopic(context.resources, input.spec.topicKey, input.spec.text, input.spec.topicName);
+    await deliver(context, input, [topic.metadata], "Source topic key");
+    return true;
+  }
+  if (isGateInput(input)) {
     const gate = await ensureGateTopic(context.resources);
     if (!input.status.topic) await patchStatus(context.resources, input, { initialTopic: resourceRef(gate), topic: resourceRef(gate) });
     if (await routeGateMention(context, input, gate)) return true;
@@ -36,11 +41,6 @@ export async function routeByRules(context: RoutingContext, original: RoutingInp
     return true;
   }
   if (input.spec.topicId === GATE_TOPIC_ID) throw new Error("Gate accepts only Me and Aide direct conversations");
-  if (input.spec.topicKey) {
-    const topic = await ensureSourceTopic(context.resources, input.spec.topicKey, input.spec.text, input.spec.topicName);
-    await deliver(context, input, [topic.metadata], "Source topic key");
-    return true;
-  }
   const destinations = new Map<string, Destination>();
   if (input.spec.topicId) {
     const address = input.spec.source && await context.resources.get<import("../address/model.ts").AddressSpec, import("../address/model.ts").AddressStatus>(input.spec.source);
@@ -78,6 +78,6 @@ export async function routeByRules(context: RoutingContext, original: RoutingInp
 
 /** @spec Unmatched inputs always have a durable fallback; an observed address is never adopted as its reply address. */
 export async function defaultDestination(context: RoutingContext, input?: RoutingInput): Promise<Destination> {
-  const topic = input && isGateInput(input.spec, input.status.initialTopic) ? await ensureGateTopic(context.resources) : await ensureDefaultTopic(context.resources);
+  const topic = input && isGateInput(input) ? await ensureGateTopic(context.resources) : await ensureDefaultTopic(context.resources);
   return { name: topic.metadata.name, uid: topic.metadata.uid };
 }

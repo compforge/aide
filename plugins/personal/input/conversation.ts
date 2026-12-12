@@ -3,24 +3,29 @@ import { inputIdentity } from "./identity.ts";
 import { resourceRef, type Input } from "./state.ts";
 import { GATE_TOPIC_ID, type TopicResource } from "../topic/model.ts";
 import { inputClassification } from "../disclosure.ts";
-import { InputAttention, type InputSpec, type InputStatus } from "./model.ts";
+import { InputAttention, type InputSpec, type InputSubmission } from "./model.ts";
 
-/** @spec On the Web, an explicit non-Gate Topic receives its own messages. Previously accepted Gate Inputs retain their first receiver.
+/** @spec Only Web messages explicitly addressed to Gate enter it. A topicKey always selects its own Topic.
  * @link docs/personal/route.md
  * @case tests/gate.test.ts
+ * @case tests/route.test.ts
  */
-export function isGateInput(input: Pick<InputSpec, "origin" | "originId" | "relation" | "observation" | "topicId">,
-  initialTopic?: InputStatus["initialTopic"]): boolean {
-  return input.origin === "channel" && (
-    input.originId === "web" && (!input.topicId || input.topicId === GATE_TOPIC_ID || isRootTopicRef(initialTopic))
-    || input.relation === "sent" && input.originId === "lark" && input.observation?.chatType === "p2p");
+export function entersGate(spec: InputSubmission): boolean {
+  return !spec.topicKey && spec.origin === "channel" && spec.originId === "web" && spec.topicId === GATE_TOPIC_ID;
+}
+
+/** @spec The first receiver fixes the conversation even when Route delegates the request.
+ * @why Channel promotion can precede the first attachment of a Source observation.
+ */
+export function isGateInput({ spec, status }: Input): boolean {
+  return status.initialTopic ? spec.origin === "channel" && isRootTopicRef(status.initialTopic) : entersGate(spec);
 }
 
 /** @spec Domain replies and reminders use the original Gate conversation across a Topic transfer. */
 export function gateDelegation(input: Input): InputSpec["handoff"] {
   if (input.spec.handoff) return input.spec.handoff;
   const gate = input.status.initialTopic;
-  if (!gate || !isRootTopicRef(gate) || !input.status.topic || input.status.topic.uid === gate.uid || !isGateInput(input.spec, gate)) return;
+  if (!gate || !isGateInput(input) || !input.status.topic || input.status.topic.uid === gate.uid) return;
   return { gate, requestId: input.metadata.name, sourceInput: resourceRef(input) };
 }
 

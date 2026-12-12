@@ -1,4 +1,4 @@
-import { gateDelegation, isGateInput } from "../input/conversation.ts";
+import { entersGate, gateDelegation } from "../input/conversation.ts";
 import { DELEGATED_WORK_TYPES, type WorkResource } from "../work/resources.ts";
 import { BATCH_TYPE, type BatchStatus } from "../batch/model.ts";
 import { ONGOING_TYPE, type OngoingSpec, type OngoingStatus } from "../ongoing/model.ts";
@@ -97,7 +97,7 @@ export class TopicStore {
     return inputs[0];
   }
   async submit(id: string, spec: InputSubmission): Promise<ReturnType<InputStore["submit"]>> {
-    const initialTopic = isGateInput(spec) ? resourceRef(await ensureGateTopic(this.client)) : undefined;
+    const initialTopic = entersGate(spec) ? resourceRef(await ensureGateTopic(this.client)) : undefined;
     return this.inputStore.submit(spec.topicKey ?? spec.topicId ?? "personal", id, spec, initialTopic ? { initialTopic, topic: initialTopic } : {});
   }
   /** @spec A scoped progress query reads only its Topic and subtree, never projects unrelated Topics.

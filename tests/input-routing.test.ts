@@ -72,7 +72,7 @@ test("Restart retries rules without replaying completed topic work", async (t) =
 });
 
 
-test("A committed Channel Input remains visible without a user Message and recovers through Gate despite the original Topic hint", async (t) => {
+test("A committed Web Input recovers in the selected Topic after a restart before routing", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "aide-channel-recovery-"));
   let calls = 0;
   const options = fakeOptions({ async chief(prompt) { assert.doesNotMatch(prompt, /Candidates:/); calls++; return "recovered"; }, async execute() { throw new Error("No Work"); } }, root);
@@ -84,7 +84,8 @@ test("A committed Channel Input remains visible without a user Message and recov
   aide = new Aide(root, options, log); await aide.start(); await aide.settled();
   assert.equal(calls, 1);
   assert.equal(aide.personal.topics.inputs().filter((input) => input.spec.text === "question persisted before attachment").length, 1);
-  assert.equal(aide.personal.topics.input("accepted", "gate")!.consumption.phase, "done");
+  assert.equal(aide.personal.topics.input("accepted", "target")!.consumption.phase, "done");
+  assert.equal(aide.personal.topics.input("accepted", "gate"), undefined);
   await aide.close(); aide = new Aide(root, options, log); await aide.start(); await aide.settled();
   assert.equal(calls, 1); assert.equal(aide.outputs().length, 1);
 });

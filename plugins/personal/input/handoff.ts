@@ -14,7 +14,7 @@ export function appendGateInput(store: Store, gate: TopicResource, args: { input
     const source = inputs.get(args.inputId);
     const active = store.topics.byRef(resourceRef(gate));
     if (!active || !isRootTopic(active) || !active.status.execution || active.status.execution.id !== gate.status.execution?.id ||
-        !source || !source.status.route?.completedAt || source.metadata.deletionTimestamp || source.status.topic?.uid !== gate.metadata.uid || !isGateInput(source.spec, source.status.initialTopic) || !source.spec.source)
+        !source || !source.status.route?.completedAt || source.metadata.deletionTimestamp || source.status.topic?.uid !== gate.metadata.uid || !isGateInput(source) || !source.spec.source)
       throw new Error("Gate handoff requires an original user Input in the active Gate");
     const topic = store.resources.page<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE,
       { limit: 1, matchIndex: { name: "uid", value: args.topicUid } }).items[0];
