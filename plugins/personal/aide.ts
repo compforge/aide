@@ -5,7 +5,6 @@ import type { ReadSession } from "./observation/session.ts";
 import { chiefSession } from "./chief/agent/session.ts";
 import { routeSession } from "./route/agent/session.ts";
 import { selectedParticipant, GateParticipantChanged } from "./topic/participants.ts";
-import { isGateInput } from "./input/conversation.ts";
 import { writeSummary } from "./note/summary.ts";
 import { ensureGateTopic, gateSummary } from "./topic/root.ts";
 import { chiefPreviews } from "./chief/inputs.ts";
@@ -370,7 +369,7 @@ export class Personal {
     const receipt = this.topics.inputStore.receipt(id);
     if (!fact && receipt) return { inputId: id, at: receipt.at };
     if (!this.plugins.isInstanceActive("personal")) throw new Error("Personal Plugin is unavailable");
-    if (!fact && input.channelId === "web" && input.topicId === "gate" && input.observation?.gateMentionUid) {
+    if (!fact && !input.topicKey && input.channelId === "web" && input.topicId === "gate" && input.observation?.gateMentionUid) {
       const uid = input.observation.gateMentionUid;
       const name = selectedParticipant(this.topics, uid, input.text);
       if (!name) {
@@ -382,7 +381,7 @@ export class Personal {
     const accepted = await this.acceptChannel(id, input);
     if (fact) this.log.info({ inputId: id, previousOrigin: fact.spec.origin, channelId: input.channelId }, "Channel reused existing platform message Input");
     // Resolve explicit admission before the next Channel Input; receipt dedup above precedes creation.
-    if (isGateInput(accepted.spec, accepted.status.initialTopic) || input.topicKey || input.topicId) await routeByRules({ resources: this.plugins.resourceClient("personal"),
+    if (accepted.spec.topicKey || accepted.spec.topicId) await routeByRules({ resources: this.plugins.resourceClient("personal"),
       logger: { info: (message, detail) => this.log.info({ detail }, message) } }, accepted);
     this.log.info({ topicId: input.topicId, inputId: id, channelId: input.channelId, relation: accepted.spec.relation ?? "unknown" }, "Accepted Personal input");
     return { inputId: accepted.metadata.name, at: accepted.metadata.creationTimestamp };
@@ -409,12 +408,10 @@ export class Personal {
     if (input.channelId === "web" || (input.channelId === "lark" && place?.type === "direct" && sender && larkSenderId))
       new Addresses(this.store.resources.storage.home).observe(input.source, sender ? [sender] : [], { muted: false,
         type: input.channelId === "web" ? "web" : "direct", name: place?.name });
-    const gateInbox = isGateInput({ origin: "channel", originId: input.channelId, relation, observation: input.observation, topicId: input.topicId });
-    const fact = await this.topics.submit(id, { ...(input.inputKey !== undefined ? { inputKey: input.inputKey } : {}), attention: InputAttention.Immediate,
-      ...(!gateInbox && input.topicKey ? { topicKey: input.topicKey } : {}), ...(input.topicId ? { topicId: input.topicId } : {}), ...(input.topicName ? { topicName: input.topicName } : {}), text: input.text, timezone: this.options.timezone,
+    return this.topics.submit(id, { ...(input.inputKey !== undefined ? { inputKey: input.inputKey } : {}), attention: InputAttention.Immediate,
+      ...(input.topicKey ? { topicKey: input.topicKey } : {}), ...(input.topicId ? { topicId: input.topicId } : {}), ...(input.topicName ? { topicName: input.topicName } : {}), text: input.text, timezone: this.options.timezone,
       origin: "channel", originId: input.channelId, source: input.source, ...(input.replyToMessageId ? { replyToMessageId: input.replyToMessageId } : {}), ...(place ? { addressObservation: place } : {}), ...(sender ? { sender } : {}), ...(relation ? { relation } : {}),
       ...(input.observation ? { observation: input.observation } : {}) });
-    return fact;
   }
 
   async event(input: { id: string; topicId: string; name: string; text: string }): Promise<number> {

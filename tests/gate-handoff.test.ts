@@ -23,12 +23,10 @@ import { topicHistory } from "../plugins/personal/topic/history.ts";
 
 const log = pino({ level: "silent" });
 
-test("only Me bot DM enters Gate; Me group mention and other senders remain domain inputs", async t => {
+test("Lark keeps each chat Topic and reply address, including Me’s direct messages", async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-gate-dm-"));
-  let gateCalls = 0, chiefCalls = 0;
   const options = fakeOptions({ async chief(_prompt, topicId) {
-    if (topicId === "gate") { gateCalls++; return "private reply"; }
-    chiefCalls++; return "domain reply";
+    return "reply to " + topicId;
   }, async execute() { throw new Error("No Work"); } }, home, [], home, "cli_test");
   options.config.channels.test = { ...options.config.channels.test!, me: { openId: "ou_me" } };
   const aide = new Aide(home, options, log);
@@ -40,24 +38,29 @@ test("only Me bot DM enters Gate; Me group mention and other senders remain doma
     await aide.settled(); return aide.topics.inputStore.get(receipt.inputId)!;
   };
   const dm = await send("private", "ou_me", "p2p");
-  assert.equal(dm.spec.topicKey, undefined);
-  assert.equal(dm.status.topic?.uid, aide.topics.resource("gate")!.metadata.uid);
   const group = await send("group", "ou_me", "group"), other = await send("other", "ou_peer", "p2p");
-  assert.notEqual(group.status.topic?.uid, dm.status.topic?.uid);
-  assert.notEqual(other.status.topic?.uid, dm.status.topic?.uid);
-  assert.equal(gateCalls, 1); assert.equal(chiefCalls, 2);
-  assert.deepEqual(aide.outputs().find(o => o.text === "private reply")?.target, larkAddress("cli_test", "oc_private"));
+  for (const [id, input] of [["private", dm], ["group", group], ["other", other]] as const) {
+    assert.equal(input.spec.topicKey, "chat-" + id);
+    const topic = aide.topics.byKey(input.spec.topicKey)!;
+    assert.equal(input.status.initialTopic?.uid, topic.metadata.uid);
+    assert.equal(input.status.topic?.uid, topic.metadata.uid);
+  }
+  assert.equal(aide.topics.inputs("gate").length, 0);
+  const privateTopic = aide.topics.byKey("chat-private")!;
   const link = processLink(aide.topics, aide.addresses, ref => aide.privateMeAddress(ref), "https://aide.example.com");
   const outputs = aide.outputs();
+  assert.equal(outputs.length, 3);
+  const privateOutput = outputs.find(o => o.topicId === privateTopic.spec.id)!;
+  assert.deepEqual(privateOutput.target, larkAddress("cli_test", "oc_private"));
   for (const output of outputs) {
-    const url = await link({ id: output.id, target: output.target, stream: mailReader("completed", 1) });
-    if (output.text === "private reply") {
-      assert(url); assert.equal(new URL(url).pathname, "/gate");
+    const url = await link({ id: output.id, target: aide.addresses.endpoint(output.target), stream: mailReader("completed", 1) });
+    if (output === privateOutput) {
+      assert(url); assert.equal(new URL(url).pathname, "/");
+      assert.equal(new URL(url).searchParams.get("topic"), privateTopic.spec.id);
       assert.equal(new URL(url).searchParams.get("process"), output.executionId);
       assert.equal(new URL(url).searchParams.get("processTopicUid"), dm.status.topic!.uid);
     } else assert.equal(url, undefined, "Groups and other people's DMs never link to private Web process");
   }
-  const privateOutput = outputs.find(o => o.text === "private reply")!;
   assert.equal(await processLink(aide.topics, aide.addresses, ref => aide.privateMeAddress(ref))({ id: privateOutput.id, target: privateOutput.target, stream: mailReader("completed", 1) }), undefined);
 
 });
@@ -99,14 +102,14 @@ test("Gate forwards each user Input once per root and domain replies return to i
   assert.deepEqual([...output.spec.receivers!].map(p => p.uid), [me.uid]);
   assert.equal(output.spec.conversation?.uid, gate.metadata.uid);
   assert.equal(topicHistory(aide.topics, gate, [gate]).outputs.length, 1);
-  const next = await aide.topics.submit("followup", { origin: "channel", originId: "web", source: webAddress("gate"), sender: me, text: "Also check the new event" });
+  const next = await aide.topics.submit("followup", { origin: "channel", originId: "web", topicId: "gate", source: webAddress("gate"), sender: me, text: "Also check the new event" });
   await deliver(context, next, [gate.metadata], "Gate coordinates this request");
   const followup = await forward("followup", next.spec.text, inputId);
   assert.equal(followup.requestId, inputId);
   assert.notEqual(followup.inputId, inputId);
   assert.equal(recentInvitations(aide.personal.store, gate)[0]?.inputId, followup.inputId);
   await assert.rejects(async () => appendGateInput(aide.personal.store, aide.topics.resource("gate")!, {
-    inputId: "followup", topicUid: foreign.metadata.uid, continueFrom: inputId }), /same Gate and root/);
+    inputId: "followup", topicUid: foreign.metadata.uid, continueFrom: inputId }), /same Gate and domain Topic/);
   const monitor = { ...context, instance: { config: { topic: {} } } } as unknown as PluginContext;
   const pending = aide.topics.inputStore.get(followup.inputId)!;
   const later = Date.now() + 130_000;
@@ -185,7 +188,7 @@ test("pending Gate supplements reach Chief in one admission while a separate req
   const resources = aide.personal.store.client, context = { resources, logger: { info() {} } };
   await resources.patchStatus(gate, { execution: { id: "gate-turn", startedAt: new Date().toISOString() } });
   const invite = async (id: string, text: string, continueFrom?: string) => {
-    const input = await aide.topics.submit(id, { origin: "channel", originId: "web", source: webAddress("gate"), text });
+    const input = await aide.topics.submit(id, { origin: "channel", originId: "web", topicId: "gate", source: webAddress("gate"), text });
     await deliver(context, input, [gate.metadata], "Gate coordinates this request");
     return appendGateInput(aide.personal.store, aide.topics.resource("gate")!, {
       inputId: input.metadata.name, topicUid: domain.metadata.uid, continueFrom });

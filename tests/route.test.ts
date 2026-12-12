@@ -65,13 +65,28 @@ test("A terminal semantic routing failure returns the original direct request to
   const { aide } = setup(t);
   const ctx = context(aide), route = await seedRoute(aide);
   await aide.topics.ensure("domain");
-  const input = await aide.topics.submit("unrouted", { origin: "channel", originId: "web", text: "我的请求", source: webAddress("gate") });
+  const input = await aide.topics.submit("unrouted", { origin: "channel", originId: "web", topicId: "gate", text: "我的请求", source: webAddress("gate") });
   await ctx.resources.patchStatus(input, { route: { executionId: "failed", lastError: "cannot continue", retryable: false } });
   await reconcileRoute(ctx, route);
   const saved = aide.topics.inputStore.get("unrouted")!;
   assert.ok(saved.status.route?.completedAt);
   assert.equal(saved.status.initialTopic?.uid, aide.topics.resource("gate")!.metadata.uid);
   assert.equal(saved.status.assess?.topic?.uid, saved.status.initialTopic?.uid);
+});
+
+test("A topicKey binds Channel and Source to the same Topic before Gate or semantic routing", async t => {
+  const { aide } = setup(t);
+  const ctx = context(aide);
+  const topicKey = "project-42";
+  const observation = await aide.topics.submit("observation", { ...source("context"), topicKey });
+  await routeByRules(ctx, observation);
+  const topic = aide.topics.byKey(topicKey)!;
+  const message = await aide.topics.submit("message", { origin: "channel", originId: "web", topicKey, topicId: "gate", text: "@Gate follow up" });
+  assert.equal(message.spec.topicKey, topicKey);
+  assert.equal(await routeByRules(ctx, message), true);
+  const saved = aide.topics.inputStore.get("message")!;
+  assert.equal(saved.status.initialTopic?.uid, topic.metadata.uid);
+  assert.equal(saved.status.topic?.uid, topic.metadata.uid);
 });
 
 test("Lark Source creates and reuses explicit topics without model routing or a default reply address", async t => {
@@ -137,11 +152,13 @@ test("empty catalog establishes Default without model execution or an inferred r
   const { aide } = setup(t);
   await aide.start();
   await aide.personal.topics.submit("first", source("first observation"));
+  await aide.topics.submit("unaddressed", { origin: "channel", originId: "web", text: "no explicit destination" });
   await aide.settled();
   const fallback = aide.topics.list().find(c => c.default)!;
   assert.ok(fallback);
   assert.equal(fallback.address, undefined);
   assert.ok(aide.topics.input("first", fallback.id));
+  assert.ok(aide.topics.input("unaddressed", fallback.id));
   assert.deepEqual(aide.topics.inputStore.list().filter(i => !i.status.route?.completedAt).map(i => i.metadata.name), []);
 });
 

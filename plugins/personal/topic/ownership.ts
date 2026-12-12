@@ -38,7 +38,7 @@ export function guardInputTopic(previous: Resource<InputSpec, InputStatus>, curr
   if (isDeepStrictEqual(previous.status.topic, current.status.topic)) return;
   const target = requireTopic(current.status.topic, context);
   // A pending Gate inbox entry has a receiver before Route commits its first decision.
-  const gateRouting = isGateInput(previous.spec, previous.status.initialTopic) && !previous.status.route?.completedAt && !previous.status.assess && previous.status.topic &&
+  const gateRouting = isGateInput(previous) && !previous.status.route?.completedAt && !previous.status.assess && previous.status.topic &&
     isRootTopic(requireTopic(previous.status.topic, context)) && isDomainTopic(target) &&
     current.status.route?.result?.topics[0]?.uid === target.metadata.uid && current.status.route?.completedAt;
   if (previous.status.topic && !gateRouting) requireOrganization(current.status.organization, context, [requireTopic(previous.status.topic, context), target]);

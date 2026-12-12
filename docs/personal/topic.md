@@ -12,7 +12,7 @@ Topic 按事项组织 Input、Note、Work 和相关沟通。父子关系表达�
 
 为控制唤醒成本，当前只有根和直属领域独立运行 Chief。主题划分可以继续细化。
 
-Gate 是唯一无父节点的 Topic。Web 的 `/gate` 和 Me 与 Aide 的 Lark 单聊从这里进入。群内提及和 Source 观察按领域规则路由。见 [World](world.md) 和 [Chief 接纳与执行](chief.md#reconciler)。
+Gate 是唯一无父节点的 Topic。Web 的 `/gate` 从这里进入。Lark 单聊和群内提及按各自的 `topicKey` 进入对应 Topic，回复回到原聊天。见 [World](world.md) 和 [Chief 接纳与执行](chief.md#reconciler)。
 
 - **材料归属。** [Route](route.md) 确定 Input 的挂载点。查祖先和后代时可以沿父子关系遍历整棵树。
 - **处理责任。** 从挂载点向上找最近的独立接活节点，[Secretary](secretary.md) 为其选单。反过来，从某个节点向下确定办理范围时，遇到下一个独立接活节点就停在那里，该节点和它的材料由它自己处理。[树查询](../../plugins/personal/topic/tree.ts) · [办理范围](../../plugins/personal/topic/scope.ts)

@@ -31,7 +31,7 @@ export function readRouteInput(store: Store, executionId: string, id: string | u
   const input = inputs.get(id);
   if (!input || input.metadata.deletionTimestamp || input.status.route?.executionId !== executionId)
     throw new Error("Input has not been admitted to this Route execution");
-  const gate = isGateInput(input.spec, input.status.initialTopic) && input.status.initialTopic && store.topics.byRef(input.status.initialTopic);
+  const gate = isGateInput(input) && input.status.initialTopic && store.topics.byRef(input.status.initialTopic);
   return { ...(gate && { recentInvitations: recentInvitations(store, gate) }), inputId: id, batch: batchForInput(store.resources, input), attention: inputAttention(input.spec),
     status: input.status.route, uid: input.metadata.uid, ...commentFields(store.resources, input.metadata.uid, offset), ...evidencePage([input], offset) };
 }

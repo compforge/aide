@@ -1,4 +1,3 @@
-import { isRootTopicRef } from "../topic/boundary.ts";
 import { isGateInput } from "../input/conversation.ts";
 import type { PluginContext, ReconcileContext, Watch } from "@compforge/aide-plugin";
 import { INPUT_TYPE } from "../input/model.ts";
@@ -31,7 +30,7 @@ export async function reconcileRoute(context: PluginContext, route: Readonly<Rou
   for (const input of await pendingInputs(context.resources, resourceRef(route))) {
     if (input.metadata.deletionTimestamp) continue;
     try {
-      if (input.status.route?.lastError && input.status.route.retryable === false && isGateInput(input.spec, input.status.initialTopic) && input.status.initialTopic && isRootTopicRef(input.status.initialTopic)) {
+      if (input.status.route?.lastError && input.status.route.retryable === false && input.status.initialTopic && isGateInput(input)) {
         await deliver(context, input, [input.status.initialTopic], "Gate follows up after terminal routing failure");
       } else if (!input.status.route?.executionId) await routeByRules(context, input);
     } catch (error) { failed = true; context.logger.error("Rule routing failed; Input retained", { attributes: { inputId: input.metadata.name, error: String(error) } }); }
@@ -45,7 +44,7 @@ export async function reconcileRouteAgent(context: PluginContext, execution: Rec
   if (!input) return retryDelay(context.resources, route);
   if (routed(input)) return;
   if (await routeByRules(context, input)) return { requeueAfterMs: 1 };
-  const prompt = `Route this input. Use the current candidate Topic context; find_nodes and rg_nodes on /topics discover other candidates; use route_input to commit its destination. Earlier context may be stale.\n${JSON.stringify({ inputId: input.metadata.name })}\n${inputPreview(input, routePolicy(context.instance.config.route).contextChars)}\nUse read_input for complete evidence.${isGateInput(input.spec, input.status.initialTopic) ? " This is Me in Gate. For a follow-up, read this Input to see recent invitations and Chief replies. Choose the responsible domain, or use destination 'fallback' for global requests including a cross-domain daily briefing." : ""}`;
+  const prompt = `Route this input. Use the current candidate Topic context; find_nodes and rg_nodes on /topics discover other candidates; use route_input to commit its destination. Earlier context may be stale.\n${JSON.stringify({ inputId: input.metadata.name })}\n${inputPreview(input, routePolicy(context.instance.config.route).contextChars)}\nUse read_input for complete evidence.${isGateInput(input) ? " This is Me in Gate. For a follow-up, read this Input to see recent invitations and Chief replies. Choose the responsible domain, or use destination 'fallback' for global requests including a cross-domain daily briefing." : ""}`;
   await runInput(context, execution.withContext({ inputId: input.metadata.name }), route, ROUTE_HARNESS, prompt, input.metadata.name);
   return { requeueAfterMs: 1 };
 }

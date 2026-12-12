@@ -40,9 +40,13 @@ agent 保存原生会话引用，execution 保存当前执行。待路由材料�
 
 “持续运行”指复用同一原生上下文，没有输入时可以空闲。空闲时通过 harness verb 的 prompt 启动；运行中，默认 Controller 先保存 Input 的 execution 接纳记录，再经同一个 verb 调用原生 followUp，immediate 则调用 steer。多条 Input 可以在同一 invocation 中分别通过 route_input 完成。明确拒绝才释放接纳记录，结果不确定时保留证据；当前大部分 immediate 带明确 topicKey 或 topicId，会先被规则直接分派。模型等待不阻塞默认 Controller 的规则处理。
 
-Gate 单聊先记录首次接收方，唯一点名直接投给目标，普通消息走语义路由，全局职责留给 Gate。语义路由进入不可重试的失败状态时，协调器把原 Input 交回 Gate，并保留失败记录。其余来源先处理 Input.topicKey：复用一个可接纳 Topic，缺失时创建独立 ID 的来源 Topic。显式 topicId 用于 Web 选择；新 Web 主题可创建，其他显式引用必须存在。无 key 和显式目标时，可以继承 originalInputId 的稳定归属；否则从 候选 domain Topic做语义路由。前置 Input 尚未决定只表示证据缺失，不构成等待依赖。
+带 `topicKey` 的 Input 直接进入对应的 Topic。Channel 与 Source 使用同一套匹配规则，复用可接纳的 Topic，找不到时创建独立 ID 的来源 Topic。来源地址不会自动成为默认回复地址。见 [Lark](../connector/lark-messages.md#topic-创建与归属)。
 
-Channel 与 Source 的同源 key 使用相同规则，详见 [Lark](../connector/lark-messages.md#topic-创建与归属)。有 key 的来源 Topic 不自动获得默认回复地址。规则未命中且没有存活非 Default 的 domain Topic 时直接投给 Default；没有 Default 时建立它。
+没有 `topicKey` 时，Route 按以下规则确定归属。
+
+- Web 显式选择普通 Topic 时按 `topicId` 直接投递，也可以创建新主题。
+- 只有显式发给 Web Gate 的消息才将 Gate 记为首次接收方。唯一点名直接投给目标，普通消息走语义路由，全局职责留给 Gate。语义路由发生不可重试的失败时，协调器把原 Input 交回 Gate 并保留失败记录。
+- 其他输入优先采用显式目标，其次继承 `originalInputId` 已确定的领域归属。没有可用线索时，从候选 domain Topic 中做语义选择。没有可选领域时直接投给 Default，缺失时创建。
 
 ### 恢复、重试与保留
 
