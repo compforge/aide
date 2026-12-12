@@ -1,8 +1,15 @@
-# Weave：知识融合与处理上下文收敛
+# Weave 与 Topic 树的动态调整
 
 ## 整体定位
 
-Weave 将不同来源、不同领域但存在有价值联系的 Topic 组织到共同上下文，让知识相互解释、补充和启发，同时收敛独立处理上下文，控制路由与推理成本。
+Weave 按业务和知识相关性划分 Domain。先判断共享哪些事实和方法会改变下一次决策，再考虑近期业务量、Chief 的注意力和调整成本。`maxDomains` 是软目标，即使超出预算也应保留缺少共同职责的独立领域。
+
+| 方向 | 何时调整 |
+| --- | --- |
+| 聚合 | 不同 Topic 持续共享决策依据或业务责任，挂入合适的已有领域或创建共同父题 |
+| 拆分 | 子树职责独立且持续繁忙，单独处理有助于减少竞争，可提升为领域 |
+| 迁移 | 业务重心转移，另一领域的知识对当前判断更有帮助 |
+| 收缩 | 新出现的空领域或曾用于聚合的父题已无独立价值，检查是否可以[撤销分组](topic.md#撤销分组) |
 
 [域内整理](topic.md#归属调整与责任交接)决定材料和子主题放在哪里。Weave 跨领域调整父子关系后，沿用原有来源标识的新 Input 仍绑定原 Topic，由共同的 domain Chief 处理。已有 Work、Note 和 Output 保留各自的归属与来源。[Personal 主流程](README.md#对象与主流程)
 
@@ -25,7 +32,7 @@ Topic tree 表达对主题关系的理解：A 挂到已有 B，或 A、B 形成�
 需要区分三个量：
 
 - domain Topic 数量：A、B 归组到 C 后，从两个独立处理上下文变成一个。
-- Topic 总量：这次归组由两个节点变成三个，由容量配额与安全回收控制长期保留规模。
+- Topic 总量：这次归组由两个节点变成三个，以后可撤销冗余分组，也可在容量压力下回收安全叶子。
 - Chief 实际调用次数：共同 domain Topic 仍可能被每条输入唤醒，需要合批通知与按需研判才能减少推理。
 
 完整闭环是：**Weave 组织 domain Topic → domain Chief 提炼 Note、吸收子主题认识 → 容量压力下回收安全叶子。** 配额由底座统一执行；没有安全候选时拒绝超限写入。Default 不参与归组与删除，具体见 [Topic 生命周期](topic.md#回收资格)。
@@ -63,10 +70,13 @@ Weave Agent 判断关联价值，Controller 负责有界候选、扫描覆盖和
 ### 扫描与触发
 
 
-Reconcile 默认每 5 分钟扫描一次，有两类复核。
+Reconcile 默认每 5 分钟扫描一次。挂靠与领域两类复核共用 Agent，近期业务压力可以提前触发挂靠复核。
 
 - **挂靠复核（`placement`）**。Gate 是唯一没有父节点的 Topic。其余 Topic 共用一个按 `move.since` 计算的到期索引，挂靠满两小时即可入选，包括挂在 Gate 下的 Domain。Topic 写入时校验 Default 固定挂在 Gate 下，扫描时跳过它。
+- **业务负载（`workload`）**。常规扫描从最近 32 条已归属业务 Input 中观察过去 24 小时的活动。一个域内子 Topic 在当前挂靠和最近一次确认之后收到至少 8 条，就可以提前以 High 参与挂靠复核。沿用 `placement` 的授权范围、候选排序和 `keep_domain` 回执。移动或确认后，旧的一批 Input 不会重复触发。该样本只用来发现集中流量。
 - **领域归组（`domains`）**。Domain 数量超过 `maxDomains`（默认 20）时，额外比较现有领域。优先读取未复核的 Domain，每轮默认最多展示 12 个候选。额外扫描的间隔至少为 `min(30000, intervalMs)`，保留原定的挂靠扫描时间。
+
+`read_node` 按需提供来源身份标志、孩子数量、直属材料数量、知识释放状态和近期业务量。`recentInputCount` 与 `recentSubtreeInputCount` 按当前归属统计过去 24 小时仍保留的直属和整棵子树的业务 Input，排除内部维护，覆盖范围可以超过触发样本。比较子树、兄弟和整个领域时要区分重复通知与独立业务，数量本身不能决定拆分或退出。
 
 例如 Gate 下只有 A、B 两个领域时，A 到期就可以触发比较。若 A、B 共享长期职责，Weave 可以新建共同领域 C，把 A、B 连同各自子树挂到 C 下，C 挂在 Gate 下。
 
@@ -88,7 +98,7 @@ Weave 每轮使用新的原生会话，避免历史中的目录和规则固化�
 system
   助理身份与归属规则
   Weave 根据当前 Topic 事实判断归组价值
-  不归组 Default；不回复用户、不创建工作；每轮最多归组一次
+  不归组 Default；不回复用户、不创建工作；每轮最多归组或撤销一次
 user：动态身份背景（如已配置 Me）
 user：本轮检查请求
   domainCount：本轮探测到的普通 domain Topic 数，domainCountExact 指示是否精确
@@ -100,6 +110,7 @@ assistant / tool
   find_nodes / rg_nodes：按名称寻找入口，或按摘要中的文字查证，depth=1 限定直属领域
   read_node：读 Topic 摘要和组织依据；需要原始证据时，用 ls_nodes 查看该 Topic 的 notes 目录，再打开具体 Note
   group_topics：校验所读版本后提交一次归组
+  dissolve_topic：撤销冗余领域，唯一的孩子提升到 Gate 下
 ```
 
 Weave 通过 Aide FS 比较分支，把候选放回现有 Topic 树中判断。目录项带有名称路径，stat_node 可查询资源身份。树遍历、名称筛选和文本搜索共用有界分页，空页带有 `next` 时可以继续。归组前用 `read_node` 打开每个拟归组领域及已有父领域，向 `group_topics` 提交读取结果的 `ref.uid` 和 `contentVersion`。该版本覆盖领域摘要、自身近期 Note 和当前挂载理由；后续读取可传 `expectedVersion`，提交时事务再次核验。子主题摘要仅作发现线索。`group_topics.topics[].reason` 记录每个子题的挂载依据。已有子树可直接挂到目标父题，显式传入 `parent: null` 将子树提升为独立领域，省略 parent 可新建共同父题。

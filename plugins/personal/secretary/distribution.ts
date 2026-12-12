@@ -12,6 +12,7 @@ export interface DistributionFacts {
   parent: TopicMaterialCounts;
   children: TopicMaterialCounts[];
   childCount: number;
+  groupings?: { uid: string; childCount: number; soleChildUid?: string; quiet: boolean; summaryRevision?: string; releasedVersion?: string }[];
 }
 
 /** @spec Compare each child subtree's share of Inputs separately with Notes and Work. The parent total includes its direct material.
@@ -41,15 +42,33 @@ export async function distributionCandidates(context: PluginContext, topics: rea
     siblings.push(counts.get(topic.metadata.uid)!);
     children.set(parent, siblings);
   }
+  const byUid = new Map(topics.map(t => [t.metadata.uid, t]));
+  const now = Date.now();
   for (const topic of topics) {
     const parent = counts.get(topic.metadata.uid)!, siblings = children.get(parent.uid);
-    if (!siblings || parent.subtreeInputCount < 8) continue;
-    const ranked = siblings.map(child => ({ child, gap: discrepancy(parent, child) }))
+    if (!siblings) continue;
+    const ranked = parent.subtreeInputCount < 8 ? [] : siblings.map(child => ({ child, gap: discrepancy(parent, child) }))
       .sort((a, b) => b.gap - a.gap || a.child.uid.localeCompare(b.child.uid));
-    if (ranked[0]!.gap < 0.25) continue;
+    const uneven = (ranked[0]?.gap ?? 0) >= 0.25;
+    // Address the parent so the review Input itself never pins the grouping being considered.
+    const groupings: NonNullable<DistributionFacts["groupings"]> = [];
+    for (const child of siblings) {
+      const group = byUid.get(child.uid)!;
+      if (group.spec.topicKey || group.spec.address || child.directInputCount || child.directWorkCount
+        || now - Date.parse(group.status.move?.since ?? group.metadata.creationTimestamp) < 2 * 3600_000) continue;
+      const nested = children.get(child.uid);
+      const childCount = nested?.length ?? 0;
+      const quiet = now - Date.parse(group.status.lastInputAt ?? group.metadata.creationTimestamp) >= policy.idleMs;
+      if (childCount <= 1 || quiet) groupings.push({ uid: child.uid, childCount, quiet,
+        ...(childCount === 1 && { soleChildUid: nested![0]!.uid }),
+        summaryRevision: group.status.summaryRevision, releasedVersion: group.status.reclamation?.version });
+      if (groupings.length === 8) break;
+    }
+    if (!uneven && !groupings.length) continue;
     const facts: DistributionFacts = { reason: "material_distribution", parent,
-      children: ranked.slice(0, 8).map(item => item.child), childCount: siblings.length };
-    const fingerprint = digest(facts);
+      children: uneven ? ranked.slice(0, 8).map(item => item.child) : [], childCount: siblings.length,
+      ...(groupings.length && { groupings }) };
+    const fingerprint = digest(uneven ? facts : groupings);
     if (topic.status.maintenanceChecks?.material_distribution?.fingerprint === fingerprint) continue;
     const createdAt = new Date().toISOString();
     result.push({ attention: InputAttention.Deferred, createdAt, dispatch: () => tryCreateMaintenanceInput(

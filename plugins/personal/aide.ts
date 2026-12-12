@@ -91,7 +91,7 @@ export class Personal {
   }
 
   weaveSession(scope: ExecutionScope, config: PiConfig): PiSessionFactory {
-    return weaveSession(scope, config, this.store, this.plugins, topicPolicy(this.options.topic).maxChars, this.options.persons);
+    return weaveSession(scope, config, this.store, this.plugins, topicPolicy(this.options.topic).maxChars, this.options.persons, this.log);
   }
 
   routineSession(scope: ExecutionScope, config: PiConfig): PiSessionFactory {

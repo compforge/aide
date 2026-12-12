@@ -1,3 +1,4 @@
+import { dissolveTopicTool } from "../plugins/personal/topic/dissolve.ts";
 import { appendComment, commentsFor } from "../plugins/personal/node/comment.ts";
 import { NodeDirectory } from "../plugins/personal/node/directory.ts";
 import { topicTools } from "../plugins/personal/chief/agent/topic-tools.ts";
@@ -16,7 +17,7 @@ import { contentVersion } from "../plugins/personal/context-write.ts";
 import { continueTopicSession, deliverInput } from "./input-state-fixture.ts";
 import { runInput } from "../plugins/personal/execution/loop.ts";
 import { preparedInputs as nextInputs } from "../plugins/personal/chief/queue.ts";
-import { InputAttention } from "../plugins/personal/input/model.ts";
+import { INPUT_TYPE, InputAttention } from "../plugins/personal/input/model.ts";
 import { registerWeave } from "../plugins/personal/weave/reconcile.ts";
 import { candidatePage, candidateVersion, lastPlacementReview, placementCandidate, placementReviewDueAt, selectPlacement } from "../plugins/personal/weave/candidates.ts";
 import assert from "node:assert/strict";
@@ -881,4 +882,130 @@ test("recent move comments raise urgency during the normal scan and domain press
   await reconcile(execution, await f.weave());
   assert.equal(batches[1].review, "domains");
   assert.equal((await f.weave()).status.nextAt, regularScan, "an extra domain scan must not postpone placement checks");
+});
+
+const inspected = (topic: TopicResource) => ({ uid: topic.metadata.uid, version: understandingVersion(topic) });
+const reason = "The only remaining branch covers the entire responsibility";
+const execution = (id: string) => ({ id, startedAt: new Date().toISOString() });
+
+test("Organize dissolves only its own redundant descendants and preserves a source child", async t => {
+  const f = fixture(t), store = f.aide.personal.store;
+  const root = await f.aide.topics.ensure("root"), outside = await f.aide.topics.ensure("outside");
+  const group = await createChildTopic(f.resources, root, { name: "Container", reason }, "container");
+  const peer = await createChildTopic(f.resources, outside, { name: "Other", reason }, "other");
+  const source = await ensureSourceTopic(f.resources, "chat:stable", "Chat");
+  const child = await f.resources.replace(source, source.spec, { ...source.status, move: { parentRef: resourceRef(group) } });
+  await f.resources.patchStatus(root, { execution: execution("organize") });
+  const tool = topicTools(store, () => f.refresh(root)).find(t => t.name === "dissolve_topic")!;
+  assert.deepEqual(tool.inputOrigins, ["aide:organize"]);
+  const dissolve = (topic: TopicResource, sole?: TopicResource) =>
+    tool.execute("exit", { ...inspected(topic), reason, child: sole && inspected(sole) }, undefined, undefined, {} as never);
+  await assert.rejects(dissolve(root), /descendant/);
+  await assert.rejects(dissolve(peer), /descendant/);
+  const occupied = await createChildTopic(f.resources, root, { name: "Occupied", reason }, "occupied");
+  await f.aide.work(occupied.spec.id).createInput("Keep the source event");
+  await assert.rejects(dissolve(occupied), /business Inputs/);
+  await assert.rejects(dissolve(child), /sources/);
+  await assert.rejects(dissolve(group), /sole child/);
+  const second = await createChildTopic(f.resources, group, { name: "Second", reason }, "second");
+  await assert.rejects(dissolve(group, child), /regroup/);
+  await dissolve(second);
+  assert.equal(store.topics.resource(second.spec.id), undefined);
+  const empty = await createChildTopic(f.resources, root, { name: "Empty", reason }, "empty");
+  const current = f.refresh(child);
+  const moved = await f.resources.replace(current, current.spec, { ...current.status, move: { parentRef: resourceRef(empty) } });
+  await assert.rejects(dissolve(empty, child), /sole child/);
+  await dissolve(empty, moved);
+  assert.equal(store.topics.resource(empty.spec.id), undefined);
+  const promoted = store.topics.byKey("chat:stable")!;
+  assert.equal(promoted.metadata.uid, child.metadata.uid);
+  assert.equal(promoted.status.move!.parentRef.uid, root.metadata.uid);
+  assert.equal(promoted.status.move!.reason, reason);
+  assert.equal(promoted.spec.parentRef!.uid, source.spec.parentRef!.uid);
+});
+
+test("Weave dissolves a reviewed domain only after current Chief release, retaining the sole subtree", async t => {
+  const f = fixture(t); await f.initialize();
+  const a = await ensureSourceTopic(f.resources, "source:a", "A"), b = await ensureSourceTopic(f.resources, "source:b", "B");
+  await f.group(a, b);
+  const store = f.aide.personal.store;
+  const group = store.topics.byRef(f.refresh(a).status.move!.parentRef)!;
+  const owner = await f.weave();
+  await groupTopics(f.resources, owner, { parent: null, topics: [{ ...inspected(f.refresh(b)), reason }] }, 4000);
+  const actor = await f.resources.patchStatus(owner, { review: { kind: "domains" }, execution: execution("weave") });
+  const tool = dissolveTopicTool(store, () => actor);
+  const nested = await createChildTopic(f.resources, f.refresh(a), { name: "Nested", reason }, "nested");
+  const dissolve = () => tool.execute("exit", { ...inspected(f.refresh(group)), reason, child: inspected(f.refresh(a)) });
+  await assert.rejects(tool.execute("exit", { ...inspected(nested), reason }), /reviewed domain/);
+  await assert.rejects(tool.execute("exit", { ...inspected(await f.aide.topics.ensure("default")), reason }), /Default/);
+  await assert.rejects(dissolve(), /release current/);
+  const release = async () => {
+    await f.resources.patchStatus(f.refresh(group), { execution: execution("curate") });
+    const chief = topicTools(store, () => f.refresh(group)).find(t => t.name === "release_topic")!;
+    await chief.execute("release", { uid: group.metadata.uid, version: reclamationVersion(f.refresh(group), store.resources),
+      reason: "All findings retained in the child" }, undefined, undefined, {} as never);
+    await f.resources.patchStatus(f.refresh(group), { execution: null });
+  };
+  await release();
+  await patchSummary(f.resources, f.refresh(group), { summary: "A changed finding" });
+  await assert.rejects(dissolve(), /release current/);
+  await release();
+  await dissolve();
+  assert.equal(store.topics.resource(group.spec.id), undefined);
+  assert.ok(isDomainTopic(f.refresh(a)));
+  assert.equal(f.refresh(nested).status.move!.parentRef.uid, a.metadata.uid);
+  assert.equal(f.refresh(a).status.organization!.fromUid, group.metadata.uid);
+});
+
+test("A Work veto after promotion rolls the entire dissolution back", async t => {
+  const f = fixture(t); await f.initialize();
+  const group = await f.aide.topics.ensure("group");
+  const sole = await createChildTopic(f.resources, group, { name: "Sole", reason }, "sole");
+  await f.aide.work(group.spec.id).create({ kind: "routine", title: "Pending", instruction: "Check", trigger: { event: "changed", timezone: "UTC", cron: null } });
+  const actor = await f.resources.patchStatus(await f.weave(), { review: { kind: "placement", topicUid: group.metadata.uid,
+    candidateVersion: candidateVersion(f.refresh(group)) }, execution: execution("weave") });
+  const tool = dissolveTopicTool(f.aide.personal.store, () => actor);
+  const dissolve = () => tool.execute("exit", { ...inspected(f.refresh(group)), child: inspected(sole), reason });
+  await assert.rejects(dissolve(), /still owns Work/);
+  assert.deepEqual(f.refresh(sole), sole);
+  await f.resources.patchStatus(actor, { execution: null });
+  await assert.rejects(dissolve(), /current execution/);
+});
+
+test("Weave reviews a burst before two hours once, excluding maintenance from the 24h activity counts", async t => {
+  const f = fixture(t); await f.initialize();
+  const domain = await ensureSourceTopic(f.resources, "domain", "Domain");
+  const source = await ensureSourceTopic(f.resources, "source", "Source");
+  const child = await f.resources.replace(source, source.spec, { ...source.status, move: { parentRef: resourceRef(domain) } });
+  const advance = deadlineClock(t);
+  let reconcile!: (execution: any, owner: any) => Promise<unknown>;
+  registerWeave({ ...f.context, controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
+  const batches: any[] = [];
+  const run = { executionId: "busy", verbs: { async harness(args: any) {
+    if (args.operation === "create") return { state: "success", value: { outcome: "accepted" }, agent: { harness: "weave", sessionId: "busy" } };
+    const batch = JSON.parse(args.prompt.split("\n").at(-1));
+    batches.push(batch);
+    await f.keep(batch);
+    return { state: "success", value: { result: { stopReason: "end_turn" } } };
+  } } };
+  for (let i = 0; i < 7; i++) await f.input("burst-" + i, "source");
+  await f.resources.create(INPUT_TYPE, { name: "internal", spec: {
+    origin: "aide:organize", originId: "personal.topic", originRef: resourceRef(child), text: "Review" }, status: { topic: resourceRef(child), assess: {} } });
+  await reconcile(run, await f.weave());
+  assert.equal(batches.length, 0);
+  await f.input("burst-7", "source");
+  advance(300_001);
+  await reconcile(run, await f.weave());
+  assert.equal(batches[0].trigger, "workload");
+  assert.equal(batches[0].candidates[0].uid, child.metadata.uid);
+  const dir = new NodeDirectory(f.aide.personal.store, "weave", domain);
+  const read = (path: string) => JSON.parse(dir.read(path).text);
+  assert.equal(read("/topics/Domain").recentSubtreeInputCount, 8);
+  assert.equal(read("/topics/Domain/Source").recentInputCount, 8);
+  assert.equal(read("/topics/Domain/Source").hasTopicKey, true);
+  advance(300_001);
+  await reconcile(run, await f.weave());
+  assert.equal(batches.length, 1);
+  advance(24 * 3600_000);
+  assert.equal(read("/topics/Domain").recentSubtreeInputCount, 0);
 });

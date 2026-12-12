@@ -1,3 +1,4 @@
+import { workloadSignals } from "./workload.ts";
 import { commentPressure, readCommentFields, recentDiscussions, type Comment, type CommentPressure } from "../node/comment.ts";
 import { fsNameSegment } from "@compforge/aide-plugin";
 import { isDomainTopic } from "../topic/boundary.ts";
@@ -66,6 +67,7 @@ export function registerWeave(context: PluginContext) {
 
       // Placement checks use the regular slot. Domain pressure can also use an earlier wake.
       const topics = new Map<string, TopicResource>();
+      const bursts = new Map<string, string>();
       const pressures = new Map<string, CommentPressure>();
       const reviews = new Map<string, Comment>();
       if (!(remaining > 0)) {
@@ -79,6 +81,12 @@ export function registerWeave(context: PluginContext) {
           }
           // The Topic validator pins Default to Gate. No agent decision or receipt is needed.
           if (!t.spec.default) topics.set(t.metadata.uid, t);
+        }
+        for (const [uid, signal] of await workloadSignals(context.resources, now)) {
+          const t = topics.get(uid) ?? await context.resources.get<TopicSpec, TopicStatus>(signal.ref);
+          if (!t?.status.move || t.metadata.uid !== uid || t.spec.default || isDomainTopic(t)) continue;
+          topics.set(uid, t);
+          bursts.set(uid, signal.since);
         }
         const discussions = await recentDiscussions(context.resources, "Topic", now);
         const recent = new Map(discussions.map(thread => [thread.metadata.owner!.uid, thread.status.items]));
@@ -99,7 +107,7 @@ export function registerWeave(context: PluginContext) {
           if (pressure) pressures.set(uid, pressure);
         }
       }
-      const candidate = selectPlacement([...topics.values()], now, policy.reviewIntervalMs, pressures, reviews);
+      const candidate = selectPlacement([...topics.values()], now, policy.reviewIntervalMs, pressures, reviews, bursts);
       let target = candidate && candidate.priority !== "low" ? candidate.topic : undefined;
       const pending: TopicResource[] = [];
       if (aboveTarget && (!target || initial.status.review?.kind === "placement")) {
@@ -154,15 +162,15 @@ export function registerWeave(context: PluginContext) {
         ...(shouldRun ? { lastRunAt: at, review } : {}) });
       if (shouldRun) {
         if (target) context.logger.info("Weave selected Topic for placement review", { attributes: {
-          topicUid: target.metadata.uid, priority: candidate!.priority, since: candidate!.since, commentCount: candidate!.comments?.count ?? 0 } });
+          topicUid: target.metadata.uid, workload: !!candidate!.workload, priority: candidate!.priority, since: candidate!.since, commentCount: candidate!.comments?.count ?? 0 } });
         const fresh = await releasePreviousSession(context, execution, owner);
         const instruction = review.kind === "placement"
-          ? "Read the selected Topic and its comments with read_node. Compare its current responsibilities with related Topics in /topics, including peers under Gate. Keep it, move it across domains, promote it to a domain, or group it with related Topics from other domains under a new common domain. Confirm an unchanged placement with keep_domain."
-          : "The number of domains exceeds the soft target. Compare existing domain Topics in /topics and group domains with durable shared responsibilities. Compare relevant domains outside this batch. Confirm independent domains that should stay.";
+          ? "Read the selected Topic and its comments with read_node. Compare its current responsibilities with related Topics in /topics, including peers under Gate. Check a redundant domain for dissolution. Keep it, move it across domains, promote it to a domain, or group it with related Topics from other domains under a new common domain. Confirm an unchanged placement with keep_domain."
+          : "The number of domains exceeds the soft target. Compare existing domain Topics in /topics and group domains with durable shared responsibilities or dissolve a redundant domain. Compare relevant domains outside this batch. Confirm independent domains that should stay.";
         const completed = await runInput(context, execution, fresh, "weave",
           { customType: "aide.topic-directory", details: { scope: review.kind, topicUids: page.items.map(t => t.uid) },
             content: instruction + "\n" + JSON.stringify({ review: review.kind, domainCount: domains.items.length, domainCountExact: !domains.metadata.continue,
-              maxDomains: policy.maxDomains, ...(target && { priority: candidate!.priority, since: candidate!.since, comments: candidate!.comments }), pendingCount: pending.length, candidates: page.items }) });
+              maxDomains: policy.maxDomains, ...(target && { ...(candidate!.workload && { trigger: "workload" }), priority: candidate!.priority, since: candidate!.since, comments: candidate!.comments }), pendingCount: pending.length, candidates: page.items }) });
         if (!completed) context.logger.warn("Weave batch interrupted; unreviewed candidates remain pending", {
           attributes: { offered: page.items.length } });
       }

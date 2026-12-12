@@ -1,3 +1,4 @@
+import { weaveActivity } from "../weave/agent/activity.ts";
 import { recentActivity } from "../route/activity.ts";
 import { digest } from "../identity.ts";
 import type { ResourceRef } from "@compforge/aide-plugin";
@@ -75,7 +76,7 @@ export class NodeDirectory extends ResourceFilesystem {
           read() {
             const recent = notes(store.resources, topic.metadata.uid);
             return { version: understandingVersion(topic, recent), content: {
-              name: topicName(topic), ...ownerSummary(store.resources, topic), persons: topicPersons(store, topic, recent), organization: topic.status.organization,
+              name: topicName(topic), ...weaveActivity(store, topic), ...ownerSummary(store.resources, topic), persons: topicPersons(store, topic, recent), organization: topic.status.organization,
             } };
           },
         };
