@@ -23,11 +23,11 @@ connectors:
       tokenEnv: GITHUB_TOKEN
     maxConcurrentCalls: 4
     maxQueuedCalls: 64
-  codebase:
+  customForge:
     kind: forge
     version: v1
     config:
-      tokenEnv: COMPANY_TOKEN
+      tokenEnv: CUSTOM_FORGE_TOKEN
 ```
 
 name 是稳定名称，不等同于 host。同一 kind 或同一 host 可以声明多个名字，每个 Connector 分别持有访问配置、调用容量和生命周期。enabled 默认为 true。version 按字符串精确匹配，不做隐式升级。
@@ -36,18 +36,18 @@ Host 在安装阶段通过 `AIDE_CONNECTOR_REGISTRATION=./connectors.ts` 指定�
 
 ```ts
 import type { ConnectorPackage } from "@compforge/aide-connector";
-import { codebase } from "@company/aide-connectors";
+import { customForge } from "@example/aide-connectors";
 
 export default {
   id: "my-connectors",
   version: "1.0.0",
-  connectors: { codebase },
+  connectors: { customForge },
 } satisfies ConnectorPackage;
 ```
 
 注册入口可以导入多个已安装的包，也可把同一个工厂绑定到多个 name。入口路径相对于 Aide 配置文件目录解析；也支持从该目录解析已安装的 npm 模块。Host 不接受网络模块 URL，也不自动下载安装。实现选择只发生在注册阶段：同名注册优先，未显式注册的名字使用 Host 内置的 kind/version 默认工厂。显式注册的 kind/version 不匹配时启动失败，不能退回默认工厂。
 
-内置 forge/v1 工厂使用 repocli；其私有 config.provider 选择 repocli 支持的 github 或 gitlab 协议，config.host 指定地址，config.forge 可覆盖业务身份。provider 不是 Host 实现注册标识，外部工厂可使用完全不同的配置 schema。上例 github 使用内置工厂，codebase 使用独立安装的私有工厂；Aide 不包含公司域名或专属 API。
+内置 forge/v1 工厂使用 repocli；其私有 config.provider 选择 repocli 支持的 github 或 gitlab 协议，config.host 指定地址，config.forge 可覆盖业务身份。provider 不是 Host 实现注册标识，外部工厂可使用完全不同的配置 schema。上例 github 使用内置工厂，customForge 使用独立安装的外部工厂。
 
 内置 environment/v1 工厂的 config 是环境目录；requirement/v1 由外部安装入口提供；messages/v1 使用 Lark app/user 配置。它们都经过同一装配、容量和关闭流程。现有 Personal 环境/消息便利接口各使用一个目录/账号；多 Connector 的通用调用通过发现的引用明确选择。
 

@@ -52,7 +52,7 @@ test("Secretary retains a busy quarter-hour until the Chief is available and com
   assert.equal(SummaryOwnerSchema.parse(request!.spec.observation?.summaryOwner).uid, f.root().metadata.uid);
   assert.match(request!.spec.text, /optional prompts/);
   assert.match(request!.spec.text, /product, system or other subject/);
-  assert.match(request!.spec.text, /session ownership limits access/);
+  assert.match(request!.spec.text, /14-day renewals for books but has separate rules for periodicals/);
   await reconcileChief(f.context, f.execution("review", async () => {
     await deliverInput(f.resources, f.root(), "review", request!.metadata.name);
   }), f.root(), f.policy);

@@ -1,6 +1,6 @@
 # Aide 文档
 
-Aide 是自托管的个人助理。它持续接收消息和外部变化，结合对人、场合和事情的认识，判断哪些值得记住、哪些需要继续办、什么时候该联系谁。
+Aide 是自托管的个人助理。它在处理 Input、推进工作和按需生成 Output 的过程中，逐渐了解人、事情和沟通场合。人和各角色借助同一棵 [Topic tree](personal/topic.md) 查找已有认识、分配工作，再用处理结果和反馈完善这份共享上下文。
 
 ## 系统如何分工
 
@@ -42,7 +42,8 @@ Aide 是自托管的个人助理。它持续接收消息和外部变化，结合
 | 启动和接入 | [配置](configuration.md) → [部署与诊断](deployment.md) → [Web](channel/web.md) 或 [Lark](channel/lark.md) |
 | 跟踪一条请求 | [接收与归位](personal/input.md#挂载分派与执行) → [待办选择](personal/secretary.md) → [办理与沟通](personal/README.md#办理与沟通) |
 | 理解长期记忆 | [人、场合和事](personal/README.md#人场合和事) → [认识与沉淀](personal/README.md#认识与沉淀) → [摘要复核](personal/secretary.md#摘要复核) |
-| 调整领域分工 | [材料归属与处理责任](personal/topic.md#材料归属与处理责任) → [域内整理](personal/topic.md#归属调整与责任交接) → [跨域组织](personal/weave.md) |
+| 看懂主题和处理责任 | [Topic tree](personal/topic.md) → [归属调整与责任交接](personal/topic.md#归属调整与责任交接) → [跨域组织](personal/weave.md) |
+| 查找已有认识和材料 | [Personal FS](personal/fs.md) → [角色视图](personal/world.md) → [CLI 查询](channel/web.md#只读-fs) |
 | 排查一次未完成的交办 | [Observation](observation.md) → [业务回执](personal/input.md#路由投递与办理) → [投递与恢复](personal/output.md#投递与恢复) → [错误契约](errors.md) |
 | 验证使用效果 | [真实 Channel 验证](e2e.md) · [Lark 历史消息回放](e2e-lark-replay.md) |
 | 扩展 Aide | [插件运行机制](plugin/README.md) · [Connector 扩展](connector/extensions.md) · [执行契约](harness/README.md#执行契约) |

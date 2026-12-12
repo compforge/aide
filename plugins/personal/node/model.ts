@@ -22,7 +22,7 @@ export type NodeRef = ResourceOwnerReference;
 
 /** @spec Node identity survives a rename or a change of directory. Content writes
  * use existing domain validators; parentRef is outside every write contract.
- * @link docs/personal/topic.md#aide-fs-中的-personal-目录
+ * @link docs/personal/fs.md
  */
 export abstract class Node<R extends Resource<unknown, unknown>, W, V> implements FSNode<W> {
   readonly ref: NodeRef;

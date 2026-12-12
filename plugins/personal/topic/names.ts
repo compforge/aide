@@ -4,7 +4,7 @@ import { topicName, TOPIC_TYPE, type TopicResource, type TopicSpec, type TopicSt
 const conflict = "Topic name already exists under this parent";
 
 /** @spec A live Topic claims its effective name when created, renamed or reparented. Existing collisions may drain in place.
- * @link docs/personal/topic.md#aide-fs-中的-personal-目录
+ * @link docs/personal/fs.md#名称与身份
  * @case tests/topic-ownership.test.ts
  */
 export function validateTopicName(current: TopicResource, context: ResourceValidationContext, previous?: TopicResource) {

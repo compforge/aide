@@ -7,7 +7,7 @@ export function createWeaveAgent(options: Pick<PiAgentOptions, "cwd" | "sessionF
     systemPrompt: [assistantInstructions, attributionInstructions, `You are Weave, Aide's information organizer. Use current Topic facts.
 Business relevance comes first. Judge the current focus of each whole subtree. Use these examples as qualitative guides, without scoring or adding up clues.
 - Very strong, same matter. A customer report and the fix for that incident, or a feature request and its implementation, usually belong together.
-- Strong, same product, system or business object. A chat about workspace permissions and a coding session about download failures in that workspace can share a workspace parent. Billing invoices and refunds for the same subscription product can too. Distinct issues need no common incident, cause or ticket.
+- Strong, same product, system or business object. A chat about renewals and a coding session about due date reminders can share a parent when both rely on the same library's lending rules. Billing invoices and refunds for the same subscription product can too. Distinct issues need no common incident, cause or ticket.
 - Substantial, related responsibilities. Code review and merge policy, or deployment and rollback planning, fit together when a shared Chief can use the same knowledge to guide future decisions.
 - Limited, similar methods. Two services using SQLite or two teams tuning retries usually stay separate unless they share ongoing engineering decisions.
 - Weak, incidental overlap. The same participant, coding agent, chat platform or repository host only suggests where to look. Never group on those clues alone.

@@ -628,9 +628,9 @@ test("Pi answers directly without work and resumes its native history", { timeou
 
 test("Chief loads declared skills and excludes ambient Pi skills and packages", { timeout: 20_000 }, async (t) => {
   const fixture = await setup(t, () => ({ text: "configured skill available" }), "chief");
-  const declared = join(fixture.config.cwd, "declared", "as-ops");
+  const declared = join(fixture.config.cwd, "declared", "env-check");
   const ambient = join(fixture.config.agentDir, "skills", "ambient");
-  for (const [path, name] of [[declared, "as-ops"], [ambient, "ambient"]] as const) {
+  for (const [path, name] of [[declared, "env-check"], [ambient, "ambient"]] as const) {
     mkdirSync(path, { recursive: true });
     writeFileSync(join(path, "SKILL.md"), `---\nname: ${name}\ndescription: ${name} capability marker.\n---\nFull skill body stays on disk.\n`);
   }
@@ -647,13 +647,13 @@ test("Chief loads declared skills and excludes ambient Pi skills and packages", 
     if (hostname()) assert.equal(runtime.hostname, hostname());
     assert.equal(agent.model?.provider, "fixture");
     assert.equal(agent.model?.id, "test-model");
-    assert.match(agent.systemPrompt, /as-ops capability marker/);
+    assert.match(agent.systemPrompt, /env-check capability marker/);
     assert.doesNotMatch(agent.systemPrompt, /ambient capability marker|Full skill body stays on disk/);
     await agent.prompt("Verify configured capability.");
-    assert.match(JSON.stringify(fixture.requests.at(-1)!.messages), /as-ops capability marker/);
+    assert.match(JSON.stringify(fixture.requests.at(-1)!.messages), /env-check capability marker/);
   } finally { await agent.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }); agent.dispose(); }
   const empty = await openFixtureDomain({ ...fixture.config, work: fixture.work });
-  try { assert.doesNotMatch(empty.systemPrompt, /ambient capability marker|as-ops capability marker/); }
+  try { assert.doesNotMatch(empty.systemPrompt, /ambient capability marker|env-check capability marker/); }
   finally { await empty.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }); empty.dispose(); }
 });
 
@@ -1052,8 +1052,8 @@ test("Routine uses its dedicated Pi agent and independently configured package s
     ? { tool: "report_work", args: { inputIds: [inputId], action: "done", report: "checked" } }
     : { text: "Recorded" });
   const home = join(fixture.config.cwd, "work-home");
-  const skill = join(fixture.config.cwd, "capabilities", "as-ops"); mkdirSync(skill, { recursive: true });
-  writeFileSync(join(skill, "SKILL.md"), "---\nname: fixture-as-ops\ndescription: Inspect environment evidence.\n---\nRead-only environment operations.\n");
+  const skill = join(fixture.config.cwd, "capabilities", "env-check"); mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, "SKILL.md"), "---\nname: fixture-env-check\ndescription: Inspect environment evidence.\n---\nRead-only environment operations.\n");
   const routineConfig = await resolvePiConfig({ cwd: fixture.config.cwd, agentDir: fixture.config.agentDir,
     model: { provider: "fixture", id: "work-model", contextWindow: 128000, maxTokens: 4096 }, skillPaths: [join(skill, "SKILL.md")] });
   const aide: Aide = new Aide(home, { cwd: fixture.config.cwd, timezone: "UTC", defaultHarnessConfig: { id: "default", harness: "pi" }, createAdapter: (target, ports) =>
@@ -1067,7 +1067,7 @@ test("Routine uses its dedicated Pi agent and independently configured package s
   const requests = fixture.requests.filter(request => request.model === "work-model");
   assert.equal(requests.length, 2);
   for (const request of requests) {
-    assert.match(JSON.stringify(request.messages), /fixture-as-ops/);
+    assert.match(JSON.stringify(request.messages), /fixture-env-check/);
     assert.match(JSON.stringify(request.tools), /report_work/);
     assert.doesNotMatch(JSON.stringify(request.tools), /memory_add|upsert_work/);
   }

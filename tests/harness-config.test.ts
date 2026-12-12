@@ -51,10 +51,10 @@ for (const harness of ["pi", "chief", "task", "routine"] as const)
 test(`${harness}: resolves nested package skills relative to config and rejects missing packages without installing`, async () => {
   const home = mkdtempSync(join(tmpdir(), "aide-harness-packages-"));
   const file = join(home, "config.yaml");
-  const skill = join(home, "capabilities", "agentsphere", "skills", "as-ops");
+  const skill = join(home, "capabilities", "tools", "skills", "env-check");
   mkdirSync(skill, { recursive: true });
-  writeFileSync(join(skill, "SKILL.md"), "---\nname: as-ops\ndescription: Inspect an environment through ascli.\n---\nRead evidence.\n");
-  writeFileSync(join(home, "capabilities", "package.json"), JSON.stringify({ pi: { skills: ["./agentsphere/skills"] } }));
+  writeFileSync(join(skill, "SKILL.md"), "---\nname: env-check\ndescription: Inspect an environment with a CLI.\n---\nRead evidence.\n");
+  writeFileSync(join(home, "capabilities", "package.json"), JSON.stringify({ pi: { skills: ["./tools/skills"] } }));
   try {
     writeFileSync(file, JSON.stringify({ harnesses: { [harness]: { packages: ["./capabilities"] } } }));
     const config = loadConfig(file);
