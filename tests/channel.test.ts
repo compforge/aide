@@ -52,7 +52,7 @@ test("HTTP accepts Gate input durably and exposes asynchronous failure without r
   assert.equal(requests.length, 0);
   const failed = await fetch(`${url}/messages`, {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ id: "msg-1",  topicId: "me", text: "总结今日工作" }),
+    body: JSON.stringify({ id: "msg-1",  topicId: "gate", text: "总结今日工作" }),
   });
   assert.equal(failed.status, 200);
   await aide.settled();
@@ -63,7 +63,7 @@ test("HTTP accepts Gate input durably and exposes asynchronous failure without r
   assert.equal(aide.works().length, 0);
   const response = await fetch(`${url}/messages`, {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ id: "msg-2",  topicId: "me", text: "总结今日工作" }),
+    body: JSON.stringify({ id: "msg-2",  topicId: "gate", text: "总结今日工作" }),
   });
   assert.equal(response.status, 200);
   const ack = await response.json() as { inputId: string; at: string };
@@ -114,7 +114,7 @@ test("web answers the original Harness approval and rejects stale or mismatched 
   const post = (path: string, value: unknown) => fetch(url + path, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value),
   });
-  const receiving = post("/messages", { id: "interaction-input",  topicId: "me", text: "继续" });
+  const receiving = post("/messages", { id: "interaction-input",  topicId: "gate", text: "继续" });
   let pending: InputRequest | undefined;
   for (let attempt = 0; attempt < 100 && !pending; attempt++) {
     [pending] = await (await fetch(url + "/approvals")).json() as InputRequest[];

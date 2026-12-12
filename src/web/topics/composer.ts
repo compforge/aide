@@ -18,7 +18,6 @@ export function mountComposer(topicId: string, onAccepted: () => Promise<void>, 
       }
       await request(endpoint, { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify(endpoint === "/gate/messages" ? { id: draft.id, text: draft.text, mentionUid: recipient } : draft) });
       if (signal.aborted) return;
-      if (endpoint !== "/gate/messages") { location.assign("/gate"); return; }
       draft = null;
       const input = $<HTMLTextAreaElement>('input');
       input.value = '';

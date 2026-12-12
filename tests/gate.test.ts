@@ -27,6 +27,7 @@ import { canReclaimTopic } from "../plugins/personal/topic/retention.ts";
 import { routePreview } from "../plugins/personal/background.ts";
 import { collectTopic } from "../plugins/personal/chief/session.ts";
 import { deliver } from "../plugins/personal/route/delivery.ts";
+import { gateDelegation } from "../plugins/personal/input/conversation.ts";
 
 const log = pino({ level: "silent" });
 
@@ -95,6 +96,8 @@ test("Gate Web picks a live Chief by UID and keeps its receipt across renames", 
   assert.deepEqual(aide.topics.inputStore.query("gateSource", original.metadata.uid).map(i => i.metadata.uid), [original.metadata.uid]);
   assert.equal(original.status.topic?.uid, second.metadata.uid);
   assert.equal(original.spec.text, text);
+  const legacy = { ...original, spec: { ...original.spec, topicId: second.spec.id } };
+  assert.equal(gateDelegation(legacy)?.gate.uid, aide.topics.resource("gate")!.metadata.uid);
   assert.equal((await participants())[1]!.uid, second.metadata.uid);
   await aide.settled();
   const multi = await send("multi", text + " @Gate");
@@ -147,27 +150,38 @@ test("Gate Web with no domain candidates streams replies, deduplicates and resum
   assert.ok(aide.topics.inputs("gate")[0]!.status.assess?.completedAt);
   assert.deepEqual(aide.outputs().map(o => o.target), [{ kind: "channel", channelId: "web", endpoint: "gate" }]);
   assert.equal((await send(message)).status, 200); await aide.settled(); assert.equal(gateCalls, 1);
-  await aide.receive(fixtureIncoming({ channelId: "web", topicId: "domain", id: "domain", text: "领域问题" }));
-  await aide.settled(); assert.equal(chiefCalls, 0); assert.equal(gateCalls, 2);
+  const domain = await fetch(base + "/messages", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ topicId: "domain", id: "domain", text: "领域问题" }),
+  });
+  assert.equal(domain.status, 200);
+  const { inputId: domainInputId } = await domain.json() as { inputId: string };
+  const domainInput = aide.topics.inputStore.get(domainInputId)!;
+  assert.equal(domainInput.status.initialTopic?.uid, aide.topics.resource("domain")!.metadata.uid);
+  assert.equal(domainInput.status.topic?.uid, domainInput.status.initialTopic?.uid);
+  assert.equal(gateDelegation(domainInput), undefined);
+  await aide.settled(); assert.equal(chiefCalls, 1); assert.equal(gateCalls, 1);
+  assert.equal(aide.topics.inputs("gate").length, 1);
+  assert.deepEqual(aide.outputs().find(output => output.text === "Domain answer")?.target, webAddress("domain"));
   assert.ok(!aide.topics.inputStore.list().some(i => i.status.topic?.uid === gate.metadata.uid && i.spec.origin.startsWith("aide:")));
   await aide.close(); aide = new Aide(home, { ...options, agentSession: "new" }, log);
   await aide.start(); await aide.settled();
   assert.deepEqual(aide.topics.resource("gate")!.status.agent, gate.status.agent, "an idle new-mode boot leaves Gate bound");
   await aide.close(); aide = new Aide(home, options, log);
-  await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "followup", text: "继续追问" }));
+  await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "followup", text: "@Gate 继续追问" }));
   await aide.settled();
-  assert.equal(gateCalls, 3); assert.deepEqual(aide.topics.resource("gate")!.status.agent, gate.status.agent);
+  assert.equal(gateCalls, 2); assert.deepEqual(aide.topics.resource("gate")!.status.agent, gate.status.agent);
 
   await aide.close(); aide = new Aide(home, { ...options, agentSession: "new" }, log);
   const sendGate = async (id: string) => {
-    await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id, text: id }));
+    await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id, text: "@Gate " + id }));
     await aide.settled();
     return aide.topics.resource("gate")!.status.agent?.sessionId;
   };
   const replacement = await sendGate("after-upgrade");
   assert.ok(replacement); assert.notEqual(replacement, gate.status.agent?.sessionId);
   assert.equal(await sendGate("again"), replacement);
-  assert.equal(gateCalls, 5);
+  assert.equal(gateCalls, 4);
 });
 
 test("Gate read tools discover multiple roots and enforce the active owner on every call", async t => {
