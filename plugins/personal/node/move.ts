@@ -9,6 +9,11 @@ export type MoveDetails = z.infer<typeof MoveDetailsSchema>;
 export const MoveSchema = MoveDetailsSchema.extend({ parentRef: ResourceRefSchema }).strict();
 export type Move = MoveDetails & { parentRef: import("@compforge/aide-plugin").ResourceOwnerReference };
 
+/** Only the current attachment contributes to content versions and directory views. */
+export function attachment({ since, reason, parentRef }: Move): Move {
+  return { ...(since && { since }), ...(reason && { reason }), parentRef };
+}
+
 type NodeRef = { uid: string };
 type Node<R extends NodeRef, S> = { kind: string; spec: { parentRef?: R }; status: S };
 
@@ -32,5 +37,6 @@ export function moveStatusForWrite<R extends NodeRef, S extends { move?: MoveDet
   // Distinguish A → B → A even when both writes fall within one clock tick.
   const since = old?.parentRef.uid === parentRef.uid ? old.since ?? at
     : old?.since && old.since >= at ? new Date(Date.parse(old.since) + 1).toISOString() : at;
-  return { ...current.status, move: { ...move, parentRef, since } };
+  const details = old && old.parentRef.uid !== parentRef.uid ? move?.reason && { reason: move.reason } : move;
+  return { ...current.status, move: { ...details, parentRef, since } };
 }

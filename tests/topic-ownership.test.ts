@@ -147,6 +147,9 @@ test("Chief can move a child Topic within its domain while Weave requires a doma
   const args = { uid: child.metadata.uid, parentUid: target.metadata.uid, version, reason };
   await assert.rejects(groupTopics(f.resources, weave, { topics: [{ uid: child.metadata.uid, version, reason }],
     parent: { uid: target.metadata.uid, version: understandingVersion(target) } }, 4000), /Chief Organize/);
+  await assert.rejects(groupTopics(f.resources, weave, { topics: [child, target].map(t => ({
+    uid: t.metadata.uid, version: understandingVersion(t), reason,
+  })), name: "Combined", summary: "Related work" }, 4000), /one subtree per domain/);
   await assert.rejects(moveTopicWithinDomain(f.resources, f.root(), { ...args, parentUid: outside.metadata.uid }), /within this domain/);
   const moved = await moveTopicWithinDomain(f.resources, f.root(), args);
   assert.equal(moved.metadata.uid, child.metadata.uid);
@@ -162,12 +165,14 @@ test("Weave can clarify an edge without resetting its age or changing ownership"
   const f = await fixture(t), child = await f.child(), parentUid = f.root().metadata.uid;
   const edit = { uid: child.metadata.uid, parentUid, reason: "Release readiness is tracked here" };
   const revised = await moveTopic(f.resources, f.root(), edit);
-  assert.deepEqual(revised.status.move, { ...child.status.move, reason: edit.reason });
+  const edge = { ...child.status.move, reason: edit.reason };
+  assert.ok(revised.status.move?.reviewedAt);
+  assert.equal(revised.status.move.reviewedContentVersion, understandingVersion(child));
   assert.deepEqual(revised.status.organization, child.status.organization);
   assert.equal((await moveTopic(f.resources, f.root(), edit)).metadata.resourceVersion, revised.metadata.resourceVersion);
   const dir = new NodeDirectory(f.aide.personal.store, "domain", f.root());
   for (const item of [dir.read("Aide ownership"), dir.stat("Aide ownership")])
-    assert.deepEqual("move" in item && item.move, revised.status.move);
+    assert.deepEqual("move" in item && item.move, edge);
 });
 
 test("Detaching preserves a subtree, releases its root responsibility and prevents immediate Weave reversal", async t => {
@@ -418,6 +423,7 @@ test("legacy current edges and pending placement requests migrate once without i
   metadata.generation = 4;
   delete status.move;
   status.parent = { since: at, reason: "Historical edge" };
+  status.weaveReview = { at, version: "snapshot", reason: "Current placement remains useful" };
   status.placements = { [metadata.uid]: { kind: "Topic", id: spec.id, uid: metadata.uid, ownerUid: owner.uid,
     fingerprint: "evidence", reason: "Investigate a different domain", evidenceId: "input", dueAt: at } };
   const data = JSON.stringify(original);
@@ -426,14 +432,15 @@ test("legacy current edges and pending placement requests migrate once without i
   assert.equal(upgradeNodeMoves(store.storage), 0);
   assert.equal(stageNodeAdvice(store.storage), 1);
   assert.equal(stageNodeAdvice(store.storage), 0);
-  assert.equal(importNodeAdvice(store), 1);
+  assert.equal(importNodeAdvice(store), 2);
   assert.equal(importNodeAdvice(store), 0);
-  assert.equal(commentsFor(store, metadata.uid)[0]?.text, "Investigate a different domain");
+  assert.deepEqual(commentsFor(store, metadata.uid).map(c => c.text), ["Current placement remains useful", "Investigate a different domain"]);
   const row = read(), migrated = JSON.parse(String(row.data)).object;
   assert.equal(row.bytes, Buffer.byteLength(String(row.data)));
   assert.equal(migrated.spec.parentRef, undefined);
   assert.equal(migrated.status.parent, undefined);
-  assert.deepEqual(migrated.status.move, { parentRef: owner, since: at, reason: "Historical edge" });
+  assert.equal(migrated.status.weaveReview, undefined);
+  assert.deepEqual(migrated.status.move, { parentRef: owner, since: at, reason: "Historical edge", reviewedAt: at, reviewedVersion: "snapshot" });
   assert.equal(migrated.metadata.generation, 4);
   const refreshed = await f.resources.get<TopicResource["spec"], TopicResource["status"]>(resourceRef(topic));
   assert.equal(refreshed!.status.move!.parentRef.uid, f.root().metadata.uid);

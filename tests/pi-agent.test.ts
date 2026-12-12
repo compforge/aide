@@ -531,7 +531,7 @@ test("Replay SDK groups roots and routes subsequent source input to the new root
       ...["direct", "group", "sent"].map(operation => ({ operation: operation as "direct" | "group" | "sent", key: "", start, end, complete: true, pages: 1 })),
       ...["oc_a", "oc_b"].map(key => ({ operation: "history" as const, key, start: "2026-10-18T23:55:00.000Z", end, complete: true, pages: 1 })),
     ],
-  }, { directory, weave: true, batchSize: 1, timeoutMs: 180_000, revision: "fixture", datasetHash: "fixture", model: fixture.config.config }, replayClock());
+  }, { directory, weave: true, maxDomains: 1, batchSize: 1, timeoutMs: 180_000, revision: "fixture", datasetHash: "fixture", model: fixture.config.config }, replayClock());
   const result = JSON.parse(readFileSync(join(directory, "result.json"), "utf8"));
   assert.equal(result.topics.length, 3);
   const root = result.topics.find((topic: import("../plugins/personal/topic/model.ts").TopicSpec) => isRootTopicRef(topic.parentRef));
@@ -1387,7 +1387,7 @@ for (const related of [true, false]) {
     const nested = await client.replace(child, child.spec, { ...child.status, move: { parentRef: resourceRef(peer) } });
     await patchSummary(client, nested, { summary: related ? "Model loading and first request latency" : "Company formation and incorporation filings" });
     const current = aide.topics.resource("peer")!;
-    await client.patchStatus(current, { weaveReview: { version: candidateVersion(current), at: new Date().toISOString() } });
+    await client.patchStatus(current, { move: { ...current.status.move!, reviewedVersion: candidateVersion(current), reviewedAt: new Date().toISOString() } });
     await aide.start(); await aide.settled();
     assert.equal(aide.topics.resource("candidate")!.status.move!.parentRef.uid, related ? peer.metadata.uid : candidate.status.move!.parentRef.uid);
     assert.equal(fixture.requests.length, related ? 6 : 4);

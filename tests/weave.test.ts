@@ -58,13 +58,18 @@ function fixture(t: { after(fn: () => Promise<void>): void }) {
     return aide.topics.inputStore.get(id)!;
   };
   const reviewed = () => Object.fromEntries(aide.topics.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE)
-    .filter(t => isDomainTopic(t) && t.status.weaveReview).map(t => [t.metadata.uid, t.status.weaveReview!]));
+    .filter(t => isDomainTopic(t) && t.status.move?.reviewedAt).map(t => [t.metadata.uid,
+      { version: t.status.move!.reviewedVersion!, at: t.status.move!.reviewedAt! }]));
   const mark = async (entries: Record<string, { version: string; at: string }>) => {
     for (const topic of aide.topics.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE))
-      if (entries[topic.metadata.uid]) await resources.patchStatus(topic, { weaveReview: entries[topic.metadata.uid] });
+      if (entries[topic.metadata.uid]) {
+        const { at, version } = entries[topic.metadata.uid]!;
+        await resources.patchStatus(topic, { move: { ...topic.status.move!, reviewedAt: at, reviewedVersion: version } });
+      }
   };
   const keep = async (batch: { candidates: { uid: string; reviewVersion: string }[] }) => {
-    for (const candidate of batch.candidates) await keepDomain(resources, await weave(), candidate.uid, candidate.reviewVersion, "Independent responsibility");
+    const owner = await weave();
+    for (const candidate of batch.candidates) keepDomain(aide.topics.resources, () => owner, candidate.uid, candidate.reviewVersion);
   };
   return { keep, aide, resources, context, weave, initialize, refresh, group, input, reviewed, mark };
 }
@@ -78,7 +83,7 @@ test("Grouping preserves each child's own rationale and fences a previously read
     topics: [{ uid: a.metadata.uid, version: understandingVersion(a), reason: "The chat coordinates this launch" },
       { uid: b.metadata.uid, version: understandingVersion(b), reason: "The repo implements the release checks" }] };
   const weave = await f.weave();
-  await assert.rejects(keepDomain(f.resources, weave, a.metadata.uid, candidateVersion(a), "Independent"), /candidate changed/);
+  assert.throws(() => keepDomain(f.aide.topics.resources, () => weave, a.metadata.uid, candidateVersion(a), "Independent"), /candidate changed/);
   await assert.rejects(groupTopics(f.resources, weave, group, 4000), /understanding changed/);
   group.topics[0]!.version = understandingVersion(current);
   await groupTopics(f.resources, weave, group, 4000);
@@ -353,7 +358,7 @@ test("Weave replaces legacy checks and sessions without repeatedly resetting cov
   await f.mark(legacy);
   await f.resources.patchStatus(await f.weave(), { agent: { harness: "weave", sessionId: "obsolete-rules" } });
   let reconcile!: (execution: any, owner: any) => Promise<unknown>;
-  registerWeave({ ...f.context, instance: { config: { weave: { intervalMs: 1000, batchSize: 2, maxRoots: 2 } } },
+  registerWeave({ ...f.context, instance: { config: { weave: { intervalMs: 1000, batchSize: 2, maxDomains: 2 } } },
     controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
   const closed: string[] = [], prompts: any[] = [];
   let created = 0;
@@ -374,7 +379,7 @@ test("Weave replaces legacy checks and sessions without repeatedly resetting cov
   }
   assert.equal(created, 2, "a completed scan does not create more sessions without changed evidence");
   assert.deepEqual(closed, ["obsolete-rules", "fresh-1"]);
-  assert.deepEqual(prompts.map(p => [p.rootCount, p.pendingCount, p.candidates.length]), [[3, 3, 2], [3, 1, 1]]);
+  assert.deepEqual(prompts.map(p => [p.domainCount, p.pendingCount, p.candidates.length]), [[3, 3, 2], [3, 1, 1]]);
   assert.ok(prompts.every(p => p.total === undefined), "pending count cannot masquerade as the catalog total");
   assert.equal(new Set(prompts.flatMap(p => p.candidates.map((c: any) => c.uid))).size, 3);
   const reviewed = f.reviewed()!;
@@ -393,12 +398,12 @@ test("Weave distinguishes a single candidate from its catalog and extends an exi
   await f.mark(Object.fromEntries([parent, other].map(topic =>
     [topic.metadata.uid, { at, version: candidateVersion(topic) }])));
   let reconcile!: (execution: any, owner: any) => Promise<unknown>;
-  registerWeave({ ...f.context, instance: { config: { weave: { maxRoots: 2, reviewIntervalMs: Number.MAX_SAFE_INTEGER } } }, controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
+  registerWeave({ ...f.context, instance: { config: { weave: { maxDomains: 2, reviewIntervalMs: Number.MAX_SAFE_INTEGER } } }, controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
   const execution = { executionId: "single-candidate", verbs: { async harness(args: any) {
     if (args.operation === "create") return { state: "success", value: { outcome: "accepted" }, agent: { harness: "weave", sessionId: "fresh" } };
     const batch = JSON.parse(args.prompt.split("\n").at(-1));
     assert.equal(batch.review, "domains");
-    assert.equal(batch.rootCount, 3);
+    assert.equal(batch.domainCount, 3);
     assert.equal(batch.pendingCount, 1);
     assert.deepEqual(batch.candidates.map((c: any) => c.uid), [candidate.metadata.uid]);
     assert.equal(batch.candidates[0].path, "/topics/Related evidence");
@@ -423,7 +428,7 @@ test("Weave retains the old binding and coverage when session release fails", as
   const agent = { harness: "weave", sessionId: "previous-session" };
   await f.resources.patchStatus(await f.weave(), { agent });
   let reconcile!: (execution: any, owner: any) => Promise<unknown>;
-  registerWeave({ ...f.context, instance: { config: { weave: { maxRoots: 1, reviewIntervalMs: Number.MAX_SAFE_INTEGER } } }, controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
+  registerWeave({ ...f.context, instance: { config: { weave: { maxDomains: 1, reviewIntervalMs: Number.MAX_SAFE_INTEGER } } }, controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
   const execution = { executionId: "release-failed", verbs: { async harness(args: any) {
     assert.equal(args.operation, "close", "do not start inference before the prior session is released");
     throw newHarnessError("harness_execution_failed", "close unavailable");
@@ -440,7 +445,7 @@ test("Weave revisits unchanged roots above its soft target without spinning betw
   const old = "2000-01-01T00:00:00.000Z";
   await f.mark(Object.fromEntries(roots.map(topic => [topic.metadata.uid, { version: candidateVersion(topic), at: old }])));
   let reconcile!: (execution: any, owner: any) => Promise<unknown>;
-  registerWeave({ ...f.context, instance: { config: { weave: { maxRoots: 1, intervalMs: 1000, reviewIntervalMs: 60_000 } } },
+  registerWeave({ ...f.context, instance: { config: { weave: { maxDomains: 1, intervalMs: 1000, reviewIntervalMs: 60_000 } } },
     controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
   const prompts: any[] = [];
   const execution = { executionId: "pressure", verbs: { async harness(args: any) {
@@ -451,7 +456,7 @@ test("Weave revisits unchanged roots above its soft target without spinning betw
     return { state: "success", value: { result: { stopReason: "end_turn" } } };
   } } };
   await reconcile(execution, await f.weave());
-  assert.equal(prompts.length, 1); assert.equal(prompts[0].maxRoots, 1); assert.equal(prompts[0].rootCount, 2);
+  assert.equal(prompts.length, 1); assert.equal(prompts[0].maxDomains, 1); assert.equal(prompts[0].domainCount, 2);
   await f.resources.patchStatus(await f.weave(), { nextAt: old, lastRunAt: old });
   await reconcile(execution, await f.weave());
   assert.equal(prompts.length, 1, "unchanged pressure does not immediately repeat inference");
@@ -480,28 +485,86 @@ test("Weave reviews a nested Topic after two hours under the same parent", async
     assert.equal(prompt.review, "placement");
     offered.push(prompt.candidates.map((t: { uid: string }) => t.uid));
     const primary = f.refresh(domain);
-    await assert.rejects(keepDomain(f.resources, await f.weave(), primary.metadata.uid, candidateVersion(primary), "Outside selection"), /only the Topic selected/);
+    const owner = await f.weave();
+    assert.throws(() => keepDomain(f.aide.topics.resources, () => owner, primary.metadata.uid, candidateVersion(primary), "Outside selection"), /only the Topic selected/);
     await f.keep({ candidates: prompt.candidates.filter((item: { uid: string }) => item.uid === child.metadata.uid) });
     // Only deadline comparisons use the simulated clock. Record the review at that simulated time.
-    await f.mark({ [child.metadata.uid]: { ...f.refresh(child).status.weaveReview!, at: new Date(Date.now()).toISOString() } });
+    await f.mark({ [child.metadata.uid]: { version: candidateVersion(f.refresh(child)), at: new Date(Date.now()).toISOString() } });
     return { state: "success", value: { result: { stopReason: "end_turn" } } };
   } } };
   advance(2 * 60 * 60_000 - 10_000);
   await reconcile(execution, await f.weave());
   assert.equal(offered.length, 0);
   advance(10_000);
-  await reconcile(execution, await f.weave());
-  assert.equal(offered.length, 0, "a newly eligible periodic candidate stays Low");
-  advance(3600_000);
   await f.mark(Object.fromEntries([domain, peer].map(topic => [topic.metadata.uid,
     { version: candidateVersion(topic), at: new Date(Date.now()).toISOString() }])));
   await f.resources.patchStatus(await f.weave(), { nextAt: new Date(Date.now()).toISOString() });
   await reconcile(execution, await f.weave());
   assert.deepEqual(offered, [[child.metadata.uid]]);
-  assert.deepEqual(f.refresh(child).status.move, child.status.move);
+  const { reviewedAt, reviewedVersion, ...edge } = f.refresh(child).status.move!;
+  assert.ok(reviewedAt);
+  assert.equal(reviewedVersion, candidateVersion(child));
+  assert.deepEqual(edge, child.status.move);
+  assert.deepEqual(commentsFor(f.aide.topics.resources, child.metadata.uid), []);
   advance(5 * 60_000);
   await reconcile(execution, await f.weave());
   assert.equal(offered.length, 1);
+  await patchSummary(f.resources, f.refresh(child), { summary: "This group now coordinates infrastructure releases" });
+  advance(5 * 60_000);
+  await reconcile(execution, await f.weave());
+  assert.deepEqual(offered, [[child.metadata.uid], [child.metadata.uid]], "changed knowledge reopens a reviewed placement");
+});
+
+test("A placement review below maxDomains can group two Gate children under a new domain", async t => {
+  const f = fixture(t); await f.initialize();
+  const domains = await Promise.all(["runtime", "operations"].map(id => f.aide.topics.ensure(id)));
+  const fallback = await f.aide.topics.ensure("default");
+  const advance = deadlineClock(t);
+  let reconcile!: (execution: any, owner: any) => Promise<unknown>;
+  registerWeave({ ...f.context, controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
+  const batches: any[] = [];
+  const execution = { executionId: "common", verbs: { async harness(args: any) {
+    if (args.operation === "create") return { state: "success", value: { outcome: "accepted" }, agent: { harness: "weave", sessionId: "common" } };
+    const batch = JSON.parse(args.prompt.split("\n").at(-1));
+    batches.push(batch);
+    const selected = domains.find(d => d.metadata.uid === batch.candidates[0].uid)!;
+    const peer = domains.find(d => d !== selected)!;
+    const group = { name: "Infrastructure", summary: "Shared runtime reliability decisions",
+      topics: [peer, selected].map(d => ({ uid: d.metadata.uid, version: understandingVersion(d), reason: "Owns runtime reliability" })) };
+    const owner = await f.weave();
+    await groupTopics(f.resources, owner, group, 4000);
+    return { state: "success", value: { result: { stopReason: "end_turn" } } };
+  } } };
+  advance(2 * 3600_000);
+  await reconcile(execution, await f.weave());
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].review, "placement");
+  assert.equal(batches[0].candidates.length, 1);
+  assert.equal(batches[0].domainCount, 2);
+  assert.equal(batches[0].maxDomains, 20);
+  const updated = domains.map(f.refresh);
+  const parent = (await f.resources.get<TopicResource["spec"], TopicResource["status"]>(updated[0]!.status.move!.parentRef))!;
+  assert.equal(parent.spec.name, "Infrastructure");
+  assert.ok(isDomainTopic(parent));
+  assert.ok(updated.every(child => child.status.move!.parentRef.uid === parent.metadata.uid));
+  assert.equal(f.refresh(fallback).status.move?.reviewedVersion, candidateVersion(fallback));
+  assert.equal(f.refresh(fallback).status.move?.parentRef.uid, parent.status.move!.parentRef.uid);
+});
+
+test("Creating a common domain requires the selected placement and fresh evidence", async t => {
+  const f = fixture(t); await f.initialize();
+  const a = await f.aide.topics.ensure("a"), b = await f.aide.topics.ensure("b"), c = await f.aide.topics.ensure("c");
+  const owner = await f.resources.patchStatus(await f.weave(), { review: { kind: "placement", topicUid: a.metadata.uid, candidateVersion: candidateVersion(a) } });
+  const ref = (topic: TopicResource) => ({ uid: topic.metadata.uid, version: understandingVersion(topic), reason: "Shared planning" });
+  const group = (topics: TopicResource[]) => groupTopics(f.resources, owner, {
+    name: "Shared", summary: "Shared plans", topics: topics.map(ref),
+  }, 4000);
+  await assert.rejects(group([b, c]), /selected Topic/);
+  await assert.rejects(groupTopics(f.resources, owner, { topics: [ref(a), ref(b)],
+    parent: { uid: c.metadata.uid, version: understandingVersion(c) } }, 4000), /selected Topic/);
+  await patchSummary(f.resources, a, { summary: "New responsibility" });
+  await assert.rejects(group([b, f.refresh(a)]), /candidate changed/);
+  assert.equal(f.aide.topics.list().length, 3);
 });
 
 /** @case Weave resolves a candidate whose same-name sibling lies beyond the bounded root page. */
@@ -538,7 +601,7 @@ test("Weave does not list the full Topic catalog before or after a review", asyn
   const execution = { executionId: "bounded", verbs: { async harness(args: any) {
     if (args.operation === "create") return { state: "success", value: { outcome: "accepted" }, agent: { harness: "weave", sessionId: "bounded" } };
     const batch = JSON.parse(args.prompt.split("\n").at(-1));
-    assert.equal(batch.rootCount, 21); assert.equal(batch.rootCountExact, false);
+    assert.equal(batch.domainCount, 21); assert.equal(batch.domainCountExact, false);
     assert.ok(batch.candidates.length <= 12);
     const offered = batch.candidates.find((t: { uid: string }) => t.uid === candidate.metadata.uid);
     assert.ok(offered, "the colliding candidate must reach the agent");
@@ -604,16 +667,17 @@ test("placement candidates age into priority tiers and ties preserve the oldest 
     return { ...topic, metadata: { ...topic.metadata, uid }, status: { ...topic.status, move: {
       ...topic.status.move!, since: at(attached) } } };
   }
-  const low = candidate("low", 2), old = candidate("old", 4), young = candidate("young", 0);
+  const due = candidate("due", 2), old = candidate("old", 4), young = candidate("young", 0);
   const pressure = (age: number) => ({ count: 1, matching: 1, since: at(age), latest: at(age) });
   assert.equal(placementCandidate(candidate("early", 1), now, hour), undefined);
-  assert.equal(placementCandidate(low, now, hour)?.priority, "low");
-  assert.equal(placementCandidate(candidate("waiting", 3), now, hour)?.priority, "normal");
+  assert.equal(placementCandidate(young, now, hour, { ...pressure(0), matching: 0 })?.priority, "low");
+  assert.equal(placementCandidate(due, now, hour)?.priority, "normal");
+  assert.equal(placementCandidate(candidate("waiting", 3), now, hour)?.priority, "high");
   assert.equal(placementCandidate(old, now, hour)?.priority, "high");
   assert.equal(placementCandidate(young, now, hour, pressure(0))?.priority, "normal");
   assert.equal(placementCandidate(candidate("requested", 1), now, hour, pressure(1))?.priority, "high");
   assert.equal(placementCandidate(candidate("both", 3), now, hour, pressure(0))?.since, at(1));
-  assert.equal(selectPlacement([low, young, old], now, hour)?.topic.metadata.uid, "old");
+  assert.equal(selectPlacement([due, young, old], now, hour)?.topic.metadata.uid, "old");
   assert.equal(selectPlacement([candidate("b", 3), candidate("a", 3)], now, hour)?.topic.metadata.uid, "a");
   assert.equal(selectPlacement([young], now, hour, new Map([["young", { ...pressure(0), count: 3 }]]))?.priority, "high");
 });
@@ -623,14 +687,54 @@ test("a placement decision leaves the shared discussion and current edge age int
   await f.initialize();
   const topic = await f.aide.topics.ensure("candidate");
   const at = new Date().toISOString();
-  const owner = await f.resources.patchStatus(await f.weave(), { review: { kind: "placement", topicUid: topic.metadata.uid, candidateVersion: candidateVersion(topic) } });
+  const owner = await f.resources.patchStatus(await f.weave(), { execution: { id: "review", startedAt: at },
+    review: { kind: "placement", topicUid: topic.metadata.uid, candidateVersion: candidateVersion(topic) } });
   appendComment(f.aide.topics.resources, resourceRef(topic), "one", { author: { kind: "person" }, text: "First finding", purpose: "move" }, at);
   assert.equal(candidateVersion(f.refresh(topic)), candidateVersion(topic));
-  await keepDomain(f.resources, owner, topic.metadata.uid, candidateVersion(topic), "The present domain owns this work");
+  const keep = () => keepDomain(f.aide.topics.resources, () => owner, topic.metadata.uid, candidateVersion(topic), "The present domain owns this work");
+  keep();
+  keep();
   const fresh = f.refresh(topic);
-  assert.equal(commentsFor(f.aide.topics.resources, topic.metadata.uid).length, 1);
+  const comments = commentsFor(f.aide.topics.resources, topic.metadata.uid);
+  assert.deepEqual(comments.map(c => c.text), ["First finding", "The present domain owns this work"]);
+  assert.deepEqual(comments[1]!.author, { kind: "agent", role: "Weave", uid: owner.metadata.uid, executionId: "review" });
+  assert.equal(comments[1]!.purpose, "move");
+  assert.equal(comments[1]!.targetVersion, candidateVersion(topic));
   assert.equal(fresh.status.move!.since, topic.status.move!.since);
-  assert.equal(fresh.status.weaveReview!.version, candidateVersion(fresh));
+  assert.equal(fresh.status.move!.reason, topic.status.move!.reason);
+  assert.ok(fresh.status.move!.reviewedAt);
+  assert.equal(fresh.status.move!.reviewedVersion, candidateVersion(fresh));
+  assert.equal(understandingVersion(fresh), understandingVersion(topic));
+  const other = await f.aide.topics.ensure("other");
+  const moved = await f.resources.replace(fresh, fresh.spec, { ...fresh.status, move: { ...fresh.status.move!, parentRef: resourceRef(other) } });
+  assert.equal(moved.status.move!.reviewedAt, undefined);
+  assert.equal(moved.status.move!.reviewedVersion, undefined);
+});
+
+test("Weave ignores its own comments without hiding earlier feedback from other authors", async t => {
+  const f = fixture(t); await f.initialize();
+  const topic = await f.aide.topics.ensure("discussion");
+  const store = f.aide.topics.resources;
+  const owner = await f.weave();
+  const author = { kind: "agent" as const, role: "Weave", uid: owner.metadata.uid, executionId: "previous" };
+  const add = (key: string) => appendComment(store, resourceRef(topic), key, { author, text: key, purpose: "move" });
+  add("earlier opinion");
+  let reconcile!: (execution: any, owner: any) => Promise<unknown>;
+  registerWeave({ ...f.context, controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
+  await reconcile({}, owner);
+  assert.equal((await f.weave()).status.lastRunAt, undefined);
+  appendComment(store, resourceRef(topic), "question", { author: { kind: "person" }, purpose: "move", text: "Check the new owner" });
+  add("latest opinion");
+  await f.resources.patchStatus(await f.weave(), { nextAt: "2000-01-01T00:00:00.000Z" });
+  const batches: any[] = [];
+  await reconcile({ executionId: "feedback", verbs: { async harness(args: any) {
+    if (args.operation === "create") return { state: "success", value: { outcome: "accepted" }, agent: { harness: "weave", sessionId: "feedback" } };
+    batches.push(JSON.parse(args.prompt.split("\n").at(-1)));
+    return { state: "success", value: { result: { stopReason: "end_turn" } } };
+  } } }, await f.weave());
+  assert.equal(batches[0].comments.count, 1);
+  assert.equal(batches[0].priority, "normal");
+  assert.equal(commentsFor(store, topic.metadata.uid).length, 3);
 });
 
 test("recent move comments raise urgency during the normal scan and domain pressure still gets the next turn", async t => {
@@ -642,7 +746,7 @@ test("recent move comments raise urgency during the normal scan and domain press
     { text: "Compare responsibilities " + i, author: { kind: "person" }, purpose: "move" }, new Date(now + i).toISOString());
   await new Promise(resolve => setTimeout(resolve, 5));
   let reconcile!: (execution: any, owner: any) => Promise<unknown>;
-  registerWeave({ ...f.context, instance: { config: { weave: { maxRoots: 1 } } },
+  registerWeave({ ...f.context, instance: { config: { weave: { maxDomains: 1 } } },
     controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
   const batches: any[] = [];
   const execution = { executionId: "subtree", verbs: { async harness(args: any) {
@@ -659,7 +763,9 @@ test("recent move comments raise urgency during the normal scan and domain press
   assert.equal(first.priority, "high");
   assert.deepEqual(first.candidates.map((c: {uid: string}) => c.uid), [branch.metadata.uid]);
   assert.equal(first.comments.count, 3);
-  await f.resources.patchStatus(await f.weave(), { nextAt: "2000-01-01T00:00:00.000Z" });
+  const regularScan = new Date(Date.now() + 60_000).toISOString();
+  await f.resources.patchStatus(await f.weave(), { nextAt: regularScan, lastRunAt: "2000-01-01T00:00:00.000Z" });
   await reconcile(execution, await f.weave());
   assert.equal(batches[1].review, "domains");
+  assert.equal((await f.weave()).status.nextAt, regularScan, "an extra domain scan must not postpone placement checks");
 });

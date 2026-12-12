@@ -1,3 +1,4 @@
+import { attachment } from "../node/move.ts";
 import { concentrated, type CommentPressure } from "../node/comment.ts";
 import { separationCoolingDown } from "./config.ts";
 import { createHash } from "node:crypto";
@@ -15,16 +16,16 @@ function domainEntry(topic: TopicResource, qualify: boolean, path?: string) {
 
 const PLACEMENT_REVIEW_DELAY_MS = 2 * 60 * 60_000;
 
-/** @spec One age-based review is due per recorded placement, two hours after attachment.
+/** @spec Every edge becomes eligible after two hours. Only a review of the current evidence at or after that deadline clears it.
  * @link docs/personal/weave.md#扫描与触发
  * @case tests/weave.test.ts
  */
 export function placementReviewDueAt(topic: TopicResource): string | undefined {
-  const since = topic.status.move?.since;
-  if (!since || !topic.status.move?.parentRef || topic.spec.default || topic.metadata.deletionTimestamp) return;
-  const due = Date.parse(since) + PLACEMENT_REVIEW_DELAY_MS;
-  if (topic.status.weaveReview && Date.parse(topic.status.weaveReview.at) >= Date.parse(since)) return;
-  return new Date(due).toISOString();
+  const move = topic.status.move;
+  if (!move?.since || topic.metadata.deletionTimestamp) return;
+  const due = Date.parse(move.since) + PLACEMENT_REVIEW_DELAY_MS;
+  if (!move.reviewedAt || Date.parse(move.reviewedAt) < due) return new Date(due).toISOString();
+  if (move.reviewedVersion !== candidateVersion(topic)) return move.reviewedAt;
 }
 export interface PlacementCandidate {
   topic: TopicResource;
@@ -43,9 +44,9 @@ export function placementCandidate(topic: TopicResource, now: number, interval: 
   const since = [comments?.since, periodic].filter((at): at is string => !!at && Date.parse(at) <= now).sort()[0];
   if (!since) return;
   const age = now - Date.parse(since);
-  const explicit = !!comments?.matching;
-  const high = age >= (explicit ? interval : 2 * interval) || !!comments && concentrated(comments, now, interval);
-  return { topic, since, comments, priority: high ? "high" : explicit || age >= interval ? "normal" : "low" };
+  const ready = !!comments?.matching || !!periodic && Date.parse(periodic) <= now;
+  const high = age >= (ready ? interval : 2 * interval) || !!comments && concentrated(comments, now, interval);
+  return { topic, since, comments, priority: high ? "high" : ready || age >= interval ? "normal" : "low" };
 }
 
 export function selectPlacement(topics: readonly TopicResource[], now: number, interval: number,
@@ -76,7 +77,7 @@ export function candidatePage(topics: readonly TopicResource[], limit: number, s
   return topicPage(topics, topic => {
     const content = summary(topic);
     return { ...domainEntry(topic, duplicates.has(topicName(topic)), paths.get(topic.metadata.uid)), reviewVersion: candidateVersion(topic), summary: content?.summary.slice(0, 1200) ?? "",
-      move: topic.status.move, summaryUid: content?.summaryUid, summaryNote: previewNoteReference(content?.summaryNote), summaryNotes: previewSummaryParts(content?.summaryNotes, 1200),
+      move: topic.status.move && attachment(topic.status.move), summaryUid: content?.summaryUid, summaryNote: previewNoteReference(content?.summaryNote), summaryNotes: previewSummaryParts(content?.summaryNotes, 1200),
       lastInputAt: topic.status.lastInputAt, organization: topic.status.organization };
   }, 0, limit);
 }

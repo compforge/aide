@@ -1,3 +1,4 @@
+import { attachment } from "../node/move.ts";
 import { createInferredTopic } from "./names.ts";
 import { createHash, randomUUID } from "node:crypto";
 import type { ResourceClient, ResourceReader, ResourceRef } from "@compforge/aide-plugin";
@@ -70,7 +71,8 @@ export const knowledgeVersion = (topic: TopicResource, notes: readonly import(".
 
 export function understandingVersion(topic: TopicResource, notes: readonly import("../note/model.ts").Note[] = []) {
   const knowledge = knowledgeVersion(topic, notes);
-  return digest([knowledge, topic.status.move?.parentRef.uid, topic.status.move]);
+  const move = topic.status.move;
+  return digest([knowledge, move?.parentRef.uid, move && attachment(move)]);
 }
 
 /** @spec Source identity is reusable; Topic identity is new after expiry. Uniqueness is checked in the storage transaction.
