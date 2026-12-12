@@ -37,7 +37,8 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
   const versions = new Map(await Promise.all(all.map(async t => [t.metadata.uid, understandingVersion(t, await readNotes(resources, t.metadata.uid, "subject"))] as const)));
   const resolve = (ref: { uid: string; version: string }) => {
     const topic = all.find(t => t.metadata.uid === ref.uid);
-    if (!topic || topic.metadata.deletionTimestamp || !topic.status.move?.parentRef || topic.spec.default) throw new Error("Only available non-Default Topics can be grouped");
+    if (!topic || topic.metadata.deletionTimestamp || !topic.status.move?.parentRef || (topic.spec.default && ref.uid !== group.parent?.uid))
+      throw new Error("Only available non-Default Topics can be grouped as children");
     if (review?.kind === "domains" && !isDomainTopic(topic)) throw new Error("Domain review groups existing domains");
     if (versions.get(topic.metadata.uid) !== ref.version) throw new Error("Topic understanding changed; read again");
     return topic;

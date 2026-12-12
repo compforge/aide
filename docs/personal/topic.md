@@ -41,7 +41,7 @@ Aide 也可以自行组织 Topic。没有明确定位线索的 Input 由 Route �
 
 ### 默认主题
 
-从根的单聊进入且没有合适领域的请求由根承接。其他没有合适归属的输入进入 Default。系统首次需要时创建并持续复用这个 domain Topic。Default 可以有子主题，受保护、不可删除，也不参加 Weave 归组。Default 与其他领域按相同的参与证据维护共享摘要。主动联系 Me 的地址由 Channel 单独确定。[默认通知地址](../channel/README.md#默认通知地址)
+从根的单聊进入且没有合适领域的请求由根承接。其他没有合适归属的输入进入 Default。系统首次需要时创建并持续复用这个 domain Topic。Default 固定挂在 Gate 下，不能移动或删除。Weave 可让它[托管独立子题](weave.md#default-托管)，也可将子题迁出或提升为独立领域。Default 与其他领域按相同的参与证据维护共享摘要。主动联系 Me 的地址由 Channel 单独确定。[默认通知地址](../channel/README.md#默认通知地址)
 
 ### 归属调整与责任交接
 

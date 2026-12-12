@@ -50,7 +50,9 @@ test("Secretary retains a busy quarter-hour until the Chief is available and com
   assert.equal(s.requests().length, 1);
   const [request] = s.requests();
   assert.equal(SummaryOwnerSchema.parse(request!.spec.observation?.summaryOwner).uid, f.root().metadata.uid);
-  assert.match(request!.spec.text, /scope, constraints, decisions and reusable conclusions/);
+  assert.match(request!.spec.text, /optional prompts/);
+  assert.match(request!.spec.text, /product, system or other subject/);
+  assert.match(request!.spec.text, /session ownership limits access/);
   await reconcileChief(f.context, f.execution("review", async () => {
     await deliverInput(f.resources, f.root(), "review", request!.metadata.name);
   }), f.root(), f.policy);
@@ -61,6 +63,22 @@ test("Secretary retains a busy quarter-hour until the Chief is available and com
   await f.resources.patchStatus(f.root(), { lastInputAt: s.atMinute(80) });
   await s.tick(90);
   assert.equal(s.requests().length, 2, "only the current slot is checked after missed ticks");
+});
+
+test("Default reviews shared handling while a hosted Topic retains its own subject", async t => {
+  const f = await secretaryFixture(t);
+  const fallback = await ensureDefaultTopic(f.resources);
+  const child = await f.resources.replace(f.root(), f.root().spec, { ...f.root().status, move: { parentRef: resourceRef(fallback) } });
+  for (const owner of [fallback, child]) await writeSummary(f.resources, owner, { text: "知".repeat(1501) });
+  const root = f.aide.topics.resource("default")!;
+  const requests = await summaryDemands(f.context, root, await readProcessingScope(f.resources, resourceRef(root)));
+  assert.equal(requests.length, 2);
+  for (const demand of requests) {
+    const input = (await demand.dispatch())!;
+    const target = SummaryOwnerSchema.parse(input.spec.observation?.summaryOwner);
+    assert.match(input.spec.text, target.uid === root.metadata.uid ? /independent subjects/ : /product, system or other subject/);
+    await f.resources.patchStatus(input, { assess: { ...input.status.assess!, completedAt: new Date().toISOString() } });
+  }
 });
 
 test("An overdue Summary competes at High while a Normal Batch remains ready", async t => {
@@ -136,6 +154,7 @@ test("Me and Address pressure follows the sender and source in descendant Topics
   const review = results.find(Boolean)!;
   assert.equal(review.spec.observation?.trigger, "oversized_summary");
   assert.deepEqual(review.spec.observation?.summaryOwner, me);
+  assert.match(review.spec.text, /design draft before architectural discussions/);
   assert.equal((await candidates(peer)).length, 0);
   await writeSummary(f.resources, address, { text: "场".repeat(1501) });
   assert.equal((await candidates(fallback)).length, 0);
@@ -144,6 +163,7 @@ test("Me and Address pressure follows the sender and source in descendant Topics
   const selected = await selectChiefIntake(f.context, other, f.policy);
   assert.deepEqual(selected.intake?.inputs[0]?.spec.observation?.summaryOwner, resourceRef(address));
   assert.equal(selected.intake?.inputs[0]?.spec.observation?.trigger, "oversized_summary");
+  assert.match(selected.intake!.inputs[0]!.spec.text, /launch group now handles support/);
 });
 
 test("Each participating Chief can review Me, with a single global quarter-hour receipt", async t => {

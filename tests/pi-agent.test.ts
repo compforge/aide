@@ -508,7 +508,7 @@ test("Replay SDK groups roots and routes subsequent source input to the new root
         return { tool: "read_node", args: { path: "/topics/" + pendingRoots.shift()! } };
       }
       if (value.ref && value.contentVersion) {
-        reviewedRoots.push({ uid: value.ref.uid, version: value.contentVersion });
+        if (!JSON.parse(value.text).default) reviewedRoots.push({ uid: value.ref.uid, version: value.contentVersion });
         if (pendingRoots.length) return { tool: "read_node", args: { path: "/topics/" + pendingRoots.shift()! } };
         return { tool: "group_topics", args: {
           topics: reviewedRoots.map(t => ({ ...t, reason: "Both sources describe startup latency" })), name: "Related fixture evidence", summary: "Both source observations retained",
@@ -533,11 +533,12 @@ test("Replay SDK groups roots and routes subsequent source input to the new root
     ],
   }, { directory, weave: true, maxDomains: 1, batchSize: 1, timeoutMs: 180_000, revision: "fixture", datasetHash: "fixture", model: fixture.config.config }, replayClock());
   const result = JSON.parse(readFileSync(join(directory, "result.json"), "utf8"));
-  assert.equal(result.topics.length, 3);
-  const root = result.topics.find((topic: import("../plugins/personal/topic/model.ts").TopicSpec) => isRootTopicRef(topic.parentRef));
+  const subjects = result.topics.filter((topic: import("../plugins/personal/topic/model.ts").TopicSpec) => !topic.default);
+  assert.equal(subjects.length, 3);
+  const root = subjects.find((topic: import("../plugins/personal/topic/model.ts").TopicSpec) => isRootTopicRef(topic.parentRef));
   const later = result.inputs.find((input: any) => input.input.spec.observation?.message?.id === "later").input;
   assert.notEqual(later.status.route.result.topics[0].uid, root.uid);
-  assert.ok(later.status.assess);
+  assert.equal(later.status.assess.topic.uid, root.uid);
   assert.ok(result.usage.chief.calls > 0); assert.ok(result.usage.weave.calls > 0);
   assert.equal(result.protocolFixture, false);
   assert.equal(result.state, "completed");
@@ -1333,6 +1334,10 @@ for (const related of [true, false]) {
       if (index === 0) {
         const names = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name).sort();
         assert.deepEqual(names, ["comment_node", "dissolve_topic", "find_nodes", "group_topics", "keep_domain", "ls_nodes", "read_node", "rg_nodes", "stat_node", "tree_nodes"]);
+        const prompt = JSON.stringify(messages);
+        assert.match(prompt, /same product, system or business object/);
+        assert.match(prompt, /Distinct issues need no common incident/);
+        assert.match(prompt, /Default itself can only be a parent/);
         const activation = JSON.parse(messageText(last.content).split("\n").at(-1)!);
         reviewVersion = activation.candidates[0].reviewVersion;
         assert.deepEqual(activation.candidates.map((c: { path: string }) => c.path), ["/topics/Model startup latency"]);

@@ -70,13 +70,13 @@ export class NodeDirectory extends ResourceFilesystem {
             return { content, version: digest(content) };
           },
         };
-        if (!topic.status.move?.parentRef || topic.spec.default) return;
+        if (!topic.status.move?.parentRef) return;
         return {
           searchText: () => summaryText(store.resources, topic),
           read() {
             const recent = notes(store.resources, topic.metadata.uid);
             return { version: understandingVersion(topic, recent), content: {
-              name: topicName(topic), ...weaveActivity(store, topic), ...ownerSummary(store.resources, topic), persons: topicPersons(store, topic, recent), organization: topic.status.organization,
+              name: topicName(topic), default: !!topic.spec.default, ...weaveActivity(store, topic), ...ownerSummary(store.resources, topic), persons: topicPersons(store, topic, recent), organization: topic.status.organization,
             } };
           },
         };
@@ -91,10 +91,9 @@ export class NodeDirectory extends ResourceFilesystem {
         if (topicsOnly) {
           if (role === "weave" && entry.ref.kind === "Note") {
             const subject = fs.entry(entry.parent.slice(1));
-            return subject?.ref.kind === "Topic" && subject.parent !== "/topics" && !store.topics.byRef(subject.ref)?.spec.default;
+            return subject?.ref.kind === "Topic" && subject.parent !== "/topics";
           }
-          if (entry.ref.kind !== "Topic") return false;
-          return role !== "weave" || !store.topics.byRef(entry.ref)?.spec.default;
+          return entry.ref.kind === "Topic";
         }
         if (role === "gate" || entry.ref.kind === "Person" || entry.ref.kind === "Address" || entry.parent === "/topics") return true;
         if (entry.ref.kind === "Output" || entry.ref.kind === "Input") return fs.linkParents(entry).some(uid => {
