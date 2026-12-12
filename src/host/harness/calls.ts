@@ -1,7 +1,7 @@
 import { HarnessError, newHarnessError } from "@compforge/aide-plugin";
 import { randomUUID } from "node:crypto";
 import type { HarnessActivity } from "./activity.ts";
-import { HarnessInvocations, type ScheduledHarnessInvocation, type HarnessInvocationSnapshot } from "./invocation.ts";
+import { HarnessInvocations, type ScheduledHarnessInvocation, type HarnessInvocationSnapshot, type HarnessInvocationPhase } from "./invocation.ts";
 import type { ExecutionScope, VerbRequest, VerbResponse } from "../../protocol/verbs.ts";
 import { logError, type LogSink } from "../logging.ts";
 import { isHarnessInvocation } from "../../plugin/context.ts";
@@ -41,8 +41,8 @@ export class HarnessCalls implements HarnessExecution {
     this.now = options.now ?? (() => new Date());
     this.log = options.log;
   }
-  listHarnessInvocations() {
-    return this.harnessInvocations.list();
+  listHarnessInvocations(phase?: HarnessInvocationPhase) {
+    return this.harnessInvocations.list(phase);
   }
 
   cancelHarnessInvocation(identifier?: string): boolean {

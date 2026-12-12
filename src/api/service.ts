@@ -1,4 +1,6 @@
 import type { ChannelService } from "../channel/service.ts";
+import type { Dialogue } from "../channel/view.ts";
+import type { Approval } from "./types.ts";
 import type { Incoming } from "../channel/message.ts";
 
 /** Product-specific sidebar and external event input supplied by application composition. */
@@ -18,4 +20,13 @@ export interface WebService extends ChannelService {
   event(input: Omit<Incoming, "channelId" | "source"> & { name: string }): Promise<number>;
   comment(target: import("../../plugins/personal/node/comment.ts").CommentTarget, text: string, key: string, purpose?: "move" | "summary"): Promise<{ commentId: string } | undefined>;
   work(topicId: string): Pick<import("../../plugins/personal/work/service.ts").WorkService, "delete" | "listItems">;
+}
+
+/** Only committed data and local live projections participate in page reads. */
+export interface WebQueries extends Dialogue, Pick<WebService, "health" | "defaultAddress" | "canShareOutput" | "usageStore" | "outputs"> {
+  readonly persons: Pick<WebService["persons"], "read" | "notes" | "marks">;
+  readonly addresses: Pick<WebService["addresses"], "view" | "recent" | "resources">;
+  work(topicId: string): Pick<ReturnType<WebService["work"]>, "listItems">;
+  approvals(): Approval[];
+  subscribe(listener: (uids?: readonly string[]) => void): () => void;
 }

@@ -26,7 +26,11 @@ src/
     inputs/                # 跨会话输入筛选、分页与处理 Timeline
     outputs/               # 跨 Topic 输出筛选、生成详情、披露检查与投递状态
     shared/                # DOM、HTTP、剪贴板、Markdown 与公共样式
-  api/                     # HTTP handler 与 SSE，调用 Core / Personal 能力
+  api/                     # Web 子进程
+    process.ts             # IPC、实时状态与 HTTP 生命周期
+    server.ts              # HTTP 路由与请求校验
+    queries.ts             # 本地只读查询装配
+    stream.ts              # 按 Topic 共享对话投影和 SSE 分发
     assets.ts              # 固定页面路由、浏览器入口打包和静态资源缓存
     types.ts               # HTTP 展示投影的类型契约
   address.ts               # Address 入站校验与比较
@@ -37,6 +41,7 @@ src/
       client.ts            # SDK、凭证配置与安全错误诊断
       card.ts              # 执行进展投影与卡片内容
   host/                    # 主进程：资源持久化、外部能力与实时执行
+    web/                   # Web 子进程监督、运行时快照和 Host 操作
     resource/              # Host 持久资源数据库、容量、引用与释放策略
     runtime/               # 应用级插件装配与资源执行上下文
       execution.ts         # Harness 执行服务、审批、生命周期与显式执行查询
@@ -58,7 +63,7 @@ src/
     store/                 # 文件租约与消息投影辅助
   runner/                  # Plugin 注册、Watch、队列、重试、Source 与 Reconcile
   reconcile/               # 共用的去重队列、容量与定时机制
-  protocol/                # Host / Runner 共用 IPC 与 verb 契约
+  protocol/                # Host 与 Runner、Web 的 IPC 契约
   plugin/                  # Host / Runner 共用的插件能力
     context.ts             # 执行上下文构造与 verb 参数校验
   connector/client.ts      # Connector 共用访问代理与请求分发
@@ -154,6 +159,7 @@ scripts/install-service.sh # Linux 用户级 systemd 服务
 - Connector kind 与 version 是独立字符串，connectors 直接按 name 声明；领域 interface 定义操作契约，安装入口按 name 注册实现，配置不使用 type 或 packages/instances 包装；Plugin 与 verb 按 kind 发现 Connector 并通过同一客户端调用，私有配置和凭证不进入 Runner。Source 继续复用 Plugin 机制，Connector 是否作为 Resource 独立演进。契约见 [Connector 扩展](docs/connector/extensions.md)。
 - Connector 按外部系统或服务组织操作与适配；一个 Connector 可支持多个业务 Source，Source 可细到单个业务 Resource，按观察生命周期独立保存状态与调度。外部频控的策略、数值和配额范围由 Connector / Channel 适配并复用共享客户端；Output 只消费安全错误与重试时间，使用已有持久队列协调。边界与建设状态见 [Connector 与 Source](docs/connector/README.md)。
 - plugins.<plugin>.sources 声明观察策略，形成 Input 的 Source 先保存 Input 再推进水位。所有模块在自己的 config.ts 声明契约，启动时解析一次；显式值优先于默认值，空数组不回退，运行中不重读配置。命名 Channel 通过配置文件维护，重启生效；defaultAddress 保存具体 AddressRef，Web 选择立即用于新通知；默认 say 联系 Me，不依赖 Topic 的来源地址或私聊历史。
+- [Web 进程](docs/channel/web.md#进程边界)通过本地只读连接展示已提交状态，首屏不等待 Host IPC。写操作和执行现场查询由 Host 校验处理。
 - Web 按页面组织，入口管理轮询与 SSE 生命周期，交互模块持有自身状态；共用浏览器能力放在 web/shared，展示类型经 type-only import 使用。Channel 通过 Output 实际 Stream 展示进展，不旁路投递 Harness 投影。
 - 根目录 VERSION 是产品版本，每次提交递增一次，默认 patch。设计文档描述当前模型与 why，详细契约各有主说明位置，其它文档用链接引用；代码意图标记链接到对应主题。
 

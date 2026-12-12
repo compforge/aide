@@ -1,3 +1,4 @@
+import { inputDefinition } from "./channel/input-definition.ts";
 import { appendComment, type CommentTarget, type Comment } from "../plugins/personal/node/comment.ts";
 import { commentTarget } from "../plugins/personal/node/targets.ts";
 import { upgradeOutputPreviews } from "../plugins/personal/output/upgrade.ts";
@@ -12,7 +13,6 @@ import { OutputDelivery, type OutputTransportResolver } from "../plugins/persona
 import { forgeCatalog } from "../connectors/forge/catalog.ts";
 import { validateForgeSources } from "../plugins/personal/source/pull-request/config.ts";
 import { personalConnectorConfig } from "../plugins/personal/source/connectors.ts";
-import { iconFor } from "@compforge/aide-plugin";
 import { initialTopicName } from "../plugins/personal/topic/model.ts";
 import { ROUTE_HARNESS } from "../plugins/personal/route/model.ts";
 import { personalExecution } from "../plugins/personal/execution/context.ts";
@@ -32,10 +32,6 @@ import { AddressCoordinator } from "../plugins/personal/address/coordinator.ts";
 import { ChannelSettings } from "./channel/settings.ts";
 import { configPath } from "./config.ts";
 import { webAddress, assertChannelDelivery } from "./channel/address.ts";
-import { CHANNELS, type ChannelDefinition } from "./channel/definition.ts";
-import { SOURCES } from "../plugins/personal/source/definition.ts";
-import type { SourceDefinition } from "../plugins/personal/source/input.ts";
-import type { InputSpec } from "../plugins/personal/input/model.ts";
 import { resolve } from "node:path";
 import { LOCAL_ME, type Me, type PersonIdentity } from "../plugins/personal/person/model.ts";
 import personalDefinitions from "../plugins/personal/definitions.ts";
@@ -74,19 +70,7 @@ export interface AideOptions {
 export class Aide {
   readonly usageStore?: import("../plugins/personal/observation/usage-store.ts").UsageStore;
   readSession?: import("../plugins/personal/observation/session.ts").ReadSession;
-  private readonly inputDefinitions = new Map<string, ChannelDefinition | SourceDefinition>([
-    ...Object.values(CHANNELS).map((definition) => [`channel:${definition.id}`, definition] as const),
-    ...Object.values(SOURCES).map((definition) => [`source:${definition.id}`, definition] as const),
-  ]);
-  inputDefinition(origin: Pick<InputSpec, "origin" | "originId">) {
-    if (["aide:curate", "aide:followup", "aide:organize", "aide:summary", "aide:stow"].includes(origin.origin)) return { id: origin.origin, label: ({ "aide:curate": "梳理", "aide:followup": "跟进", "aide:organize": "组织", "aide:summary": "摘要复核", "aide:stow": "收工整理" } as Record<string, string>)[origin.origin]!, icon: iconFor("harness:chief") };
-    if (origin.origin === "aide:handoff") return { id: origin.originId, label: "Gate 请求", icon: iconFor("harness:chief") };
-    if (origin.origin === "chief" && origin.originId === "personal.chief") return { id: origin.originId, label: "Chief 请求", icon: iconFor("harness:chief") };
-    const definition = this.inputDefinitions.get(`${origin.origin}:${origin.originId}`);
-    if (!definition) throw new Error(`Unknown input definition: ${origin.origin}:${origin.originId}`);
-    return definition;
-  }
-
+  readonly inputDefinition = inputDefinition;
   readonly runtime: ApplicationRuntime;
   readonly personal: Personal;
   private readonly defaultHarnessConfig: AideOptions["defaultHarnessConfig"];

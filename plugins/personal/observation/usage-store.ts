@@ -31,7 +31,12 @@ export function usageCall(row: UsageRow): UsageCall {
  */
 export class UsageStore {
   private readonly db: DatabaseSync;
-  constructor(path: string) {
+  constructor(path: string, readOnly = false) {
+    if (readOnly) {
+      this.db = new DatabaseSync(path, { readOnly: true });
+      this.db.exec("PRAGMA query_only=ON; PRAGMA busy_timeout=100");
+      return;
+    }
     this.db = new DatabaseSync(path);
     chmodSync(path, 0o600);
     this.db.exec(`

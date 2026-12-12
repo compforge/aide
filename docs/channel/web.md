@@ -4,9 +4,24 @@ Me 在 `/gate` 与 Aide 对话，可以点名领域 Chief，也可以等待 Rout
 
 Web 是 Aide 的浏览器 Channel，提供会话导航、聊天、工作列表与用户交互。与 Lark 的共同边界见 [Channel](README.md)。
 
+## 进程边界
+
+Web 进程独占 HTTP 监听端口和浏览器连接。Host 负责资源迁移、Gate 初始化、Agent 执行、外部通信和所有业务写入。两者共享本机 SQLite 中已提交的事实。即使 Host 暂时无法响应 IPC，Web 仍能返回首屏、对话历史和已有记录。实时状态可能滞后，依赖执行现场的操作仍需等待 Host。
+
+| 请求 | 执行位置 | 一致性边界 |
+| --- | --- | --- |
+| 页面、目录、消息正文、评论、FS 查询、Usage 统计 | Web 本地 | 使用[只读连接](../plugin/resource.md#web-只读连接)，沿用 Personal 的身份、归属与展示规则 |
+| 活跃执行、待审批列表、默认地址、健康状态 | Web 内存 | Host 在启动时提供快照，后续同步变化。仅包含展示所需的执行身份和状态 |
+| 消息、评论、审批、配置变更、对象修改 | Host | 在 Host 校验目标 UID、版本、权限或幂等键，并按对应业务契约返回回执 |
+| 执行过程、原生 Session、Job 证据、Channel 配置 | Host 按需查询 | 依据持久引用和执行范围读取。凭证、会话路径和完整执行历史不进入启动快照 |
+
+`src/api/server.ts` 处理 HTTP 来源、请求大小和本机 Bearer 校验。`src/protocol/web.ts` 列出允许转交 Host 的操作，`src/host/web/operations.ts` 解析业务参数并调用原有业务服务。请求按语义分派，例如 `POST /fs/query` 在 Web 本地查询，`GET /topics/process` 需要 Host 的执行现场。
+
+请求 ID 仅关联当前子进程的请求和响应。Host 已接收请求后，连接中断或等待超时都可能发生在提交之后。Web 对超时返回 504，提示核对结果，不自动重放。用户重试消息、评论时沿用原有业务去重身份。Web 重启后丢弃旧连接的迟到响应，重新装载当前快照。[进程启停与健康检查](../deployment.md#web-与-runner-的可用性)
+
 ## 前后端分工
 
-`src/web/` 按页面组织：`topics/`、`persons/` 与 `inputs/` 各自放置 HTML、TypeScript 入口和样式；`shared/` 提供共用的 DOM、HTTP、剪贴板、Markdown 与基础样式。`src/api/` 提供 HTTP 路由、输入校验、响应与 SSE，handler 通过应用提供的接口调用 Core / Personal 能力；Work 生命周期规则由 WorkService 负责。共享的消息和执行展示投影仍在 `src/channel/`，供 Web 与 Lark 使用。
+`src/web/` 按页面组织：`topics/`、`persons/` 与 `inputs/` 各自放置 HTML、TypeScript 入口和样式；`shared/` 提供共用的 DOM、HTTP、剪贴板、Markdown 与基础样式。`src/api/` 提供 HTTP 路由、输入校验、响应与 SSE，页面查询由 `src/api/queries.ts` 装配，Work 生命周期规则由 WorkService 负责。共享的消息和执行展示投影仍在 `src/channel/`，供 Web 与 Lark 使用。
 
 Topics 的 `main.ts` 组合导航、会话 tab、时间线、输入框、工作列表与原生审批模块，并管理轮询和 SSE 生命周期。导航持有自动跟随或手动分页意图及菜单状态；tab 持有选中项和各面板的阅读位置；输入框持有发送状态和重试消息 ID；时间线持有展开选择与渲染缓存。模块通过显式回调请求刷新，不相互读取可变状态。离开页面关闭流和轮询；从浏览器往返缓存恢复时保留交互状态，并重新启动连接。
 
@@ -70,13 +85,15 @@ Gate 与 Topic 使用相同的对话组件。在 Topic 页发送后留在当前�
 
 `src/api/stream.ts` 使用 SDK 的 PatchEmitter / encodeSse，首次和重连发送 start，内容更新用 set / append；顺序变化发送新快照。浏览器通过 applyPatch 更新模型，保持正文与独立过程面板的阅读状态。
 
+同一 Topic 的连接共享一次对话投影计算，各自保留 PatchEmitter、序号和背压状态。Host 合并事务提交后的变化提示。Input 按新旧 Topic 和 Gate 归属通知，Stream 按正在展示的流 UID 通知。Topic 移动和 Output 跨会话引用可能影响多个对话，当前统一刷新活跃视图。Web 合并短时通知，从同一读事务重建受影响的投影，每 10 秒比对相关资源集合修订以校准遗漏。集合修订稳定、实时状态无变化时，无需重建对话。最后一个订阅者离开时释放该 Topic 的投影和定时器。
+
 空闲连接发送 ping，连接定期 end 后由 EventSource 重连；投影错误以 error / end 收口，首次失败返回 HTTP 500。背压时等待 drain，再根据最新模型生成 patch。断开清理订阅与定时器，不取消服务端执行；seq 属于当前连接，不通过 Last-Event-ID 回放历史补丁。
 
 没有活跃执行但 Topic 保存失败原因时，活动区显示“处理已中断”、具体原因及待处理数量，停止运行指示动画；不把排队数量当作 Agent 仍在执行的证据。
 
 当前进程保留活跃和有限近期执行细节，浏览器刷新从快照恢复；Aide 重启后只恢复持久业务 Input、Output 和处理记录，实时执行细节清空。原生历史由 Harness 管理，网页不维护第二份轨迹存储。
 
-tests/web-progress.test.ts 用真实 Host / Runner / HTTP、浏览器 reducer 和模拟 Harness 验证 SSE、隔离、重连、结束、会话上下文与重启边界；tests/pi-agent.test.ts 另用真实 Pi SDK 和模拟模型验证增量事件。这些测试不代表真实模型或平台验收。
+`tests/web-process.test.ts` 覆盖 Host 持有写事务并停止处理 IPC 时的页面读取、健康状态变化、Web 重启与评论去重。`tests/web-progress.test.ts` 用真实 Host / Runner / Web、浏览器 reducer 和模拟 Harness 验证 SSE、隔离、重连、结束、会话上下文与重启边界；tests/pi-agent.test.ts 另用真实 Pi SDK 和模拟模型验证增量事件。这些测试不代表真实模型或平台验收。
 
 ## 主题组织
 

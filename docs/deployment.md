@@ -71,10 +71,11 @@ systemd 不会读取登录 shell 的环境变量。如果模型或 CLI 需要代
 ```sh
 systemctl --user status aide
 journalctl --user -u aide -f
+curl -s http://127.0.0.1:7433/live
 curl -s http://127.0.0.1:7433/health
 ```
 
-`/health` 只报告 HTTP 服务存活及部署版本，不代表模型或业务 CLI 连通。通过真实任务验证模型和 CLI。服务更新后重新运行安装脚本；通过文件同步部署时可用 `AIDE_REVISION=<commit>` 标识源码版本。
+`/live` 检查 Web 响应，`/health` 检查 Host 心跳、插件可用性和部署版本。服务更新后重新运行安装脚本；通过文件同步部署时可用 `AIDE_REVISION=<commit>` 标识源码版本。
 
 默认监听所有 IPv4 接口，可在自己的电脑打开 `http://<服务器地址>:7433`。若设置 `AIDE_HOST=127.0.0.1`，可建立 SSH 转发后打开 <http://127.0.0.1:7433>：
 
@@ -90,9 +91,13 @@ HTTP 与 Personal 装配日志进入标准输出；应用根目录的 `runtime.l
 
 Pi 和 Chief 可分别在 Aide 配置中声明模型并引用凭证环境变量，也可继承 Pi 原生配置。连接器设置见 [Connector 与 Source](connector/README.md)，Lark 机器人设置见 [Lark](channel/lark.md)。通过 `/health` 不能证明这些依赖可用。
 
-## Runner 可用性与恢复
+## Web 与 Runner 的可用性
 
-`/health` 在启用的 Plugin 尚未激活、Runner 失败或恢复期间返回 503，并列出 `unavailablePlugins`；全部就绪返回 200。Host 存活不代表业务协调可用。
+一个 systemd 服务启动 Host。Host 准备数据库和业务资源后，通过 Bun IPC 启动 [Web 子进程](channel/web.md#进程边界)，等待它绑定原有端口。首次绑定失败会使服务启动失败。运行中 Web 意外退出时，Host 从 500 ms 开始指数退避重启 Web，最长等待 30 秒。浏览器重连后读取新快照，Agent 执行继续。Host 关闭时停止拉起子进程并回收 Web，Web 失去父进程连接时也会退出。
+
+- `GET /live` 仅由 Web 应答。排查卡顿时先检查此接口和 `Web process listening` 日志中的 `webPid`。
+- `GET /health` 返回最近的 Host 健康快照和 revision。启用的 Plugin 不可用时返回 503 并列出 `unavailablePlugins`。Host 每秒发送心跳，超过 5 秒未收到时 Web 也返回 503，此时插件列表是最后已知状态。心跳恢复且所有插件就绪后返回 200。
+- Web 可响应而 Host 暂时繁忙时，仍可查看持久记录。用 `Slow Web dialogue projection` 和 `Slow Web list query` 定位 Web 查询，用 `Host response timed out` 核对跨进程操作。
 
 Runner 失败后先撤销旧 Binding 与执行能力，应用完成持久中断状态处理后才退避重启。Personal 保留已生成 Output，对未确认执行标记需要核对，不重放原来的 verb。日志 `Plugin Runner restart scheduled` / `restart failed` / `recovered` 记录实例与尝试次数。关闭或禁用实例会取消恢复。
 
