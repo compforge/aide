@@ -1,4 +1,4 @@
-import type { ResourceReader, ResourceRef } from "@compforge/aide-plugin";
+import type { ResourceReader, ResourceRef, ResourceValidationContext } from "@compforge/aide-plugin";
 import { isRootTopic, isProcessingRoot } from "./boundary.ts";
 import { TOPIC_TYPE, type TopicResource, type TopicSpec, type TopicStatus } from "./model.ts";
 import { readChildren, readTopicSubtree, topicSubtree } from "./tree.ts";
@@ -9,6 +9,11 @@ import { readChildren, readTopicSubtree, topicSubtree } from "./tree.ts";
  */
 export function processingScope(owner: TopicResource, children: (parent: TopicResource) => readonly TopicResource[]) {
   return topicSubtree(owner, parent => isRootTopic(parent) ? [] : children(parent).filter(child => !isProcessingRoot(child)));
+}
+
+export function domainTopics(context: ResourceValidationContext, chief: TopicResource) {
+  return processingScope(chief, parent => context.list<TopicSpec, TopicStatus>(TOPIC_TYPE,
+    { matchIndex: { name: "parent", value: parent.metadata.uid } }));
 }
 
 export function readProcessingScope(resources: ResourceReader, owner: ResourceRef) {

@@ -5,6 +5,7 @@ import { inputExpiry, inputHardExpiry, inputPressure } from "./retention.ts";
 import { InputClassificationFields } from "../disclosure.ts";
 import { channelPromotion } from "./identity.ts";
 import { obsoleteReplies, replyIdentity } from "../address/reply.ts";
+import { summaryParticipationKey } from "./participation.ts";
 import { validateReviewRequest } from "./review.ts";
 import { PersonRefSchema } from "../person/model.ts";
 import { ConditionsSchema } from "../conditions.ts";
@@ -52,7 +53,7 @@ export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
     stat: () => ({ origin: input.spec.origin, receivedAt: input.metadata.creationTimestamp }),
     read: () => describeInput(input), searchText: () => input.spec.text,
   }) },
-  type: INPUT_TYPE, indexVersion: 10,
+  type: INPUT_TYPE, indexVersion: 11,
   schema: { spec: InputSpecSchema, status: z.object({
     gateNotice: z.enum(["waiting", "missingReply", "failed"]).optional(),
     batchId: z.string().min(1).optional(), batchAt: z.iso.datetime().optional(),
@@ -118,6 +119,11 @@ export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
     topic: r => r.status.topic ? [r.status.topic.uid] : [],
     assignmentPending: r => !r.status.batchId && !r.metadata.deletionTimestamp && r.status.topic && r.status.assess && !r.status.assess.executionId && !deliveryFinished(r.status.assess) ? [r.status.topic.uid] : [],
     unassigned: r => !r.status.batchId && !r.metadata.deletionTimestamp && r.status.topic && r.status.assess && !r.status.assess.topic && !r.status.assess.executionId && !deliveryFinished(r.status.assess) ? [r.status.topic.uid] : [],
+    summaryParticipation: r => {
+      const topic = r.status.topic;
+      if (!topic || r.metadata.deletionTimestamp || isInternalInput(r.spec)) return [];
+      return [r.spec.sender, r.spec.source].flatMap(ref => ref?.uid ? [summaryParticipationKey(topic.uid, ref.uid)] : []);
+    },
     businessTopic: r => !r.metadata.deletionTimestamp && !isInternalInput(r.spec) && r.status.topic ? [r.status.topic.uid] : [],
     unfiled: r => !r.metadata.deletionTimestamp && !isInternalInput(r.spec) && !r.spec.topicKey && r.status.topic ? [r.status.topic.uid] : [],
     internalPending: r => !r.metadata.deletionTimestamp && isInternalInput(r.spec) && r.status.topic && !deliveryFinished(r.status.assess)

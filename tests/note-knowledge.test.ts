@@ -221,33 +221,38 @@ test("shared profiles schedule placement by summaryOf, and concurrent part edits
   const { webAddress } = await import("../src/channel/address.ts");
   const { addressRef } = await import("../plugins/personal/address/model.ts");
   const { personRef } = await import("../plugins/personal/person/model.ts");
-  const home = await ensureDefaultTopic(f.resources);
+  const fallback = await ensureDefaultTopic(f.resources);
   const person = await f.aide.persons.observe({ provider: "test", scope: "knowledge", id: "peer" });
   const address = f.aide.addresses.observe(webAddress("profile"));
+  const input = await f.aide.topics.submit("profile-evidence", { origin: "source", originId: "fixture", attention: InputAttention.Deferred,
+    text: "profile evidence", sender: personRef(person), source: addressRef(address) });
+  await routeTo(f.resources, f.root.metadata, input);
   for (const owner of [person, address]) {
     const read = async () => (await f.resources.get<unknown, import("../plugins/personal/note/summary.ts").SummaryResource["status"]>(resourceRef(owner)))!;
     const original = await writeSummary(f.resources, await read(), { text: "General observations. Separate concern.", people: [personRef(person)], addresses: [addressRef(address)] });
     await splitNote(f.resources, f.read(), { noteId: original.summaryNote!.id, version: original.summaryNote!.version, text: "General observations.",
-      reason: "Independent concern", parts: [{ text: "Separate concern.", asSummary: true }] }, "aide:summary");
-    assert.equal((await summaryDemands(f.context, f.read(), [f.read()])).length, 0);
-    const defaultRoot = (await f.resources.get<TopicSpec, TopicStatus>(resourceRef(home)))!;
-    const demands = await summaryDemands(f.context, defaultRoot, [defaultRoot]);
+      reason: "Independent concern", parts: [{ text: "Separate concern.", asSummary: true }, { text: "Domain evidence.", asSummary: true }] }, "aide:summary");
+    assert.equal((await summaryDemands(f.context, fallback, [fallback])).length, 0);
+    await f.resources.patchStatus(f.read(), { execution: null });
+    const demands = await summaryDemands(f.context, f.read(), [f.read()]);
     assert.equal(demands.length, 1);
     const request = await demands[0]!.dispatch();
     assert.deepEqual(request?.spec.observation?.summaryOwner, resourceRef(owner));
-    const running = await f.resources.patchStatus(defaultRoot, { execution: { id: "reviewed", startedAt: new Date().toISOString() } });
+    const running = await f.resources.patchStatus(f.read(), { execution: { id: "reviewed", startedAt: new Date().toISOString() } });
     await deliverInput(f.resources, running, "reviewed", request!.metadata.name);
-    await f.resources.patchStatus(running, { execution: null });
     const snapshot = await read();
-    const [first, second] = await readSummaryNotes(f.resources, snapshot);
-    assert.ok(first && second);
+    const [first, second, third] = await readSummaryNotes(f.resources, snapshot);
+    assert.ok(first && second && third);
     await assert.rejects(f.resources.patchStatus(second, { retired: { at: new Date().toISOString(), reason: "missing replacement" } }), /active replacement/);
     const revised = await writeSummary(f.resources, snapshot, { text: "Revised independently." }, undefined, undefined, {}, second);
     await assert.rejects(writeSummary(f.resources, snapshot, { text: "stale" }), /changed/);
     const view = await summaryView(f.resources, revised);
     assert.equal(view.summaryNotes[0]?.version, noteVersion(first));
     assert.ok(view.summaryText.includes("Revised independently."));
-    await writeSummary(f.resources, revised, { text: "User correction." });
+    await moveNote(f.resources, f.read(), { noteId: third.metadata.name, version: noteVersion(third),
+      subject: resourceRef(f.root), reason: "domain evidence", asSummary: false, nature: "semantic" }, "aide:organize");
+    assert.equal((await readNote(f.resources, third.metadata.uid)).subject.uid, f.root.metadata.uid);
+    await writeSummary(f.resources, await read(), { text: "User correction." });
     assert.equal((await summaryView(f.resources, await read())).summaryText, "User correction.");
     assert.equal((await readNote(f.resources, second.metadata.uid)).text, "Revised independently.");
     assert.ok((await readNote(f.resources, second.metadata.uid)).retired);
@@ -1039,7 +1044,7 @@ test("Environment-specific Ongoing follows its complete responsibility and its o
   assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.observation?.ongoingUid === matter.uid).length, 1);
 });
 
-test("Curate nominates confirmed excerpts for one Person Summary outside the default work window", async t => {
+test("Curate keeps confirmed excerpts with the evidence domain even outside its work window", async t => {
   const { prepareNoteMaintenance } = await import("./maintenance-fixture.ts");
   const { selectChiefIntake } = await import("../plugins/personal/secretary/intake.ts");
   const { ensureDefaultTopic } = await import("../plugins/personal/topic/default.ts");
@@ -1064,8 +1069,9 @@ test("Curate nominates confirmed excerpts for one Person Summary outside the def
   await confirm("The owner prefers written decisions.");
   await confirm("The owner prefers written decisions.");
   await f.note({ ...changed, text: "The assignment was corrected." }, "correct-role");
-  assert.equal(shared.status.lastInputAt, undefined);
-  const select = () => selectChiefIntake(f.context, shared, policy);
+  assert.equal((await selectChiefIntake(f.context, shared, policy)).intake, undefined);
+  await f.resources.patchStatus(f.read(), { execution: null, lastInputAt: "2001-01-01T00:00:00.000Z" });
+  const select = () => selectChiefIntake(f.context, f.read(), policy);
   const [request] = (await select()).intake!.inputs;
   assert.equal(request!.spec.origin, "aide:summary");
   assert.equal(request!.spec.observation?.trigger, "curated_person");

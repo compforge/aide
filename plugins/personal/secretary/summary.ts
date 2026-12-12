@@ -10,9 +10,11 @@ import { inputRef, resourceRef } from "../input/state.ts";
 import { reviewAttention } from "./candidate.ts";
 import { digest } from "../identity.ts";
 import { commitStatus } from "../status.ts";
-import { ensureDefaultTopic } from "../topic/default.ts";
+import { participatingProfiles } from "../input/participation.ts";
+import { readChildren } from "../topic/tree.ts";
+import { noteRoot } from "../note/reconcile.ts";
 import { TOPIC_TYPE, type TopicResource } from "../topic/model.ts";
-import { readProcessingOwner } from "../topic/scope.ts";
+import { readProcessingScope } from "../topic/scope.ts";
 
 const interval = 15 * 60_000;
 const reviewQuestions = {
@@ -21,18 +23,18 @@ const reviewQuestions = {
   Address: "When entering this communication place again, what do you need to know to decide whether it suits the discussion and how to communicate here? Read the Address and Notes associated through addresses. Keep its recurring purpose, audience and communication conventions. A conversation held here is evidence about the place only when it establishes a lasting use or convention. Known participants are partial evidence of audience and grant no disclosure authority.",
 } as const;
 
-async function oldestWithNotes(reader: ResourceReader, type: typeof TOPIC_TYPE | typeof PERSON_TYPE | typeof ADDRESS_TYPE, now: number) {
+async function oldestWithNotes(reader: ResourceReader, type: typeof TOPIC_TYPE | typeof PERSON_TYPE | typeof ADDRESS_TYPE,
+  activeTopics: readonly TopicResource[]) {
   const association = type.kind === "Person" ? "recentPeople" : type.kind === "Address" ? "recentAddresses" : "recentSubject";
-  if (type.kind !== "Topic") {
-    const shared = await reader.page<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE, { matchIndex: { name: "default", value: "default" }, limit: 1 });
-    if (!inWorkWindow(shared.items[0], now)) return;
-  }
+  if (!activeTopics.length) return;
   let cursor: string | undefined;
   do {
     const page = await reader.page<unknown, SummaryResource["status"]>(type, { namespace: "v1", limit: 32, continue: cursor,
       matchIndex: { name: "summaryReview", value: "owner" }, direction: "asc" });
+    const eligible = type.kind === "Topic" ? new Set(activeTopics.map(t => t.metadata.uid))
+      : await participatingProfiles(reader, activeTopics, page.items.map(o => o.metadata.uid));
     for (const owner of page.items) {
-      if (owner.kind === "Topic" && !inWorkWindow(await readProcessingOwner(reader, resourceRef(owner)), now)) continue;
+      if (!eligible.has(owner.metadata.uid)) continue;
       if (owner.status.summaryRevision?.startsWith("group-") && owner.status.summaryDemandSeen !== owner.status.summaryRevision) continue;
       if (owner.status.summaryRevision) return owner;
       for (const name of new Set(["recentSubject", association])) {
@@ -55,40 +57,73 @@ export async function summaryCandidate(context: Pick<PluginContext, "resources" 
   if (last >= slot) return { requeueAfterMs: next };
   const at = new Date(slot).toISOString();
   const clock = { operation: "patchStatus" as const, resource: gate, patch: { summaryCheckAt: at } };
-  const candidates = await Promise.all([TOPIC_TYPE, PERSON_TYPE, ADDRESS_TYPE].map(type => oldestWithNotes(context.resources, type, now)));
+  const active = (await readChildren(context.resources, gate)).filter(t => !t.metadata.deletionTimestamp && inWorkWindow(t, now));
+  const scopes = await Promise.all(active.map(t => readProcessingScope(context.resources, resourceRef(t))));
+  const topics = scopes.flat();
+  const candidates = await Promise.all([TOPIC_TYPE, PERSON_TYPE, ADDRESS_TYPE].map(type => oldestWithNotes(context.resources, type, topics)));
   const [owner] = candidates.filter(item => !!item).sort((a, b) =>
     (a.status.summaryReviewedAt ?? "").localeCompare(b.status.summaryReviewedAt ?? "") || a.metadata.uid.localeCompare(b.metadata.uid));
   if (!owner) {
     if (!dispatchRoot) await commitStatus(context.resources, [clock]);
     return { requeueAfterMs: next };
   }
-  const chief = owner.kind === "Topic" ? await readProcessingOwner(context.resources, resourceRef(owner)) : await ensureDefaultTopic(context.resources);
-  if (!chief || dispatchRoot?.metadata.uid !== chief.metadata.uid || chief.status.execution) return { requeueAfterMs: next };
+  const scope = scopes.find(tree => tree[0]?.metadata.uid === dispatchRoot?.metadata.uid);
+  const chief = scope?.[0];
+  if (!scope || !chief || chief.status.execution) return { requeueAfterMs: next };
+  const eligible = owner.kind === "Topic" ? scope.some(t => t.metadata.uid === owner.metadata.uid)
+    : (await participatingProfiles(context.resources, scope, [owner.metadata.uid])).has(owner.metadata.uid);
+  if (!eligible) return { requeueAfterMs: next };
   const createdAt = new Date(Math.max(last, Date.parse(owner.status.summaryReviewedAt ?? owner.metadata.creationTimestamp))).toISOString();
   const candidate = summaryReview(context, chief, owner, at, createdAt, now, `summary-${digest([gate.metadata.uid, at])}`, clock);
   return { requeueAfterMs: next, candidate };
 }
 
-/** @spec Curate commits evidence with its Note receipts. A single version-checked dispatch drains up to 32 Notes for one Person. */
+async function evidenceDomain(context: Pick<PluginContext, "resources">, ref: PersonReviewNote) {
+  const note = await context.resources.get<NoteResource["spec"], NoteResource["status"]>({ ...NOTE_TYPE, namespace: "v1", name: ref.noteId });
+  if (note && !note.metadata.deletionTimestamp && !note.status.retired && noteVersion(note) === ref.version)
+    return noteRoot(context, note);
+}
+
+/** @spec A nomination stays with its evidence. One dispatch consumes at most 32 versions from one domain.
+ * @link docs/personal/secretary.md#摘要复核
+ */
 export async function personSummaryCandidate(context: Pick<PluginContext, "resources" | "logger">, chief: TopicResource, now = Date.now()) {
-  if (!chief.spec.default) return;
-  const { items: [person] } = await context.resources.page<PersonResource["spec"], PersonResource["status"]>(PERSON_TYPE, {
-    namespace: "v1", matchIndex: { name: "pendingSummary", value: "pending" }, direction: "asc", limit: 1 });
-  const request = person?.status.pendingSummary;
-  if (!person || !request) return;
-  const notes = request.notes.slice(0, 32), remaining = request.notes.slice(32);
-  return summaryReview(context, chief, person, new Date(now).toISOString(), request.since, now,
-    `summary-${digest([person.metadata.uid, person.metadata.resourceVersion, notes])}`,
-    { operation: "patchStatus", resource: person, patch: { pendingSummary: remaining.length ? { ...request, notes: remaining } : undefined } }, notes);
+  let cursor = "";
+  do {
+    const page = await context.resources.page<PersonResource["spec"], PersonResource["status"]>(PERSON_TYPE, {
+      namespace: "v1", matchIndex: { name: "pendingSummary", value: "pending" }, direction: "asc", limit: 32, continue: cursor });
+    for (const person of page.items) {
+      const request = person.status.pendingSummary!;
+      const notes: PersonReviewNote[] = [], remaining: PersonReviewNote[] = [];
+      for (const ref of request.notes) {
+        if (notes.length === 32) { remaining.push(ref); continue; }
+        const domain = await evidenceDomain(context, ref);
+        if (domain?.metadata.uid === chief.metadata.uid) notes.push(ref);
+        else if (domain) remaining.push(ref);
+      }
+      if (!notes.length && remaining.length) continue;
+      return summaryReview(context, chief, person, new Date(now).toISOString(), request.since, now,
+        `summary-${digest([person.metadata.uid, person.metadata.resourceVersion, notes])}`,
+        { operation: "patchStatus", resource: person, patch: { pendingSummary: remaining.length ? { ...request, notes: remaining } : undefined } }, notes);
+    }
+    cursor = page.metadata.continue;
+  } while (cursor);
 }
 
 export function personSummaryWatch(context: PluginContext): Watch {
   return { resourceType: PERSON_TYPE, handler: {
     create: async () => [], delete: async () => [],
     update: async ({ oldObject, newObject }) => {
-      if ((oldObject as PersonResource).status.pendingSummary || !(newObject as PersonResource).status.pendingSummary) return [];
-      const root = await ensureDefaultTopic(context.resources);
-      return [{ name: root.metadata.name, namespace: root.metadata.namespace }];
+      const request = (newObject as PersonResource).status.pendingSummary;
+      if (!request) return [];
+      const previous = new Map((oldObject as PersonResource).status.pendingSummary?.notes.map(n => [n.noteId, n.version]));
+      const domains = new Map<string, TopicResource>();
+      for (const ref of request.notes) {
+        if (previous.get(ref.noteId) === ref.version) continue;
+        const domain = await evidenceDomain(context, ref);
+        if (domain) domains.set(domain.metadata.uid, domain);
+      }
+      return [...domains.values()].map(t => ({ name: t.metadata.name, namespace: t.metadata.namespace }));
     },
   } };
 }
@@ -120,12 +155,12 @@ function summaryReview(context: Pick<PluginContext, "resources" | "logger">, chi
           observation: { ...(notes && { trigger: "curated_person", evidence }), summaryOwner: target, checkedAt: at, candidateSince: createdAt } },
         status: { topic, route: { completedAt: at, result: { topics: [topic], reason: notes ? "Curated Person evidence" : "Idle Summary review" } }, assess: { topic } } }, receipt]);
     } catch (error) {
-      if (!isResourceVersionConflict(error) && !String(error).includes("Chief has queued work") && !String(error).includes("Resource capacity exhausted")) throw error;
+      if (!isResourceVersionConflict(error) && !(error instanceof Error && error.name === "ResourceAlreadyExists") && !String(error).includes("Chief has queued work") && !String(error).includes("Resource capacity exhausted")) throw error;
       context.logger.debug?.("Secretary skipped Summary check", { attributes: { at, chiefUid: topic.uid, reason: String(error) } });
       return;
     }
     context.logger.info("Secretary scheduled Summary review", { attributes: { at, inputId: name, attention, candidateSince: createdAt, chiefUid: topic.uid, ownerKind: target.kind, ownerUid: target.uid, evidenceCount: evidence.length } });
     return context.resources.get<InputSpec, InputStatus>(inputRef(name));
   };
-  return { attention, createdAt, dispatch };
+  return { attention, createdAt, dispatch, hasEvidence: !!notes?.length };
 }
