@@ -12,7 +12,9 @@ import { digest } from "../identity.ts";
 import type { InternalCandidate } from "./candidate.ts";
 
 /** @spec A long individual Summary goes to summary. Multiple parts go to organize under their actual owner.
+ * @why Length prompts a fresh judgment about what belongs in this owner's default context before splitting.
  * @why Dispatch and the observed revision commit together; a pending Input owns delivery retries.
+ * @link docs/personal/note.md#作为-summary-的-note
  */
 export async function summaryDemands(context: PluginContext, root: TopicResource, topics: readonly TopicResource[]): Promise<InternalCandidate[]> {
   const owners = new Map<string, SummaryResource>();
@@ -69,8 +71,13 @@ export async function summaryDemands(context: PluginContext, root: TopicResource
       const at = new Date().toISOString();
       const name = origin.slice(5) + "-" + digest([trigger, target.uid, revision, owner.metadata.resourceVersion]);
       const instructions = multiple
-        ? "Read the Summary parts. Move each intact to the deepest Topic covering its entire meaning, when a better home exists. Keep correctly placed parts. Use move_note with asSummary=false and nature for an ordinary fact or procedure."
-        : `Read the whole oversized Summary and trim repetition first. If it still needs splitting, use split_note with asSummary=true under this owner. Choose a distinct question a future reader might face for each part. Each part, including the remaining Summary, should make sense when read alone. Keep each conclusion with its supporting basis, conditions and exceptions. Aim for at most ${SUMMARY_SPLIT_CHARS} characters per part and keep indivisible material intact.`;
+        ? "Read all parts together. Keep each part that future readers should know by default about this owner. Move a part specific to a narrower Topic intact to the deepest Topic covering its entire meaning. Use move_note with asSummary=false and nature for an ordinary fact or procedure."
+        : [
+          "Read the whole oversized Summary. Before splitting, reconsider every claim. Which insights about this owner will still matter in a different situation?",
+          "Distill those insights and merge repetition. Keep the evidence, conditions and exceptions needed to interpret them. Preserve useful case details in ordinary Notes, using split_note with nature when needed.",
+          "Only if the remaining insights still need separate parts, use split_note with asSummary=true under this owner. Each part, including the original, must independently answer a distinct question worth including in the owner's default context.",
+          `Aim for at most ${SUMMARY_SPLIT_CHARS} characters per part and keep indivisible material intact.`,
+        ].join(" ");
       try {
         await context.resources.commit([
           { operation: "create", type: INPUT_TYPE, name, spec: { origin, originId: "personal.topic", originRef: topic, topicId: root.spec.id, attention: InputAttention.Normal,
