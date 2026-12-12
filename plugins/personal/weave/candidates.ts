@@ -42,26 +42,28 @@ export interface PlacementCandidate {
   priority: "low" | "normal" | "high";
   since: string;
   comments?: CommentPressure;
+  workload?: boolean;
 }
 
 /** Scheduled scans combine attachment age with recent advice. A move starts a new edge.
  * @link docs/personal/comment.md#复核紧急度
  * @case tests/weave.test.ts
  */
-export function placementCandidate(topic: TopicResource, now: number, interval: number, comments?: CommentPressure, lastReview?: Comment): PlacementCandidate | undefined {
+export function placementCandidate(topic: TopicResource, now: number, interval: number, comments?: CommentPressure, lastReview?: Comment, burst?: string): PlacementCandidate | undefined {
   if (topic.metadata.deletionTimestamp || topic.spec.default || !topic.status.move || separationCoolingDown(topic, now)) return;
   const periodic = placementReviewDueAt(topic, lastReview);
-  const since = [comments?.since, periodic].filter((at): at is string => !!at && Date.parse(at) <= now).sort()[0];
+  const workload = !!burst && burst > (lastReview?.at ?? topic.status.move.since ?? "") && Date.parse(burst) <= now;
+  const since = [comments?.since, periodic, workload ? burst : undefined].filter((at): at is string => !!at && Date.parse(at) <= now).sort()[0];
   if (!since) return;
   const age = now - Date.parse(since);
-  const ready = !!comments?.matching || !!periodic && Date.parse(periodic) <= now;
+  const ready = workload || !!comments?.matching || !!periodic && Date.parse(periodic) <= now;
   const high = age >= (ready ? interval : 2 * interval) || !!comments && concentrated(comments, now, interval);
-  return { topic, since, comments, priority: high ? "high" : ready || age >= interval ? "normal" : "low" };
+  return { topic, since, comments, ...(workload && { workload: true }), priority: high || workload ? "high" : ready || age >= interval ? "normal" : "low" };
 }
 
 export function selectPlacement(topics: readonly TopicResource[], now: number, interval: number,
-  pressures: ReadonlyMap<string, CommentPressure> = new Map(), reviews: ReadonlyMap<string, Comment> = new Map()) {
-  const candidates = topics.map(topic => placementCandidate(topic, now, interval, pressures.get(topic.metadata.uid), reviews.get(topic.metadata.uid))).filter(c => !!c);
+  pressures: ReadonlyMap<string, CommentPressure> = new Map(), reviews: ReadonlyMap<string, Comment> = new Map(), bursts: ReadonlyMap<string, string> = new Map()) {
+  const candidates = topics.map(topic => placementCandidate(topic, now, interval, pressures.get(topic.metadata.uid), reviews.get(topic.metadata.uid), bursts.get(topic.metadata.uid))).filter(c => !!c);
   const rank = { high: 0, normal: 1, low: 2 };
   return candidates.sort((a, b) => rank[a.priority] - rank[b.priority] || a.since.localeCompare(b.since)
     || (b.comments?.count ?? 0) - (a.comments?.count ?? 0) || a.topic.metadata.uid.localeCompare(b.topic.metadata.uid))[0];

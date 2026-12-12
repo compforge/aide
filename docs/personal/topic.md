@@ -49,6 +49,14 @@ Input 的 `status.initialTopic` 记录最初接收它的 Topic，`status.topic` 
 
 Chief Organize 整理域内材料并调整域内子 Topic 的父节点。Weave 按各 Topic 的职责跨域调整子树。改变父子关系保留材料的直接归属；单独移动材料保留身份及回执，已完成的 Input 不会因此再次消费。结构写入在事务内核验操作者、祖先链、环和在途执行。Weave 移交已有子树时校验在途执行；归组领域时旧 Chief 可以收尾，后续处理由新 domain Chief 接手。[树内整理](chief.md#按-input-选择工具) · [跨领域组织](weave.md)
 
+### 撤销分组
+
+一个 Topic 可以由 Weave 或 Chief 创建，后来也可能承接独立职责。复核时先看当前的来源身份、长期认识和业务责任，再判断它是否仍值得作为一层分组保留。长期静默、没有孩子、只剩一个孩子和摘要重复都是线索。即使下属群聊已停止讨论，一份仍然指导交付决策的共同方法也足以保留这个 Topic。
+
+`dissolve_topic` 只撤销当前职责范围内的冗余分组。Weave 在挂靠复核中仅可撤销选中的 Domain，在领域复核中可撤销已查看的 Domain。Chief 仅在 `aide:organize` 中撤销本域内的后代。Gate、Default、带 `topicKey` 或绑定 Address 的 Topic 受保护。仍有直属业务 Input 时先核对归属。对于有知识的节点，Chief 在 Curate 中通过 `release_topic` 确认当前版本已无独立价值或已妥善沉淀，新的知识会使许可失效。缺少许可时保留分组。
+
+例如 A → B → C，若 B 的职责已完全由 C 覆盖，读完 B 和 C 后，提交各自的 UID、认识版本与调整理由。工具在同一事务中将 C 挂到 A 下并申请删除 B。C 的身份、子树和材料归属保持原样。若 A 是 Gate，C 成为独立领域。B 没有孩子时只申请删除，有多个孩子时需先按相关性分别处理。未完成的投递、Batch、在途执行、Task、Routine、开放的 Ongoing 或同名冲突等阻碍会使整笔操作回滚。提交成功后由 Host 完成删除。见 [验证场景](../../tests/weave.test.ts)。
+
 ### 回收资格
 
 释放静默 Chief 会话会保留 Topic。容量不足时，底座按最后业务活动时间检查叶子节点；没有 Input 时使用创建时间。Gate、Default 以及持有会话、执行、错误或子节点的 Topic 受保护。待处理的 Input、仍归属该主题的 Task 或 Routine、开放的 Ongoing 也会阻止回收。有知识的叶子还需要 Chief 针对当前 `reclamationVersion` 记录释放理由，Note 内容或归属变化会使旧许可失效。没有安全候选时，底座拒绝超限写入。[资源容量与释放](../plugin/resource.md#resource-容量与释放)

@@ -1332,7 +1332,7 @@ for (const related of [true, false]) {
       const last = messages.at(-1)!;
       if (index === 0) {
         const names = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name).sort();
-        assert.deepEqual(names, ["comment_node", "find_nodes", "group_topics", "keep_domain", "ls_nodes", "read_node", "rg_nodes", "stat_node", "tree_nodes"]);
+        assert.deepEqual(names, ["comment_node", "dissolve_topic", "find_nodes", "group_topics", "keep_domain", "ls_nodes", "read_node", "rg_nodes", "stat_node", "tree_nodes"]);
         const activation = JSON.parse(messageText(last.content).split("\n").at(-1)!);
         reviewVersion = activation.candidates[0].reviewVersion;
         assert.deepEqual(activation.candidates.map((c: { path: string }) => c.path), ["/topics/Model startup latency"]);

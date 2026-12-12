@@ -30,7 +30,7 @@ export function canReclaimTopic(topic: TopicResource, context: ResourceValidatio
   return knowledgeReleased(topic, context);
 }
 
-export function knowledgeReleased(topic: TopicResource, context: ResourceValidationContext): boolean {
+export function knowledgeReleased(topic: TopicResource, context: NoteReader): boolean {
   const uid = topic.metadata.uid;
   return (!summaryText(context, topic) && !context.page(NOTE_TYPE, { limit: 1, matchIndex: { name: "recentSubject", value: uid } }).items.length)
     || topic.status.reclamation?.version === reclamationVersion(topic, context);

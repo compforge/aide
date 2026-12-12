@@ -1,6 +1,7 @@
+import { deadlineClock } from "./fixtures/clock.ts";
 import { distributionCandidates } from "../plugins/personal/secretary/distribution.ts";
 import { readTopicMaterialCounts } from "../plugins/personal/topic/material-counts.ts";
-import { readTopicSubtree } from "../plugins/personal/topic/tree.ts";
+import { ensureSourceTopic, readTopicSubtree } from "../plugins/personal/topic/tree.ts";
 import { NOTE_TYPE } from "../plugins/personal/note/model.ts";
 import { fixtureGateRef } from "./summary-fixture.ts";
 import { createWithSummary } from "./summary-fixture.ts";
@@ -267,4 +268,27 @@ test("Organize reviews subtree distribution once and leaves low-information Inpu
   await f.resources.replace(current, current.spec, { ...current.status, move: { parentRef: resourceRef(f.other) } });
   assert.equal((await counts(root))!.subtreeWorkCount, 0);
   assert.equal((await counts(f.other))!.subtreeInputCount, 10);
+});
+
+test("Organize checks a redundant layer once from its parent, without a material quota breach", async t => {
+  const f = await fixture(t);
+  const domain = resourceRef(f.root);
+  const candidates = async () => distributionCandidates(f.context, await readTopicSubtree(f.resources, domain), topicPolicy({}));
+  const leaf = await ensureSourceTopic(f.resources, "chat:sole", "Sole");
+  await f.resources.replace(leaf, leaf.spec, { ...leaf.status, move: { parentRef: resourceRef(f.child) } });
+  const source = await ensureSourceTopic(f.resources, "chat:group", "Group");
+  await f.resources.replace(source, source.spec, { ...source.status, move: { parentRef: domain } });
+  const advance = deadlineClock(t);
+  assert.deepEqual(await candidates(), []);
+  advance(2 * 3600_000);
+  const review = (await candidates())[0]!;
+  const request = await review.dispatch();
+  assert.equal(request?.spec.origin, "aide:organize");
+  assert.equal(request?.status.topic?.uid, f.root.metadata.uid);
+  const facts = request?.spec.observation?.facts as import("../plugins/personal/secretary/distribution.ts").DistributionFacts;
+  assert.deepEqual(facts.groupings, [{ uid: f.child.metadata.uid, childCount: 1, soleChildUid: leaf.metadata.uid, quiet: false, summaryRevision: "" }]);
+  assert.deepEqual(await candidates(), [], "same structure is acknowledged once, including the keyed leaves");
+  const current = f.read(leaf);
+  await f.resources.replace(current, current.spec, { ...current.status, move: { parentRef: domain } });
+  assert.equal((await candidates()).length, 1, "losing the last child reopens structural review");
 });

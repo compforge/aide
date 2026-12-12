@@ -1,3 +1,4 @@
+import { dissolveTopicTool } from "../../topic/dissolve.ts";
 import { commentTool, directoryTools } from "../../node/tools.ts";
 import { noteFields } from "../../execution/agent/context-tools.ts";
 import { identityBackground } from "../../execution/agent/identity.ts";
@@ -14,7 +15,7 @@ import { WEAVE_TYPE, type WeaveStatus } from "../model.ts";
 import { groupTopics, keepDomain } from "../service.ts";
 const keepParameters = Type.Object({ uid: Type.String(), reviewVersion: Type.String(), reason: Type.Optional(Type.String({ minLength: 1, maxLength: 2000 })) });
 const result = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }], details: {} });
-export function weaveSession(scope: ExecutionScope, config: PiConfig, store: Store, plugins: Manager, maxChars: number, persons?: Persons): PiSessionFactory {
+export function weaveSession(scope: ExecutionScope, config: PiConfig, store: Store, plugins: Manager, maxChars: number, persons?: Persons, log?: import("pino").Logger): PiSessionFactory {
   const ref = scope.resourceRef;
   if (scope.pluginInstanceId !== "personal" || ref?.kind !== "Weave" || !ref.uid) throw new Error("Weave requires its resource scope");
   return async options => {
@@ -26,7 +27,8 @@ export function weaveSession(scope: ExecutionScope, config: PiConfig, store: Sto
     };
     const tools: ToolDefinition[] = [
       commentTool(store, active, "weave"),
-    ...directoryTools(store, "weave", () => { active(); }),
+      dissolveTopicTool(store, active, log),
+      ...directoryTools(store, "weave", () => { active(); }),
       { name: "keep_domain", label: "Keep current Topic placement", description: "Confirm a reviewed candidate should remain under its current parent. Supply its activation reviewVersion. This records a shared move comment. Give a concise reason when useful and omit private evidence.",
         parameters: keepParameters,
         async execute(_id, raw) { const args = raw as Static<typeof keepParameters>;

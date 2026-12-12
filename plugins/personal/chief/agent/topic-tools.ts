@@ -1,3 +1,4 @@
+import { dissolveTopicTool } from "../../topic/dissolve.ts";
 import { commentFields } from "../../node/comment.ts";
 import { moveOngoing } from "../../ongoing/service.ts";
 import { commentTool, directoryTools } from "../../node/tools.ts";
@@ -7,7 +8,7 @@ import { chiefInputs } from "../inputs.ts";
 import { batchForInput } from "../../batch/view.ts";
 import { noteDirectory } from "../../note/directory.ts";
 import { ownerSummary } from "../../note/summary.ts";
-import { reclamationVersion } from "../../topic/retention.ts";
+import { knowledgeReleased, reclamationVersion } from "../../topic/retention.ts";
 import { WriterResourceSchema, SubjectSchema } from "../../note/model.ts";
 import { resourceRef } from "../../input/state.ts";
 import { noteTools } from "../../note/tools.ts";
@@ -36,7 +37,7 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
   return [...directoryTools(store, "domain", active).map(t => ({ ...t, inputOrigins: INPUT_ORIGINS })),
     { ...commentTool(store, active, "domain"), inputOrigins: INPUT_ORIGINS },
     ...noteTools(store, active, log, origin),
-    tool({ name: "release_topic", inputOrigins: ["aide:curate"], label: "Allow Topic reclamation", description: "Explicitly allow capacity reclamation of a Topic whose current knowledge is dispensable or safely retained elsewhere. Read this Topic first and supply its reclamationVersion and reason. Does not delete now. New knowledge invalidates the decision. Default, busy Topics and live dependencies remain protected.",
+    tool({ name: "release_topic", inputOrigins: ["aide:curate"], label: "Allow Topic reclamation", description: "Explicitly allow dissolution or capacity reclamation of a Topic whose current knowledge is dispensable or safely retained elsewhere. Read this Topic first and supply its reclamationVersion and reason. Does not delete now. New knowledge invalidates the decision. Default, busy Topics and live dependencies remain protected.",
       parameters: Type.Object({ uid: Type.Optional(Type.String()), version: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }) }),
       async execute(_id, args) {
         const actor = active(), topic = await readTopicInScope(store.client, actor, args.uid);
@@ -47,6 +48,7 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
         log?.info({ topicUid: topic.metadata.uid, reason: args.reason }, "Topic approved for capacity reclamation");
         return result({ uid: updated.metadata.uid, eligibleWhenSafe: true });
       } }),
+    { ...dissolveTopicTool(store, active, log), inputOrigins: ["aide:organize"] },
     tool({ name: "move_topic", inputOrigins: ["aide:organize"], label: "Move a Topic within this domain",
       description: "Move a child Topic to another parent in this domain. Read the child with read_node and supply its contentVersion. The subtree and its materials move together.",
       parameters: Type.Object({ uid: Type.String(), parentUid: Type.String(), version: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }) }),
@@ -76,7 +78,7 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
       async execute(_id, { uid, offset = 0 }) {
         const root = active(), topic = await readTopicInScope(store.client, root, uid);
         if (!topic) throw new Error("Topic is outside this root");
-        const text = JSON.stringify({ ...topic.spec, ...await readTopicMaterialCounts(store.client, topic), persons: topicPersons(store, topic), conditions: topic.status.conditions, ...ownerSummary(store.resources, topic), notes: noteDirectory(store.resources.storage, topic.metadata.uid), organization: topic.status.organization });
+        const text = JSON.stringify({ ...topic.spec, move: topic.status.move, knowledgeReleased: knowledgeReleased(topic, store.resources), lastInputAt: topic.status.lastInputAt, ...await readTopicMaterialCounts(store.client, topic), persons: topicPersons(store, topic), conditions: topic.status.conditions, ...ownerSummary(store.resources, topic), notes: noteDirectory(store.resources.storage, topic.metadata.uid), organization: topic.status.organization });
         return snapshotResult({ kind: "topic", uid: topic.metadata.uid, version: contentVersion(topic) }, { ...commentFields(store.resources, topic.metadata.uid, offset), ref: resourceRef(topic), uid: topic.metadata.uid, version: contentVersion(topic), reclamationVersion: reclamationVersion(topic, store.resources), understandingVersion: understandingVersion(topic, notes(store.resources, topic.metadata.uid, "subject")),
           text: text.slice(offset, offset + 8000), nextOffset: offset + 8000 < text.length ? offset + 8000 : null });
       } },

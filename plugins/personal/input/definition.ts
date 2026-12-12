@@ -54,7 +54,7 @@ export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
     comments: ctx => commentsFor(ctx.resources, input.metadata.uid),
     read: () => describeInput(input), searchText: () => input.spec.text,
   }) },
-  type: INPUT_TYPE, indexVersion: 13,
+  type: INPUT_TYPE, indexVersion: 14,
   schema: { spec: InputSpecSchema, status: z.object({
     gateNotice: z.enum(["waiting", "missingReply", "failed"]).optional(),
     batchId: z.string().min(1).optional(), batchAt: z.iso.datetime().optional(),
@@ -129,6 +129,8 @@ export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
     handlePending: r => r.metadata.deletionTimestamp ? [] : Object.entries(r.status.handle ?? {}).filter(([, s]) => !s.completedAt).map(([uid]) => uid),
   },
   orderedIndexes: {
+    weaveActivity: r => !r.metadata.deletionTimestamp && !isInternalInput(r.spec) && r.status.topic
+      ? [{ value: "business", order: r.metadata.creationTimestamp }] : [],
     gateInvitations: r => {
       const handoff = gateDelegation(r);
       return handoff && !r.metadata.deletionTimestamp ? [{ value: handoff.gate.uid, order: r.metadata.creationTimestamp }] : [];
