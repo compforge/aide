@@ -5,6 +5,7 @@ import { ADDRESS_TYPE } from "../address/model.ts";
 import { PERSON_TYPE } from "../person/model.ts";
 import { INPUT_TYPE, InputAttention, type InputSpec, type InputStatus } from "../input/model.ts";
 import { inputRef, resourceRef } from "../input/state.ts";
+import { participatingProfiles } from "../input/participation.ts";
 import { SummaryOwnerSchema } from "../input/review.ts";
 import type { TopicResource } from "../topic/model.ts";
 import { digest } from "../identity.ts";
@@ -17,22 +18,34 @@ export async function summaryDemands(context: PluginContext, root: TopicResource
   const owners = new Map<string, SummaryResource>();
   const scope = new Map(topics.map(t => [t.metadata.uid, t]));
   for (const t of topics) if (t.status.summaryRevision?.startsWith("group-")) owners.set(t.metadata.uid, t);
-  if (root.spec.default) for (const type of [PERSON_TYPE, ADDRESS_TYPE]) {
-    const { items } = await context.resources.page<unknown, SummaryResource["status"]>(type, {
-      matchIndex: { name: "multipleSummaries", value: "pending" }, limit: 8 });
-    for (const owner of items) owners.set(owner.metadata.uid, owner);
+  for (const type of [PERSON_TYPE, ADDRESS_TYPE]) {
+    let cursor = "", remaining = 8;
+    do {
+      const page = await context.resources.page<unknown, SummaryResource["status"]>(type, {
+        matchIndex: { name: "multipleSummaries", value: "pending" }, limit: 32, continue: cursor });
+      const eligible = await participatingProfiles(context.resources, topics, page.items.map(o => o.metadata.uid));
+      for (const owner of page.items) {
+        if (!eligible.has(owner.metadata.uid)) continue;
+        owners.set(owner.metadata.uid, owner);
+        remaining--;
+        if (!remaining) break;
+      }
+      cursor = page.metadata.continue;
+    } while (cursor && remaining);
   }
-  // Topic demand is scope-local. Only the default Chief scans shared profile pressure.
   const keys = topics.filter(t => t.status.summaryRevision && !owners.has(t.metadata.uid) && t.status.summaryRevision !== t.status.summaryDemandSeen)
     .map(t => t.metadata.uid);
-  if (root.spec.default) keys.push("Person", "Address");
+  keys.push("Person", "Address");
   for (const key of keys) {
     let cursor = "";
     do {
       const page = await context.resources.page<NoteResource["spec"], NoteResource["status"]>(NOTE_TYPE, {
         matchIndex: { name: "oversizedSummary", value: key }, limit: 32, continue: cursor });
+      const eligible = await participatingProfiles(context.resources, topics,
+        page.items.flatMap(n => n.spec.summaryOf!.kind === "Topic" ? [] : [n.spec.summaryOf!.uid]));
       for (const note of page.items) {
         const ref = note.spec.summaryOf!;
+        if (!scope.has(ref.uid) && !eligible.has(ref.uid)) continue;
         const owner = scope.get(ref.uid) ?? await context.resources.get<unknown, SummaryResource["status"] & { retiring?: boolean }>(ref);
         if (owner?.metadata.uid === ref.uid && !owner.metadata.deletionTimestamp && !("retiring" in owner.status && owner.status.retiring) && owner.status.summaryRevision === noteVersion(note))
           owners.set(ref.uid, owner);
@@ -70,7 +83,7 @@ export async function summaryDemands(context: PluginContext, root: TopicResource
         if (isResourceVersionConflict(error) || (error instanceof Error && (error.name === "ResourceAlreadyExists" || error.message.includes("Chief has queued work")))) return;
         throw error;
       }
-      context.logger.info("Secretary dispatched Summary maintenance", { attributes: { trigger, ownerUid: target.uid, revision, count: parts.length, inputId: name } });
+      context.logger.info("Secretary dispatched Summary maintenance", { attributes: { trigger, chiefUid: topic.uid, ownerKind: target.kind, ownerUid: target.uid, revision, count: parts.length, inputId: name } });
       return context.resources.get<InputSpec, InputStatus>(inputRef(name));
     } };
   });

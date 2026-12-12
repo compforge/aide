@@ -1,11 +1,11 @@
 import { inputExpired } from "./retention.ts";
-import { NOTE_TYPE, noteVersion, type NoteResource, SubjectSchema } from "../note/model.ts";
+import { NOTE_TYPE, noteTopicRef, noteVersion, type NoteResource, SubjectSchema } from "../note/model.ts";
 import { BATCH_TYPE, type BatchStatus, type BatchSpec } from "../batch/model.ts";
 import { compareInputPriority, inputAttention, isInternalInput, INPUT_TYPE, type InputSpec, type InputStatus } from "./model.ts";
-import { processingScope } from "../topic/scope.ts";
-import { TOPIC_TYPE, type TopicResource } from "../topic/model.ts";
+import { domainTopics } from "../topic/scope.ts";
+import { requireParticipation } from "./participation.ts";
 import { z } from "zod";
-import { requireTopic } from "../topic/ownership.ts";
+import { requireProcessingRoot, requireTopic } from "../topic/ownership.ts";
 import { inWorkWindow } from "../topic/activity.ts";
 import type { PersonStatus } from "../person/model.ts";
 import { isDomainTopic } from "../topic/boundary.ts";
@@ -43,6 +43,7 @@ export function validateReviewRequest(input: { metadata: { name: string }; spec:
     if (!owner || owner.metadata.name !== ref.name || owner.metadata.deletionTimestamp || !isDomainTopic(topic))
       throw new Error("Summary review owner or domain unavailable");
     const curatedPerson = input.spec.origin === "aide:summary" && input.spec.observation?.trigger === "curated_person";
+    const scope = domainTopics(context, topic);
     if (curatedPerson) {
       const pending = (owner.status as PersonStatus).pendingSummary;
       if (ref.kind !== "Person" || !pending) throw new ResourceVersionConflict("Person review changed");
@@ -53,16 +54,19 @@ export function validateReviewRequest(input: { metadata: { name: string }; spec:
         if (!selected || !source || source.metadata.name !== item.noteId || source.metadata.deletionTimestamp || source.status.retired
           || noteVersion(source) !== item.version || source.spec.text.slice(selected.start, selected.start + selected.length) !== item.quote)
           throw new ResourceVersionConflict("Curated Person evidence changed");
+        const ref = source.status.move!.parentRef;
+        const subject = context.get<unknown, { move?: { parentRef: import("@compforge/aide-plugin").ResourceRef } }>(ref, ref.uid);
+        const home = noteTopicRef(source, subject);
+        if (!subject || subject.metadata.deletionTimestamp || !scope.some(t => t.metadata.uid === home?.uid))
+          throw new ResourceVersionConflict("Curated Person evidence moved");
       }
     }
     const revision = input.spec.observation?.summaryRevision;
     if (revision !== undefined && ((owner.status as { summaryRevision?: string }).summaryRevision !== revision
       || (String(revision).startsWith("group-") !== placement))) throw new ResourceVersionConflict("Summary demand changed");
     if (ref.kind === "Topic") {
-      let root = requireTopic(ref, context);
-      while (root.status.move!.parentRef && !isDomainTopic(root)) root = requireTopic(root.status.move!.parentRef, context);
-      if (root.metadata.uid !== topic.metadata.uid) throw new Error("Summary review Topic moved");
-    } else if (!topic.spec.default) throw new Error("Shared Summary reviews belong to the default Chief");
+      if (requireProcessingRoot(ref, context).metadata.uid !== topic.metadata.uid) throw new Error("Summary review Topic moved");
+    } else if (!curatedPerson) requireParticipation(context, scope, ref.uid);
     // The indexes and execution are read in the same transaction that hands the Input to Chief.
     const priority = { attention: inputAttention(input.spec), createdAt: String(input.spec.observation?.candidateSince ?? "") };
     const queued = (name: string, uid: string) => context.list<InputSpec, InputStatus>(INPUT_TYPE, { matchIndex: { name, value: uid } })
@@ -70,12 +74,10 @@ export function validateReviewRequest(input: { metadata: { name: string }; spec:
         && !(curatedPerson && !inWorkWindow(topic) && isInternalInput(other.spec))
         && !other.status.assess?.lastError && !inputExpired(other) && compareInputPriority(
         { attention: inputAttention(other.spec), createdAt: other.metadata.creationTimestamp }, priority) < 0);
-    const children = (parent: TopicResource) => context.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE,
-      { matchIndex: { name: "parent", value: parent.metadata.uid } });
     if (topic.status.execution || queued("assignedPending", topic.metadata.uid)
       || context.list<BatchSpec, BatchStatus>(BATCH_TYPE, { matchIndex: { name: "open", value: topic.metadata.uid } })
         .some(b => b.status.phase === "ready" && !b.status.assess?.lastError && compareInputPriority({ attention: b.spec.attention, createdAt: b.metadata.creationTimestamp }, priority) < 0)
-      || processingScope(topic, children).some(child => queued("unassigned", child.metadata.uid)))
+      || scope.some(child => queued("unassigned", child.metadata.uid)))
       throw new Error("Chief has queued work");
   }
   if (input.spec.origin === "aide:curate" && (!isDomainTopic(topic) || (!topicReview(topic.spec.review).enabled && !["understanding", "note_pressure", "notes_changed"].includes(String(input.spec.observation?.trigger)))))

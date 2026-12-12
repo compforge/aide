@@ -52,9 +52,13 @@ Chief 忙时，秘书仍可为它准备下一批材料。兼容的 Deferred Inpu
 
 Chief 在当前 domain Topic tree 内分工处理知识。Curate 从近期 Input 和 session 中提取有用信息，创建、读取、更新或退役普通 Note。Organize 将 Note 和 Work 挂到能覆盖其完整含义或职责的 Topic。Summary 维护 Topic、Person、Address 的长期认识。跨 domain 的 Topic 挂载调整由 Weave 负责。
 
-Curate 确认普通 Note 的最终版本时，可以为其中关联的 Person（含 Me）提请复核，摘引能说明长期职责、偏好、观点或协作方式发生变化的原句。仅列入 `people` 不触发复核。同一人物的证据合并，由 Secretary 给 Default Chief 派发 `aide:summary`，每批最多 32 篇。派单前检查证据版本，交接摘录及其披露范围；来自其他域的 topic/root 可见性材料保留在源域。Default 的工作窗口已关闭时，这项需求仍能唤醒它。Chief 对照当前画像决定是否改写。定时复核独立保留。
+Topic 摘要由当前所属领域的 Chief 维护。Person（含 Me）和 Address 的摘要由多个领域共同维护。领域树内仍保留的业务 Input 以 `sender` 证明人物发言，以 `source` 证明场合使用。只被提及或列为收件人不算发言。Input 移动或 Topic 重组后按当前归属判断。Default 与其他领域遵循同一规则。
 
-Gate 保存全局的 15 分钟时钟。每到整刻钟，优先选有 Summary 或相关普通 Note、且尚未复核的对象，其次选最久未复核的对象。Topic 交给所属 domain Chief，Person 和 Address 交给默认领域的 Chief。Chief 忙或其他候选胜出时保留本轮复核机会。派单成功或检查确无对象，Gate 才推进时钟。复核完成可以保留原文。[摘要复核实现](../../plugins/personal/secretary/summary.ts)
+有参与记录的领域可以在工作窗口内复核共享摘要、精简或拆分超长单篇、整理多篇归属。多个领域同时发现同一版本的篇幅或归位需求时，只有一个能成功派单。Chief 修改前通读已有摘要，保留其他领域仍有效的认识和用户修正。将摘要移入 Topic 时，目标须在本域内。
+
+Curate 确认普通 Note 的最终版本时，可以为其中关联的 Person（含 Me）单独提请复核，摘引能说明长期职责、偏好、观点或协作方式发生变化的原句。仅列入 `people` 不触发复核。Secretary 按证据当前所在领域分批，每次为一个人物派发至多 32 篇有效摘录，其他领域的提名留待各自处理。派单事务复核来源版本和归属，保留原披露范围。这类明确提名可以在工作窗口外唤醒证据所在领域的 Chief。
+
+Gate 保存全局的 15 分钟时钟。每到整刻钟，在工作窗口开放的领域能够复核的对象中，优先选有 Summary 或相关普通 Note、且尚未复核的对象，其次选最久未复核的对象。Chief 忙或其他候选胜出时保留本轮复核机会。派单成功或检查确无对象，Gate 才推进时钟。复核完成可以保留原文。[摘要复核实现](../../plugins/personal/secretary/summary.ts)
 
 ## 一轮结束与工作窗口
 
@@ -64,7 +68,7 @@ Gate 保存全局的 15 分钟时钟。每到整刻钟，优先选有 Summary �
 
 每棵领域树的工作窗口从 domain Topic 最近一次外部 Input 的到达时间（`status.lastInputAt`）起持续 30 分钟。Channel、Source、Gate 转交和用户对 Ongoing 的补充都属于外部活动。内部 Input 保留原来的活动时间。领域从未收到外部 Input 时，窗口关闭。
 
-窗口内，各类内部工作按自身条件参与选单。窗口外，秘书继续封批和投递就绪业务，一般内部维护暂停，人物证据复核可以独立唤醒 Default，并接续已排队的 Summary。Ongoing 的预约即使已到期，也留到下次外部 Input 到来后再判断。已经开始的执行继续完成，窗口结束本身不会派单。
+窗口内，各类内部工作按自身条件参与选单。窗口外，秘书继续封批和投递就绪业务，一般内部维护暂停，人物证据复核可以独立唤醒证据所在领域的 Chief，并接续已排队的 Summary。Ongoing 的预约即使已到期，也留到下次外部 Input 到来后再判断。已经开始的执行继续完成，窗口结束本身不会派单。
 
 ### Stow
 

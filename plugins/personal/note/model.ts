@@ -74,6 +74,11 @@ export function currentNoteSpec(r: NoteResource): NoteSpec {
   const { name, parentRef, ...fields } = r.spec;
   return { name, parentRef: r.status.move?.parentRef ?? parentRef, ...fields };
 }
+export function noteTopicRef(note: NoteResource, subject: { status: { move?: { parentRef: import("@compforge/aide-plugin").ResourceRef } } } | undefined) {
+  const ref = note.status.move!.parentRef;
+  return ref.kind === "Topic" ? ref : subject?.status.move?.parentRef ?? note.status.writer?.resource;
+}
+
 /** @spec Retirement receipts do not change the content version or refresh a Note's retention age. */
 export const noteVersion = (r: NoteResource) => createHash("sha256").update(JSON.stringify([r.metadata.uid, currentNoteSpec(r), r.status.updatedAt])).digest("hex");
 export const noteView = (r: NoteResource): Note => {

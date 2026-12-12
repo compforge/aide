@@ -1,12 +1,14 @@
 import { moveStatusForWrite, onlyMoveRequestChanged } from "../node/move.ts";
 import { NoteNode } from "../node/model.ts";
 import { summaryName, type SummaryResource } from "./summary.ts";
+import { domainTopics } from "../topic/scope.ts";
+import { requireParticipation } from "../input/participation.ts";
 import { INPUT_TYPE } from "../input/model.ts";
 import type { InputSpec, InputStatus } from "../input/model.ts";
 import { isRootTopic } from "../topic/boundary.ts";
 import { equalResourceValue } from "../../../src/resource/value.ts";
 import { requireOrganization, requireProcessingRoot, requireTopic } from "../topic/ownership.ts";
-import { clearCurationSchedule, pendingCuration, noteMaterial, noteVersion, noteMaxChars, SUMMARY_SPLIT_CHARS } from "./model.ts";
+import { clearCurationSchedule, pendingCuration, noteTopicRef, noteMaterial, noteVersion, noteMaxChars, SUMMARY_SPLIT_CHARS } from "./model.ts";
 import { requireContentWriter } from "../context-write.ts";
 import type { ResourceDefinition, ResourceValidationContext } from "@compforge/aide-plugin";
 import { noteIdPrefix, NOTE_TYPE, WriterResourceSchema, NoteSpecSchema, NoteStatusSchema, type NoteSpec, type NoteStatus, type NoteResource } from "./model.ts";
@@ -80,7 +82,7 @@ export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
     if (before.status.curationRoot !== after.status.curationRoot && equalResourceValue(before.spec, after.spec)
         && equalResourceValue({ ...before.status, curationRoot: after.status.curationRoot }, after.status)) {
       const subject = context.get<unknown, { move?: { parentRef: import("@compforge/aide-plugin").ResourceRef } }>(before.status.move!.parentRef, before.status.move!.parentRef.uid);
-      const ref = subject?.kind === "Topic" ? before.status.move!.parentRef : subject?.status.move?.parentRef ?? before.status.writer?.resource;
+      const ref = noteTopicRef(before, subject);
       if (!pendingCuration(before) || ref?.kind !== "Topic" || after.status.curationRoot !== requireProcessingRoot(ref, context).metadata.uid)
         throw new Error("Curation index requires the current responsible root");
       return;
@@ -180,8 +182,10 @@ export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
       if (!source || !target) throw new Error("Note move subject no longer exists");
       requireContentWriter(source, writer, context);
       const localSubject = (s: typeof source) => s.kind !== "Person" && s.kind !== "Address";
-      if (summaryMove && (!localSubject(source) || !localSubject(target)) && !requireTopic(writer.resource, context).spec.default)
-        throw new Error("Only the default Chief can organize shared profile Summaries");
+      if (summaryMove && (!localSubject(source) || !localSubject(target))) {
+        const scope = domainTopics(context, requireTopic(writer.resource, context));
+        for (const subject of [source, target]) if (!localSubject(subject)) requireParticipation(context, scope, subject.metadata.uid);
+      }
       if (summaryMove && before.spec.visibility === "topic" && source.metadata.uid !== target.metadata.uid)
         throw new Error("Moving a Topic-visible Summary would change its disclosure audience");
       if (summaryMove && before.spec.visibility === "root" && (!localSubject(source) || !localSubject(target)) && source.metadata.uid !== target.metadata.uid)

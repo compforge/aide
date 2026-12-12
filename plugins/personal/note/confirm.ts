@@ -50,8 +50,6 @@ export async function confirmCuratedNotes(resources: ResourceClient, owner: Topi
         if (!ref) throw new Error("Person summary evidence requires a Person associated with the confirmed Note");
         const start = note.spec.text.indexOf(quote);
         if (start < 0) throw new Error("Quote the exact Person evidence from the confirmed Note");
-        if (!owner.spec.default && (note.spec.visibility === "topic" || note.spec.visibility === "root"))
-          throw new Error("Domain-scoped Note evidence cannot be handed to the default Chief");
         let review = reviews.get(uid);
         if (!review) {
           const person = await resources.get<PersonResource["spec"], PersonResource["status"]>(ref);
