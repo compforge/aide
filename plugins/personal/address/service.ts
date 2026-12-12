@@ -1,6 +1,7 @@
+import { fsChildNameIndex } from "@compforge/aide-plugin";
+import { TOPIC_TYPE, initialTopicName, type TopicSpec, type TopicStatus } from "../topic/model.ts";
 import { CommentsDefinition } from "../node/comment.ts";
 import { noteDirectory, readNoteDirectory, type NoteVisibility } from "../note/directory.ts";
-import { isRequirementAddress } from "../../../connectors/requirements/address.ts";
 import { deliveryEndpoint } from "./locator.ts";
 import { equalResourceValue } from "../../../src/resource/value.ts";
 import { createHash } from "node:crypto";
@@ -9,7 +10,7 @@ import { createResourceClient } from "../../../src/host/plugin/resource/client.t
 import { PluginResourceStore } from "../../../src/host/plugin/resource/store.ts";
 import { ResourceStorage } from "../../../src/host/resource/storage.ts";
 import { AddressSchema } from "../../../src/address.ts";
-import { isChannelAddress, larkEndpoint, larkAddress } from "../../../src/channel/address.ts";
+import { isChannelAddress, larkEndpoint, larkAddress, larkGroupKey } from "../../../src/channel/address.ts";
 import { PERSON_TYPE, personRefs, type Person, type PersonStatus, type PersonRef } from "../person/model.ts";
 import { ownerSummary, summaryText, writeSummary, summaryView } from "../note/summary.ts";
 import { contentVersion } from "../context-write.ts";
@@ -19,7 +20,7 @@ import { ADDRESS_TYPE, locators, addressRef, AddressRefSchema, type AddressRef, 
 
 export type AddressTarget = AddressRef | Endpoint;
 /** Transport reply coordinates never create another communication place. */
-export function placeEndpoint(raw: Endpoint): Endpoint {
+export function placeEndpoint(raw: Endpoint) {
   const endpoint = AddressSchema.parse(raw);
   const lark = larkEndpoint(endpoint);
   return lark?.replyToMessageId ? larkAddress(lark.appId, lark.receiveId) : endpoint;
@@ -60,25 +61,43 @@ export class Addresses {
     });
   }
   endpoint(target: AddressTarget): Endpoint { return target.kind === "Address" ? deliveryEndpoint(this.read(AddressRefSchema.parse(target))) : target; }
+  /** Only the unedited group title follows a rename. Threads and curated names have independent meaning. */
+  private renameGroupTopic(group: string, oldName: string, newName: string) {
+    if (!this.resources.storage.findDefinition(this.resources.scope, TOPIC_TYPE)) return;
+    const topic = this.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { namespace: "v1", limit: 1,
+      matchIndex: { name: "topicKey", value: group } }).items[0];
+    const parent = topic?.status.move?.parentRef;
+    if (!topic || !parent || topic.spec.name !== initialTopicName(oldName)) return;
+    const name = initialTopicName(newName);
+    if (this.resources.page(TOPIC_TYPE, { namespace: "v1", limit: 1, matchIndex: fsChildNameIndex(parent, name) }).items.length) return;
+    this.resources.replace(TOPIC_TYPE, topic.metadata.name, { ...topic.spec, name }, topic.status);
+  }
   /** @spec Discovery only accumulates facts; it never unmutes a known Address or overwrites its summary.
    * @case tests/address-resource.test.ts
    */
   observe(target: AddressTarget, people: Iterable<PersonRef> = [], options: { name?: string; type?: AddressSpec["type"]; muted?: boolean } = {}): AddressResource {
     return this.resources.storage.transaction(() => {
-      const endpoint = target.kind === "Address" ? deliveryEndpoint(this.read(AddressRefSchema.parse(target))) : placeEndpoint(target);
-      const name = `address-${createHash("sha256").update(JSON.stringify(endpoint)).digest("hex").slice(0, 32)}`;
-      const previous = this.find(endpoint);
+      const endpoint = target.kind === "Address" ? undefined : placeEndpoint(target);
+      const lark = endpoint && larkEndpoint(endpoint);
+      let previous = target.kind === "Address" ? this.read(AddressRefSchema.parse(target)) : this.find(endpoint!);
+      const type = options.type ?? previous?.spec.type ?? (endpoint && isChannelAddress(endpoint) && endpoint.channelId === "web" ? "web" : lark?.receiveIdType === "open_id" ? "direct" : lark ? "group" : "external");
+      const group = type === "group" && lark?.receiveIdType === "chat_id" ? larkGroupKey(lark.receiveId) : undefined;
+      if (!previous && group) previous = this.resources.page<AddressSpec, AddressStatus>(ADDRESS_TYPE, {
+        namespace: "v1", limit: 1, matchIndex: { name: "larkGroup", value: group },
+      }).items[0];
       const members = personRefs([...(previous?.status.people ?? []), ...people]);
       if (previous) {
         if (previous.metadata.deletionTimestamp) throw new Error("Address is being deleted");
         const displayName = options.name?.trim().slice(0, 200);
-        const spec = { ...previous.spec, ...(displayName ? { name: displayName } : {}), ...(options.type ? { type: options.type } : {}) };
+        const spec = { ...previous.spec, type, ...(displayName ? { name: displayName } : {}),
+          ...(endpoint && !previous.spec.locators.has(endpoint) ? { locators: locators([...previous.spec.locators, endpoint]) } : {}) };
         if (equalResourceValue(previous.spec, spec) && equalResourceValue(previous.status.people, members)) return previous;
+        if (group && spec.name !== previous.spec.name) this.renameGroupTopic(group, previous.spec.name, spec.name);
         return this.resources.replace(ADDRESS_TYPE, previous.metadata.name, spec, { ...previous.status, people: members });
       }
-      const lark = larkEndpoint(endpoint);
-      const type = options.type ?? (isChannelAddress(endpoint) && endpoint.channelId === "web" ? "web" : lark?.receiveIdType === "open_id" ? "direct" : lark ? "group" : "external");
-      return this.resources.create({ type: ADDRESS_TYPE, name, spec: { locators: locators([endpoint]), type, name: options.name?.trim().slice(0, 200) || (isChannelAddress(endpoint) ? endpoint.endpoint : isRequirementAddress(endpoint) ? `${endpoint.source} · ${endpoint.category} #${endpoint.id}` : endpoint.kind),
+      if (!endpoint) throw new Error("Address no longer exists");
+      const name = `address-${createHash("sha256").update(group ?? JSON.stringify(endpoint)).digest("hex").slice(0, 32)}`;
+      return this.resources.create({ type: ADDRESS_TYPE, name, spec: { locators: locators([endpoint]), type, name: options.name?.trim().slice(0, 200) || (isChannelAddress(endpoint) ? endpoint.endpoint : `${endpoint.source} · ${endpoint.category} #${endpoint.id}`),
         muted: options.muted ?? type !== "web" }, status: { people: members } });
     });
   }

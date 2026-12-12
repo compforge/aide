@@ -1,7 +1,6 @@
 import { workEvidence } from "../work/evidence.ts";
 import { isProcessingRoot } from "../topic/boundary.ts";
 import { DeliveryError, deliveryFailure } from "@compforge/aide-connector";
-import { deliveryEndpoint } from "../address/locator.ts";
 import type { AddressSpec, AddressStatus, AddressRef } from "../address/model.ts";
 import { KeyedSet } from "@compforge/ts-stdx/collections";
 import { personRef, personRefs } from "../person/model.ts";
@@ -57,7 +56,7 @@ export class OutputApproval {
   }
   private addressPolicy(ref: AddressRef) {
     const address = this.store.storage.getByUid<AddressSpec, AddressStatus>(this.store.resources.scope, ref, ref.uid);
-    return address && hash([address.metadata.uid, address.metadata.deletionTimestamp, deliveryEndpoint(address), address.spec.type, [...address.status.people].map(p => p.uid).sort()]);
+    return address && hash([address.metadata.uid, address.metadata.deletionTimestamp, [...address.spec.locators], address.spec.type, [...address.status.people].map(p => p.uid).sort()]);
   }
   permitsContent(output: Output, audience: OutputAudience): boolean {
     return !this.snapshot(output, audience).refusal;

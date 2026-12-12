@@ -29,6 +29,11 @@ import { digest } from "../identity.ts";
 import { topicReview } from "./review.ts";
 export const topicKey = digest;
 
+function replyApp(spec: InputSpec) {
+  const app = spec.observation?.accountId;
+  return spec.origin === "channel" && spec.originId === "lark" && typeof app === "string" ? app : undefined;
+}
+
 /** @spec Topic is a Personal Resource. Input assessment is global; Topic routing determines material visibility and each Output records its producer. */
 export class TopicStore {
   private readonly listeners = new Set<(topic: Topic) => void>();
@@ -207,6 +212,7 @@ export class TopicStore {
     for (const id of inputIds) attached(id);
     let target = options.target && AddressRefSchema.parse(options.target);
     let replyToMessageId: string | undefined;
+    let replyAppId: string | undefined;
     let replyTo: import("../output/model.ts").OutputSpec["replyTo"];
     let conversation = isRootTopic(initial) ? resourceRef(initial) : undefined;
     let receivers = options.receivers === undefined ? undefined : [...options.receivers];
@@ -229,6 +235,7 @@ export class TopicStore {
       if (priorReply && priorReply.metadata.name !== id) return { outputId: priorReply.metadata.name, accepted: true };
       if (reply.source && (!target || target.uid === reply.source.uid)) {
         target ??= reply.source;
+        replyAppId = replyApp(reply);
         replyToMessageId = identity?.messageId ?? reply.replyToMessageId;
       }
       // A direct reply identifies its sender; explicit receivers (including []) remain the caller's decision.
@@ -237,7 +244,7 @@ export class TopicStore {
     }
     // A repeated tool call keeps its admitted destination even if new immediate Inputs have arrived.
     if (!target && previous) {
-      target = previous.spec.target; replyToMessageId = previous.spec.replyToMessageId;
+      target = previous.spec.target; replyAppId = previous.spec.replyAppId; replyToMessageId = previous.spec.replyToMessageId;
       receivers ??= previous.spec.receivers?.toJSON();
     }
     if (!target) {
@@ -250,6 +257,9 @@ export class TopicStore {
           const delegated = candidates.map(gateDelegation).filter(h => !!h);
           if (delegated.length === candidates.length && delegated.every(h => h.gate.uid === delegated[0]!.gate.uid)) conversation = delegated[0]!.gate;
           if (receivers === undefined && candidates.every(i => i.spec.sender?.uid === candidates[0]!.spec.sender?.uid) && candidates[0]!.spec.sender) receivers = [candidates[0]!.spec.sender];
+          const apps = new Set(candidates.map(i => replyApp(i.spec)));
+          if (apps.size > 1) throw new Error("Replies across Lark apps require respondToInputId");
+          replyAppId = replyApp(candidates[0]!.spec);
           const coordinates = new Set(candidates.map(i => i.spec.replyToMessageId));
           if (coordinates.size === 1) replyToMessageId = candidates[0]!.spec.replyToMessageId;
         }
@@ -288,7 +298,7 @@ export class TopicStore {
       const accepted = this.outputStore.get(id);
       const createdBy = accepted ? accepted.spec.createdBy
         : executionId ? agentCall((owner ?? c).status, options.idempotencyKey) : undefined;
-      const association = { ...(matter ? { work: resourceRef(matter), purpose: options.purpose } : {}), ...(conversation ? { conversation } : {}), ...(options.contentKind ? { contentKind: options.contentKind } : {}), ...(replyToMessageId ? { replyToMessageId } : {}), ...(replyTo ? { replyTo } : {}), ...(options.references ? { references: options.references } : {}), ...(options.notes ? { notes: [...options.notes] } : {}), ...(createdBy ? { createdBy } : {}), ...(owner ? { producer: resourceRef(owner) } : {}), target, ...(receivers !== undefined ? { receivers } : {}), ...(executionId ? { executionId } : {}), ...(inputIds.length ? { inputIds, inputUids: Object.fromEntries(inputIds.map(id => [id, attached(id).metadata.uid])) } : {}) };
+      const association = { ...(matter ? { work: resourceRef(matter), purpose: options.purpose } : {}), ...(conversation ? { conversation } : {}), ...(options.contentKind ? { contentKind: options.contentKind } : {}), ...(replyAppId ? { replyAppId } : {}), ...(replyToMessageId ? { replyToMessageId } : {}), ...(replyTo ? { replyTo } : {}), ...(options.references ? { references: options.references } : {}), ...(options.notes ? { notes: [...options.notes] } : {}), ...(createdBy ? { createdBy } : {}), ...(owner ? { producer: resourceRef(owner) } : {}), target, ...(receivers !== undefined ? { receivers } : {}), ...(executionId ? { executionId } : {}), ...(inputIds.length ? { inputIds, inputUids: Object.fromEntries(inputIds.map(id => [id, attached(id).metadata.uid])) } : {}) };
       try {
         await commitStatus(this.client, [
           { operation: "patchStatus", resource: c, patch: {} },

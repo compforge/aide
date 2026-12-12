@@ -54,7 +54,7 @@ export const InputDefinition: ResourceDefinition<InputSpec, InputStatus> = {
     comments: ctx => commentsFor(ctx.resources, input.metadata.uid),
     read: () => describeInput(input), searchText: () => input.spec.text,
   }) },
-  type: INPUT_TYPE, indexVersion: 12,
+  type: INPUT_TYPE, indexVersion: 13,
   schema: { spec: InputSpecSchema, status: z.object({
     gateNotice: z.enum(["waiting", "missingReply", "failed"]).optional(),
     batchId: z.string().min(1).optional(), batchAt: z.iso.datetime().optional(),

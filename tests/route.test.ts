@@ -95,15 +95,15 @@ test("Lark Source creates and reuses explicit topics without model routing or a 
   const fallback = await aide.topics.ensure("default");
   const original = await aide.topics.submit("old", source("historical input"));
   await deliver(ctx, original, [fallback.metadata], "old routing decision");
-  const topics = ["lark:cli_app:oc_group", "lark:cli_app:oc_group:thread:omt_a",
-    "lark:cli_app:oc_group:thread:omt_b", "lark:cli_app:oc_other", "lark:cli_other:oc_group"];
+  const topics = ["lark:oc_group", "lark:oc_group:thread:omt_a",
+    "lark:oc_group:thread:omt_b", "lark:oc_other", "lark:oc_group"];
   for (const [index, topicKey] of topics.entries()) {
     const input = await aide.topics.submit(`topic-${index}`, { origin: "source", originId: "personal.lark",
       topicKey, source: larkAddress(index === 4 ? "cli_other" : "cli_app", index === 3 ? "oc_other" : "oc_group"),
       text: "发布策略讨论", observation: { originalInputId: "old" } });
     assert.deepEqual(await Promise.all([routeByRules(ctx, input), routeByRules(ctx, input)]), [true, true]);
     const c = aide.topics.byKey(topicKey)!;
-    assert.equal(c.spec.name, index === 0 ? "发布策略讨论" : `发布策略讨论 (${index + 1})`);
+    assert.equal(c.spec.name, index === 0 || index === 4 ? "发布策略讨论" : `发布策略讨论 (${index + 1})`);
     assert.equal(c.spec.address, undefined);
     assert.deepEqual(aide.topics.inputStore.get(input.metadata.name)!.status.route!.result!.topics.map(c => c.uid), [c.metadata.uid]);
   }
@@ -270,6 +270,22 @@ test("only Default routes repeated source inputs without invoking Route; channel
   assert.ok(aide.topics.input("new-chat", "chat"));
   assert.equal(aide.topics.input("new-chat", "default"), undefined);
   assert.equal(calls, 0);
+});
+
+test("A renamed group reuses the bot Topic across apps and preserves an edited title", async t => {
+  const { aide } = setup(t), ctx = context(aide);
+  const observe = async (id: string, app: string, name: string) => {
+    const input = await aide.topics.submit(id, { origin: "source", originId: "personal.lark", topicKey: "lark:oc_team",
+      topicName: name, source: larkAddress(app, "oc_team"), addressObservation: { name, type: "group" }, text: id });
+    await routeByRules(ctx, input);
+    return aide.topics.byKey("lark:oc_team")!;
+  };
+  const first = await observe("1", "cli_bot", "Alice, Bob");
+  const next = await observe("2", "cli_user", "Cloud AS");
+  assert.equal(next.metadata.uid, first.metadata.uid);
+  assert.equal(next.spec.name, "Cloud AS");
+  await ctx.resources.replace(next, { ...next.spec, name: "Curated" }, next.status);
+  assert.equal((await observe("3", "cli_bot", "New name")).spec.name, "Curated");
 });
 
 test("Source names initialize Topics once; names never select a Topic or overwrite a Weave parent", async t => {

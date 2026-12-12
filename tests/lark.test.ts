@@ -35,7 +35,7 @@ function fakeTransport(botIdentity?: LarkTransport["botIdentity"]) {
 
 test("Lark inbox survives restart; duplicate events do not execute twice; ordinary topic does not create Work", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "aide-lark-"));
-  for (const app of ["cli_test", "cli_app", "cli_group", "cli_group_empty"]) for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress(app, chat));
+  for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress("cli_test", chat));
   let routes = 0;
   const aide = new Aide(home, fakeOptions({
     async chief(prompt) { routes++; return prompt.includes('小明') ? "你好，小明" : "怎么称呼你？"; },
@@ -74,7 +74,7 @@ test("Lark inbox survives restart; duplicate events do not execute twice; ordina
 
 test("Lark rejects persisted inputs without an exact topic key before intake", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "aide-lark-key-"));
-  for (const app of ["cli_test", "cli_app", "cli_group", "cli_group_empty"]) for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress(app, chat));
+  for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress("cli_test", chat));
   let received = 0;
   const aide = { canSpeak: fixtureCanSpeak(home), receive: async () => { received++; throw new Error("Unexpected intake"); } };
   const { transport } = fakeTransport();
@@ -96,7 +96,7 @@ test("Lark rejects persisted inputs without an exact topic key before intake", a
 
 test("Lark sends explicit destinations and retries the same part id after restart", async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-lark-outbox-"));
-  for (const app of ["cli_test", "cli_app", "cli_group", "cli_group_empty"]) for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress(app, chat));
+  for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress("cli_test", chat));
   const aide = { canSpeak: fixtureCanSpeak(home), receive: async () => { throw new Error("unused"); } };
   const { transport, sent } = fakeTransport();
   if (aide instanceof Aide) transportFixture(aide);
@@ -124,7 +124,7 @@ test("Lark sends explicit destinations and retries the same part id after restar
 
 test("Lark ignores unaddressed group/bot events and reports unsupported input and intake failure without automatic reexecution", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "aide-lark-errors-"));
-  for (const app of ["cli_test", "cli_app", "cli_group", "cli_group_empty"]) for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress(app, chat));
+  for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress("cli_test", chat));
   let received = 0;
   const aide = { canSpeak: fixtureCanSpeak(home), receive: async () => { received++; throw new Error("private data"); } };
   const { transport, sent } = fakeTransport();
@@ -149,7 +149,7 @@ test("Lark ignores unaddressed group/bot events and reports unsupported input an
 
 test("Lark malformed-event diagnostics identify invalid fields without logging message content", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "aide-lark-invalid-"));
-  for (const app of ["cli_test", "cli_app", "cli_group", "cli_group_empty"]) for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress(app, chat));
+  for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress("cli_invalid", chat));
   const entries: string[] = [];
   const diagnosticLog = pino({ level: "warn" }, { write(line) { entries.push(line); } });
   const { transport } = fakeTransport();
@@ -200,7 +200,7 @@ test("Lark accepts exact bot mentions, strips SDK placeholders, isolates chats a
   await channel.dispatch(); await aide.settled(); await channel.deliver();
   assert.equal(prompts.length, 3);
   assert.deepEqual(lookups, ["oc_group", "oc_other_group"]);
-  const namedTopic = aide.topics.byKey("lark:cli_group:oc_group")!;
+  const namedTopic = aide.topics.byKey("lark:oc_group")!;
   assert.equal(namedTopic.spec.name, "沙箱支持群");
   assert.equal(aide.topics.get(namedTopic.spec.id)!.name, "沙箱支持群");
   assert.ok(prompts.some(prompt => prompt.includes("沙箱支持群")));
@@ -212,14 +212,14 @@ test("Lark accepts exact bot mentions, strips SDK placeholders, isolates chats a
   assert.deepEqual(new Set(sent.map((item) => item.chatId)), new Set(["oc_group", "oc_other_group", "oc_direct"]));
   assert.equal(sent.length, 3);
   assert.deepEqual(new Set(aide.outputs().map((item) => aide.topics.resource(item.topicId)!.spec.topicKey)), new Set([
-    "lark:cli_group:oc_group", "lark:cli_group:oc_other_group", "lark:cli_group:oc_direct",
+    "lark:oc_group", "lark:oc_other_group", "lark:cli_group:oc_direct",
   ]));
   assert.equal(aide.works().length, 0);
 });
 
 test("Lark persists thread topics while cards and failure notices retain the real chat destination", async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-lark-threads-"));
-  for (const app of ["cli_test", "cli_app", "cli_group", "cli_group_empty"]) for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress(app, chat));
+  for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress("cli_app", chat));
   const received: Incoming[] = [], cardChats: string[] = [];
   const { transport, sent } = fakeTransport({ openId: "ou_bot", name: "Aide" });
   let nameReads = 0;
@@ -251,8 +251,8 @@ test("Lark persists thread topics while cards and failure notices retain the rea
   channel = new LarkChannel(home, "cli_app", aide, transport, log);
   await channel.dispatch(); await channel.deliver();
   assert.deepEqual(received.map(i => i.topicKey), [
-    "lark:cli_app:oc_group:thread:omt_a", "lark:cli_app:oc_group:thread:omt_a",
-    "lark:cli_app:oc_group", "lark:cli_app:oc_group:thread:omt_a", "lark:cli_app:oc_dm",
+    "lark:oc_group:thread:omt_a", "lark:oc_group:thread:omt_a",
+    "lark:oc_group", "lark:oc_group:thread:omt_a", "lark:cli_app:oc_dm",
   ]);
   assert.equal(received[0]!.observation!.threadId, "omt_a");
   assert.equal(received[0]!.observation!.parentId, "om_quoted");
@@ -273,7 +273,7 @@ test("Lark persists thread topics while cards and failure notices retain the rea
 
 test("Lark accepts nullable permission-restricted user IDs and still requires the bot open ID", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "aide-lark-null-ids-"));
-  for (const app of ["cli_test", "cli_app", "cli_group", "cli_group_empty"]) for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress(app, chat));
+  for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress("cli_null_ids", chat));
   const received: { id: string; text: string }[] = [];
   const { transport } = fakeTransport({ openId: "ou_aide", name: "Aide" });
   const channel = new LarkChannel(home, "cli_null_ids", { canSpeak: fixtureCanSpeak(home),
@@ -307,7 +307,7 @@ test("Lark accepts nullable permission-restricted user IDs and still requires th
 
 test("Lark leaves group mentions disabled without bot identity and handles empty or non-text mentions without executing Chief", async (t) => {
   const home = mkdtempSync(join(tmpdir(), "aide-lark-group-empty-"));
-  for (const app of ["cli_test", "cli_app", "cli_group", "cli_group_empty"]) for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress(app, chat));
+  for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress("cli_group_empty", chat));
   const { transport, sent } = fakeTransport();
   const aide = { canSpeak: fixtureCanSpeak(home), receive: async () => { throw new Error("No Chief execution expected"); } };
   let channel = new LarkChannel(home, "cli_group_empty", aide, transport, log);
@@ -391,7 +391,7 @@ test("official SDK sends bot text with a stable uuid and checks API-level failur
 
 test("Persisted Lark part receipts allow Output acknowledgement recovery without another send", async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-lark-receipt-"));
-  for (const app of ["cli_test", "cli_app", "cli_group", "cli_group_empty"]) for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress(app, chat));
+  for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress("cli_test", chat));
   const aide = { canSpeak: fixtureCanSpeak(home), receive: async () => { throw new Error("unused"); } };
   const { transport, sent } = fakeTransport();
   if (aide instanceof Aide) transportFixture(aide);
@@ -407,7 +407,7 @@ test("Persisted Lark part receipts allow Output acknowledgement recovery without
 
 test("Chat name lookup failures keep group intake available and never expose SDK errors", async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-lark-name-failure-"));
-  for (const app of ["cli_test", "cli_app", "cli_group", "cli_group_empty"]) for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress(app, chat));
+  for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress("cli_names", chat));
   const received: Incoming[] = [], entries: string[] = [];
   let reads = 0;
   const { transport } = fakeTransport({ openId: "ou_bot", name: "Aide" });
@@ -456,7 +456,7 @@ test("Lark maps rate limits and retry headers without leaking SDK data", () => {
 
 test("Lark preserves adapter retry semantics and resumes only unconfirmed parts after restart", async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-lark-limited-"));
-  for (const app of ["cli_test", "cli_app", "cli_group", "cli_group_empty"]) for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress(app, chat));
+  for (const chat of ["oc_chat", "oc_group", "oc_dm"]) allowAddress(home, larkAddress("cli_test", chat));
   const aide = { canSpeak: fixtureCanSpeak(home), receive: async () => { throw new Error("unused"); } };
   const { transport, sent } = fakeTransport(); let calls = 0;
   const rejected = new DeliveryError({ kind: "retryable", code: "limited", message: "Chat cooldown", retryAfterMs: 2500 });

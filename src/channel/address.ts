@@ -20,19 +20,23 @@ export function larkThreadAddress(appId: string, chatId: string, messageId: stri
   if (!appId || !chatId || !messageId) throw new Error("Lark thread address requires app, chat and message IDs");
   return { kind: "channel", channelId: "lark", endpoint: [appId, chatId, "thread", messageId].map(encodeURIComponent).join("/") };
 }
-/** A shared locator keeps user observation and bot intake in the same Lark namespace. */
+export function larkGroupKey(chatId: string) { return `lark:${chatId}`; }
+
+/** @spec Only group chat identity crosses applications. A direct conversation retains its app scope.
+ * @link docs/connector/lark-messages.md#topic-创建与归属
+ */
 export const larkTopicLocator = {
   locate({ appId, chatId, threadId, direct, chatName, text }) {
     if (!appId || !chatId) throw new Error("Lark topic key requires appId and chatId");
     const name = chatName?.trim();
     const detail = !direct && threadId && text?.trim();
-    return { selector: { kind: "key" as const, key: `lark:${appId}:${chatId}${!direct && threadId ? `:thread:${threadId}` : ""}` },
+    return { selector: { kind: "key" as const, key: direct ? `lark:${appId}:${chatId}` : larkGroupKey(chatId) + (threadId ? `:thread:${threadId}` : "") },
       ...(name ? { name: initialTopicName(detail ? `${name} · ${detail}` : name) } : {}) };
   },
 } satisfies TopicLocator<{ appId: string; chatId: string; threadId?: string; direct?: boolean; chatName?: string; text?: string }>;
 
 /**
- * @spec Lark topics share app/chat identity across Channel and Source; group threads have their own Topic.
+ * @spec Group threads have their own Topic.
  * @link docs/connector/lark-messages.md#topic-创建与归属
  */
 export function larkTopicKey(appId: string, chatId: string, threadId?: string): string {

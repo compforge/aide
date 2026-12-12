@@ -63,15 +63,15 @@ const inputRef = (name: string) => ({ ...INPUT_TYPE, namespace: "v1" as const, n
  * @spec A restarted delivery reuses its exact Input and next observation state, never a fresh live snapshot.
  * @spec An observed original message is sufficient: absent context never delays its Input.
  * @spec Only retrieved context accompanies an Input; read failures stay in logs and never create discussion Inputs.
- * @spec Initial and discussion Inputs share app/chat/thread affinity with the bot Channel, independent of the observing user.
+ * @spec Initial and discussion Inputs share group chat/thread affinity with the bot Channel, independent of the observing user.
  * @link docs/connector/lark-messages.md#topic-创建与归属
  * @why Observing a chat address alone does not configure a default reply destination.
  * @why IM context is evidence from other people, not a delegation from the account owner.
  * @case tests/message-source.test.ts
  * @link docs/connector/lark-messages.md
  */
-class MessageObservation implements TopicLocator<{ chatId: string; threadId?: string; chatName?: string; text?: string }> {
-  locate(input: { chatId: string; threadId?: string; chatName?: string; text?: string }) {
+class MessageObservation implements TopicLocator<{ chatId: string; direct?: boolean; threadId?: string; chatName?: string; text?: string }> {
+  locate(input: { chatId: string; direct?: boolean; threadId?: string; chatName?: string; text?: string }) {
     return larkTopicLocator.locate({ ...input, appId: this.watch.accountId });
   }
   private readonly submitInput: ReturnType<typeof bindSourceInput>;
@@ -272,7 +272,7 @@ class MessageObservation implements TopicLocator<{ chatId: string; threadId?: st
     const kind = entry.sequence ? "讨论进展" : entry.kind === "direct" ? "私聊" : entry.kind === "sent" ? "群内本人发言" : "群内 @";
     const content = entry.sequence ? (context?.messages ?? []).map((item) => item.content).join("\n\n") : message.content;
     const root = context?.messages.find(item => item.id === message.rootId || item.id === message.threadId);
-    const location = this.locate({ chatId: message.chatId, threadId: entry.kind === "direct" ? undefined : message.threadId,
+    const location = this.locate({ chatId: message.chatId, direct: entry.kind === "direct", threadId: message.threadId,
       chatName: message.chatName, text: root?.content || message.content });
     const spec: Delivery["spec"] = {
       ...inputClassification(this.watch),

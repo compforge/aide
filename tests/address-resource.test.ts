@@ -145,12 +145,12 @@ test("Source and Channel mentions share one reply; explicit target remains Chief
 
 test("An explicit Me reply cancels unsent reply but unrelated Me speech does not", async t => {
   const f = await setup(t);
-  const question = await seedInput(f.topics, "question", { origin: "source", originId: "personal.lark", source: group, text: "问题", observation: { provider: "lark", accountId: "app", kind: "mention", message: { id: "question", chatId: "group" } } });
+  const question = await seedInput(f.topics, "question", { origin: "source", originId: "personal.lark", source: group, text: "问题", observation: { provider: "lark", accountId: "app", chatType: "group", kind: "mention", message: { id: "question", chatId: "group" } } });
   const receipt = await f.topics.say("test", question.metadata.name, "答复", undefined, { respondToInputId: question.metadata.name });
   assert.equal(larkEndpoint(f.store.destination(f.store.get(receipt.outputId)!))!.replyToMessageId, "question");
   f.topics.inputStore.submit("test", "unrelated", { origin: "source", originId: "personal.lark", relation: "sent", source: group, text: "另一件事", observation: { provider: "lark", accountId: "app", message: { id: "other", chatId: "group" } } });
   assert.equal(f.store.get(receipt.outputId)!.status.phase, "pending");
-  f.topics.inputStore.submit("test", "answered", { origin: "source", originId: "personal.lark", relation: "sent", source: group, text: "已经答了", observation: { provider: "lark", accountId: "app", message: { id: "answer", chatId: "group", parentId: "question" } } });
+  f.topics.inputStore.submit("test", "answered", { origin: "source", originId: "personal.lark", relation: "sent", source: larkAddress("observer", "group"), text: "已经答了", observation: { provider: "lark", accountId: "observer", chatType: "group", message: { id: "answer", chatId: "group", parentId: "question" } } });
   let sends = 0;
   await new OutputDelivery(f.store, () => ({ replay: "idempotent", async send() { sends++; return undefined; } }), log).reconcile(receipt.outputId);
   assert.equal(f.store.get(receipt.outputId)!.status.phase, "cancelled"); assert.equal(sends, 0);

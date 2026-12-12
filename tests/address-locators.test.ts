@@ -40,6 +40,35 @@ async function setup(t: TestContext) {
     drain() { for (let i = 0; i < 20; i++) coordinator.reconcile(addressRef(original)); } };
 }
 
+test("Cross-app group discovery unifies participants and mute but selects only a configured bot", async t => {
+  const f = await setup(t);
+  const source = larkAddress("cli_aaa", "oc_shared"), bot = larkAddress(app, "oc_shared");
+  const first = f.addresses.observe(source, [personRef(f.person)], { type: "group", name: "Old" });
+  const other = await f.persons.observe({ ...identity, id: "ou_bob" });
+  const group = f.addresses.observe(bot, [personRef(other)], { type: "group", muted: false, name: "New" });
+  assert.equal(group.metadata.uid, first.metadata.uid);
+  assert.equal(group.spec.muted, true);
+  assert.equal(group.spec.name, "New");
+  assert.equal(group.status.people.size, 2);
+  assert.equal(group.spec.locators.size, 2);
+  assert.equal(f.addresses.find(source)!.metadata.uid, group.metadata.uid);
+  assert.equal(f.addresses.find(bot)!.metadata.uid, group.metadata.uid);
+  assert.equal(f.addresses.observe(source).metadata.resourceVersion, group.metadata.resourceVersion);
+  const ref = addressRef(group), output = { spec: { target: ref, replyToMessageId: "om_reply" } } as Output;
+  const store = new OutputStore(f.home, target => assertChannelDelivery(target, [app]));
+  assert.equal(store.deliveryCapability(ref).configured, true);
+  assert.deepEqual(store.destination(output), larkThreadAddress(app, "oc_shared", "om_reply"));
+  assert.equal(store.deliveryCapability(ref, "cli_aaa").configured, false);
+  const both = new OutputStore(f.home, target => assertChannelDelivery(target, [app, "cli_aaa"]));
+  assert.equal(both.deliveryCapability(ref).configured, false);
+  assert.throws(() => both.destination(output), /unique Lark Channel/);
+  assert.deepEqual(both.destination({ ...output, spec: { ...output.spec, replyAppId: app } }), larkThreadAddress(app, "oc_shared", "om_reply"));
+  assert.throws(() => f.addresses.resources.replace(ADDRESS_TYPE, group.metadata.name, { ...group.spec,
+    locators: locators([source, bot, larkAddress(app, "oc_different")]) }, group.status), /same Lark chat/);
+  const direct = f.addresses.observe(larkAddress("cli_dm", "oc_shared"), [], { type: "direct" });
+  assert.notEqual(direct.metadata.uid, group.metadata.uid);
+});
+
 test("Locators reject legacy fields and round trip as a canonical keyed set", () => {
   const a = larkAddress(app, "oc_old"), b = larkPersonAddress(app, identity.id);
   assert.equal(AddressSpecSchema.safeParse({ name: "DM", type: "direct", endpoint: a, aliases: [b] }).success, false);

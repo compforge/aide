@@ -125,11 +125,11 @@ export class OutputDelivery {
     } finally { for (const uid of receivers) active.delete(uid); }
   }
 
-  private blockedAddress(ref: AddressRef): string | undefined {
+  private blockedAddress(ref: AddressRef, replyAppId?: string): string | undefined {
     const address = this.store.storage.getByUid<AddressSpec, AddressStatus>(this.store.resources.scope, ref, ref.uid);
     if (!address || address.metadata.name !== ref.name || address.metadata.deletionTimestamp) return "Destination Address is unavailable";
     if (address.spec.muted) return "Aide is muted at this Address";
-    const route = this.store.deliveryCapability(ref);
+    const route = this.store.deliveryCapability(ref, replyAppId);
     return route.configured === false ? route.reason : undefined;
   }
 
@@ -147,11 +147,11 @@ export class OutputDelivery {
       return this.stopAutomaticDelivery(before, "Automatic delivery stopped for a previously muted Address");
     const savedFallback = before.status.approval?.decision === "denied"
       && before.status.delivery && before.status.delivery.address.uid !== before.spec.target.uid;
-    const blocked = savedFallback ? undefined : this.blockedAddress(before.spec.target);
+    const blocked = savedFallback ? undefined : this.blockedAddress(before.spec.target, before.spec.replyAppId);
     let output = await this.store.prepare(id, !!blocked);
     if (!["pending", "sending"].includes(output.status.phase)) return output;
     // Approval can await audience lookup or fallback preparation while Address settings change.
-    const currentBlock = savedFallback ? undefined : this.blockedAddress(output.spec.target);
+    const currentBlock = savedFallback ? undefined : this.blockedAddress(output.spec.target, output.spec.replyAppId);
     if (currentBlock && !blocked) output = await this.store.prepare(id, true);
     if (!["pending", "sending"].includes(output.status.phase)) return output;
     const reason = blocked ?? currentBlock;

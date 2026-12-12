@@ -29,9 +29,9 @@ journalctl --user -u aide -f
 
 ## 收发与恢复
 
-单聊及无话题的群消息使用 `lark:<appId>:<chatId>`；群消息带 thread_id 时使用 `lark:<appId>:<chatId>:thread:<threadId>`。
+单聊使用 `lark:<appId>:<chatId>`。普通群消息按 `lark:<chatId>` 定位，群话题按 `lark:<chatId>:thread:<threadId>` 定位。
 同一应用、聊天和话题的用户身份 Source 与机器人 Channel 共用 Topic，不同群话题分别保存上下文。
-新建来源 Topic 优先显示群名称；群话题附带首条接纳内容的简述。Channel 在事件持久化之后、提交业务 Input 之前，通过现有 SDK 的 chat.get 读取群名，保存为 observation.chatName，并由 TopicLocator 提供初始名称。名称查询沿用 SDK 客户端和 15 秒超时；按群缓存 5 分钟，最多保留 256 项，包括失败结果。可开通 im:chat:read 供机器人读取群名；无权限、名称缺失或查询失败时正常接收消息，沿用正文预览名称。后续消息不重命名已有 Topic，名称不影响来源 key 或回复地址。
+新建来源 Topic 优先显示群名称；群话题附带首条接纳内容的简述。Channel 在事件持久化之后、提交业务 Input 之前，通过现有 SDK 的 chat.get 读取群名，保存为 observation.chatName，并由 TopicLocator 提供初始名称。名称查询沿用 SDK 客户端和 15 秒超时；按群缓存 5 分钟，最多保留 256 项，包括失败结果。可开通 im:chat:read 供机器人读取群名；无权限、名称缺失或查询失败时正常接收消息，沿用正文预览名称。群改名时，仍沿用旧群名的普通群 Topic 可跟随更名。已整理的标题、线程标题和同级重名冲突时的标题保持不变。名称不影响来源 key 或回复地址。
 完整规则及创建、采集和回复地址的区别见 [Topic 创建与归属](../connector/lark-messages.md#topic-创建与归属)。
 可在网页左侧选择该会话，或使用 `/?topic=<编码后的 Topic ID>` 查看消息与工作，实际 ID 可从收消息日志取得。
 
@@ -67,7 +67,7 @@ Stream 结束后关闭 streaming_mode，最终更新成功才返回回执；Outp
 
 ## 话题内回复
 
-群话题的 Input 引用按 appId/chatId 归一的 Address，另存原消息 ID；say 回复该 Input 时，Output 保留这个位置。投递使用原生 SDK 的 message.reply 与 reply_in_thread，按 Output 分段生成稳定 UUID 并保存回执。普通群消息、私聊和按 open_id 主动联系仍走对应的发送路径。Topic key 决定信息归属，回复地址决定实际投递位置，两者分别保存。
+群话题的 Input 引用按 chatId 归一的 Address，另存原消息 ID；say 回复该 Input 时，Output 保留这个位置。投递使用原生 SDK 的 message.reply 与 reply_in_thread，按 Output 分段生成稳定 UUID 并保存回执。普通群消息、私聊和按 open_id 主动联系仍走对应的发送路径。Topic key 决定信息归属，回复地址决定实际投递位置，两者分别保存。
 
 
 ## 出站失败与频控

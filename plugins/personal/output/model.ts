@@ -10,6 +10,7 @@ export interface OutputSpec {
   target: import("../address/model.ts").AddressRef;
   replyTo?: { input: ResourceRef & { uid: string }; key: string; messageId?: string };
   replyToMessageId?: string;
+  replyAppId?: string;
   /** Historical association on Outputs written before Gate forwarded Inputs directly. */
   handoffId?: string;
   conversation?: ResourceRef & { uid: string };

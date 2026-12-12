@@ -52,12 +52,18 @@ export class OutputStore {
       CREATE INDEX IF NOT EXISTS output_execution ON resources(json_extract(data,'$.object.spec.executionId')) WHERE kind='aide.dev/Output';`);
   }
   /** @spec Configured delivery is a local capability, independent of mute, disclosure and platform acceptance. */
-  deliveryCapability(target: import("../address/model.ts").AddressRef) {
-    const endpoint = new Addresses(this.storage.home).endpoint(target);
-    if (!isChannelAddress(endpoint)) return { reason: "Connector delivery is not checked by Channel configuration" };
-    try { this.validateTarget(endpoint); return { configured: true }; }
-    catch { return { configured: false, reason: "No configured delivery route for this Address" }; }
+  deliveryCapability(target: OutputSpec["target"], replyAppId?: string) {
+    const address = new Addresses(this.storage.home).read(target);
+    try {
+      const endpoint = deliveryEndpoint(address, undefined, replyAppId, this.configured);
+      if (!isChannelAddress(endpoint)) return { reason: "Connector delivery is not checked by Channel configuration" };
+      this.validateTarget(endpoint);
+      return { configured: true };
+    } catch { return { configured: false, reason: "No configured delivery route for this Address" }; }
   }
+  private readonly configured = (target: Address) => {
+    try { this.validateTarget(target); return true; } catch { return false; }
+  };
   get(id: string): Output | undefined { return this.storage.read(this.key(id), true)?.object as Output | undefined; }
   list(options: { owner?: string; topicUid?: string; executionId?: string; inputId?: string; after?: string; limit?: number; matchLabels?: ResourceListOptions["matchLabels"] } = {}): Output[] {
     const clauses = ["scope='personal'", "kind='aide.dev/Output'", "json_extract(data, '$.object.apiVersion')=?"];
@@ -84,9 +90,13 @@ export class OutputStore {
   private createEnvelope(owner: string, id: string, raw: OutputSubmission, preview: string): Output {
     if (!id || id.length > 200) throw new Error("Invalid Output ID");
     const addresses = new Addresses(this.storage.home);
-    const endpoint = addresses.endpoint(raw.target);
-    const spec = OutputSpecSchema.parse({ ...JSON.parse(JSON.stringify(raw)), target: addresses.ref(raw.target),
-      ...(larkEndpoint(endpoint)?.replyToMessageId ? { replyToMessageId: larkEndpoint(endpoint)!.replyToMessageId } : {}) }) as OutputSpec;
+    const target = addresses.ref(raw.target);
+    const address = addresses.read(target);
+    const endpoint = raw.target.kind !== "Address" ? raw.target : address.spec.type === "group" ? undefined : deliveryEndpoint(address);
+    const lark = endpoint && larkEndpoint(endpoint);
+    const spec = OutputSpecSchema.parse({ ...JSON.parse(JSON.stringify(raw)), target,
+      ...(lark && address.spec.type === "group" ? { replyAppId: lark.appId } : {}),
+      ...(lark?.replyToMessageId ? { replyToMessageId: lark.replyToMessageId } : {}) }) as OutputSpec;
     const key = this.key(id), previous = this.storage.read(key);
     if (previous) {
       if (previous.owner !== owner || !equalResourceValue(outputIntent(previous.object.spec as OutputSpec), outputIntent(spec))) throw new Error("Output identity already exists with different content or owner");
@@ -101,7 +111,7 @@ export class OutputStore {
       if (saved.fingerprint !== fingerprint) throw new Error("Output identity already exists with different content or owner");
       throw new Error("Output was already created and reclaimed; do not recreate delivery");
     }
-    if (!larkEndpoint(endpoint)) this.validateTarget(endpoint);
+    if (endpoint && !lark) this.validateTarget(endpoint);
     // Preserve admission order even for same-ms outputs and after restart.
     const latest = this.storage.db.prepare("SELECT max(created) AS at FROM resources WHERE kind='aide.dev/Output'").get()?.at as string | null;
     const at = new Date(Math.max(Date.now(), latest ? Date.parse(latest) + 1 : 0)).toISOString();
@@ -125,7 +135,7 @@ export class OutputStore {
   }
   destination(output: Output): Address {
     const address = new Addresses(this.storage.home).read(output.spec.target);
-    return deliveryEndpoint(address, output.spec.replyToMessageId);
+    return deliveryEndpoint(address, output.spec.replyToMessageId, output.spec.replyAppId, this.configured);
   }
   cancel(id: string, reason: string): void { this.update(id, s => s.phase === "pending" && !s.attempts ? { ...s, phase: "cancelled", deliveryWait: undefined, lastError: reason } : s); }
   /** @spec Pin the current operation and reserve its attempt atomically before an external effect; acknowledgement releases this budget.

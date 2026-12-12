@@ -76,8 +76,8 @@ test("Channel creation captures its first address, bypasses Default and subseque
   const topic = aide.personal.topics;
   assert.deepEqual(aide.addresses.endpoint(topic.resource("opaque-topic")!.spec.address!), group);
   assert.equal(topic.resource("opaque-topic")!.spec.name, "群名称");
-  assert.equal(aide.personal.topics.resource("inbox"), undefined);
-  assert.ok(aide.topics.inputs("gate").some(i => i.spec.text === "hello"));
+  assert.ok(aide.topics.inputs("inbox").some(i => i.spec.text === "hello"));
+  assert.ok(!aide.topics.inputs("gate").some(i => i.spec.text === "hello"));
   const replies = aide.outputStore.list().filter(o => (aide.addresses.endpoint(o.spec.target) as ChannelAddress).endpoint === group.endpoint);
   assert.equal(replies.length, 1, "Only the explicit topic replies; Default receives no copy");
   await aide.receive({ id: "second", channelId: "lark", topicId: "opaque-topic", topicName: "不能覆盖已有名称", text: "second", source: elsewhere });
@@ -278,12 +278,12 @@ test("Aide retains an observed Lark destination across missing Channel configura
 test("Lark names describe exact locations without changing affinity or requiring metadata", () => {
   const input = { appId: "cli_app", chatId: "oc_group" };
   const group = larkTopicLocator.locate({ ...input, chatName: "  DBA\n优化讨论  ", text: "@Me" });
-  assert.deepEqual(group, { selector: { kind: "key", key: "lark:cli_app:oc_group" }, name: "DBA 优化讨论" });
+  assert.deepEqual(group, { selector: { kind: "key", key: "lark:oc_group" }, name: "DBA 优化讨论" });
   assert.deepEqual(larkTopicLocator.locate({ ...input, chatName: "同群的新名称" }).selector, group.selector);
   assert.deepEqual(larkTopicLocator.locate(input), { selector: group.selector });
   const thread = larkTopicLocator.locate({ ...input, chatName: "DBA 优化讨论", threadId: "omt_thread", text: "OB 查询优化" });
   assert.equal(thread.name, "DBA 优化讨论 · OB 查询优化");
-  assert.equal(thread.selector.key, "lark:cli_app:oc_group:thread:omt_thread");
+  assert.equal(thread.selector.key, "lark:oc_group:thread:omt_thread");
   assert.equal(larkTopicLocator.locate({ ...input, chatName: "李萌", direct: true, threadId: "ignored" }).name, "李萌");
   assert.equal(larkTopicLocator.locate({ ...input, chatName: "x".repeat(1000) }).name!.length, 80);
 });

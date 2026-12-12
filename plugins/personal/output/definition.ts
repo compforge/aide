@@ -19,7 +19,7 @@ export const OutputSpecSchema = z.object({
   stream: StreamRefSchema,
   target: AddressRefSchema,
   replyTo: z.object({ input: ref.extend({ uid: z.string().min(1) }), key: z.string().min(1), messageId: z.string().optional() }).strict().optional(),
-  replyToMessageId: z.string().optional(),
+  replyToMessageId: z.string().optional(), replyAppId: z.string().min(1).optional(),
   // Older Outputs retain their original delivery evidence when status changes.
   handoffId: z.string().optional(),
   conversation: ref.extend({ uid: z.string().min(1) }).optional(),
