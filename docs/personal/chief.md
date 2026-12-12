@@ -156,7 +156,7 @@ assistant / tool：结合新进展回答或交接，避免重复创建工作
 
 domain Chief 维护所属 domain Topic 的综合认识，也维护其后代 Topic 的局部 summary。root Chief 维护 Gate 的全局认识。Input 的投递回执标记材料何时进入 Chief 上下文，summary 仅在长期认识变化时修订；持续跟进由 Ongoing 承接。静默处理一条 Input 不要求修订认识。
 
-原生会话通过 Harness 支持的方式初始化、持久化与恢复。新父 Topic 的 Chief 读取子主题认识，不拼接、改写子 Chief 的原生会话文件，不重放已完成 Input。模型请求前的业务背景使用 [Background](../harness/pi.md#当前业务背景) 通道；完整的知识维护和回收约束见 [Topic](topic.md#主题认识与汇总)。
+原生会话通过 Harness 支持的方式初始化、持久化与恢复。新父 Topic 的 Chief 读取子主题认识，不拼接、改写子 Chief 的原生会话文件，不重放已完成 Input。模型请求前的业务背景使用 [Background](../harness/pi.md#当前业务背景) 通道；知识维护见 [主题认识与汇总](topic.md#主题认识与汇总)，删除条件见 [回收资格](topic.md#回收资格)。
 
 Chief 独立处理一条原生 `aide:curate` Input 并正常收尾时，zone compactor 在同一会话写入 Pi checkpoint。fixed 区域的系统指令与当前 Topic 背景继续由原有机制提供。history 收敛为一条定长回查提示，Chief 可按 Topic 用 `list_inputs`、`list_notes` 找回业务材料。下一条 Input 及其工具调用组成 active 区域。curate 中途收到其它 Input、仍有排队消息，或最终答复失败、取消、截断时保留现场。checkpoint 写入原生会话，重启按同一边界恢复，原始事件仍可观察。整个过程无需模型生成摘要。
 

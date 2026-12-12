@@ -1,4 +1,4 @@
-# World · Aide 0.3.0
+# World
 
 **Agent = Model + Harness + World**。Model 提供推理能力，[Harness](../harness/README.md) 负责运行一次推理、调用工具和恢复会话，World 决定这一轮面对什么事、能看见什么、能改变什么。
 
@@ -6,7 +6,7 @@
 
 ## 从哪里进入这个世界
 
-[所有 Topic 形成一棵树](topic.md#材料归属与处理责任)。Gate 是唯一的 root Topic，处理它的 Chief 称为 root Chief。每个直属孩子都是 domain Topic，处理它的 Chief 称为 domain Chief。各 domain Topic 可继续细分。Input、Note 和 Work 挂在对应位置。0.3.0 为控制唤醒成本，只让 Gate 和 domain 独立接收 Topic 层的工作，更深的 Topic 由所属 domain 的 Chief 承接。这是当前调度策略，树深和知识归属不受两层限制。
+[Topic tree](topic.md#材料归属与处理责任) 为不同角色提供共同的业务上下文。World 决定当前角色从哪个位置进入、能查哪些证据、能做哪些变更。比如一个工作台支持群改挂到产品领域后，新接手的 Chief 能沿树找到原群的材料。它依靠这些资源继续处理，原 Chief 的会话仍属于原来的执行历史。
 
 | 组成 | 进入后能得到什么 | 持久位置 |
 | --- | --- | --- |
@@ -22,7 +22,7 @@ Activation 表达本次唤醒的原因。Input 投递携带 deliveryId、成员�
 
 ### 按路径和按对象读取
 
-`read_node({path})` 按 [Aide FS](../plugin/resource.md#resource-fs) 路径打开一个资源，适合从目录逐层发现对象。它返回当前角色可见的正文、资源引用和版本。Weave 用 `ls_nodes` 找到 Topic 的路径，再用 `read_node` 核实摘要和挂靠依据。需要调整归属时，`group_topics` 使用这次读取的 `ref.uid` 和 `contentVersion` 校验判断依据是否仍然有效。
+`read_node({path})` 按 [Personal FS](fs.md) 路径打开一个资源，适合从目录逐层发现对象。它返回当前角色可见的正文、资源引用和版本。Weave 用 `ls_nodes` 找到 Topic 的路径，再用 `read_node` 核实摘要和挂靠依据。需要调整归属时，`group_topics` 使用这次读取的 `ref.uid` 和 `contentVersion` 校验判断依据是否仍然有效。
 
 已知对象 ID 或 UID 时，Chief 可以用 `read_topic`、`read_note`、`read_work` 等专用工具获取业务详情。两种读法都在资源正文首页附上当前节点的[近期评论](comment.md#评论随正文返回)。`stat_node` 只查看目录项和元信息。读取、评论和修改分别按当前角色的权限校验。
 

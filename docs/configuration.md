@@ -401,7 +401,7 @@ harnesses:
   weave: {}  # 可配置 model，缺省复用 Chief 模型；无通用执行/外发工具
 ```
 
-除根 Gate 外，Topic 在当前父节点下挂靠满两小时即可复核，领域也适用。域内子主题的业务输入集中时可以提前复核。即使领域数低于软目标，Weave 也可以把相关 Topic 归入已有领域或创建共同父节点。超过软目标时额外比较领域，未变化的领域可在 `reviewIntervalMs` 后重查。详见 [Weave 扫描与触发](personal/weave.md#扫描与触发)。
+除 Gate 和固定挂在 Gate 下的 Default 本身外，Topic 在当前父节点下挂靠满两小时即可复核，包括普通领域和 Default 托管的子题。域内子主题的业务输入集中时可以提前复核。即使领域数低于软目标，Weave 也可以把相关 Topic 归入已有领域或创建共同父节点。超过软目标时额外比较领域，未变化的领域可在 `reviewIntervalMs` 后重查。详见 [Weave 扫描与触发](personal/weave.md#扫描与触发)。
 
 ## Topic 整理与 domain 数量软目标
 
