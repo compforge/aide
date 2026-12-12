@@ -8,14 +8,14 @@ import { configPath, loadConfig } from "./config.ts";
 import { resolveHarnessConfigs } from "./host/harness/config.ts";
 import { homedir } from "node:os";
 import { resolve, dirname } from "node:path";
-import { once } from "node:events";
+import { enabledLarkApps } from "./channel/config.ts";
 import pino from "pino";
 import { z } from "zod";
 import { requirementTransport } from "../plugins/personal/output/requirements.ts";
 import { Connectors } from "../connectors/index.ts";
 import { Aide } from "./app.ts";
 import { createHarnessAdapter } from "./host/harness/registry.ts";
-import { httpChannel } from "./api/index.ts";
+import { startWeb } from "./host/web/supervisor.ts";
 import { processLink } from "./channel/process-link.ts";
 import { LarkChannel } from "./channel/lark/index.ts";
 import { larkTransport } from "./channel/lark/client.ts";
@@ -76,33 +76,38 @@ await withAsyncFileLock(path, async () => {
         ...(target.harness === "chief" ? { chiefSession: aide.chiefSession(ports.scope, harnesses.chief) } : {}),
       }),
     }, log);
-    const server = httpChannel(aide, log, new ChannelSettings(file, config, log), process.env.AIDE_FS_TOKEN);
-    server.listen(port, host);
-    await once(server, "listening");
     aide.registerOutputTransport(requirementTransport(aide.outputStore, connectors));
     const bots = Object.entries(config.channels).filter(([, channel]) => channel.enabled).map(([id, channel]) => {
       const channelLog = log.child({ channelId: id, appId: channel.appId });
       const bot = new LarkChannel(home, channel.appId, aide, transports.get(channel.appId)!, channelLog,
         processLink(aide.topics, aide.addresses, ref => aide.privateMeAddress(ref), webUrl));
-      void bot.start().catch(() => channelLog.error("Lark channel startup failed; check credentials and network"));
-      return bot;
+      return { bot, channelLog };
     });
-    await aide.start();
-    log.info({ host, port, path, agentSession }, "Aide listening");
-    await new Promise<void>((done) => {
-      const stop = () => {
-        process.off("SIGTERM", stop);
-        process.off("SIGINT", stop);
-        done();
-      };
-      process.on("SIGTERM", stop);
-      process.on("SIGINT", stop);
-    });
-    server.close();
-    server.closeAllConnections(); // Close long-lived web streams and release their subscriptions on shutdown.
-    const closingBots = Promise.all(bots.map(bot => bot.close()));
-    await aide.close();
-    await closingBots;
+    let web: Awaited<ReturnType<typeof startWeb>> | undefined;
+    try {
+      await aide.start();
+      web = await startWeb(aide, {
+        home, host, port, marks: aide.persons.marks, usage: !!usageStore,
+        larkApps: enabledLarkApps(config.channels), fsToken: environment.AIDE_FS_TOKEN,
+      }, log, new ChannelSettings(file, config, log));
+      for (const { bot, channelLog } of bots)
+        void bot.start().catch(() => channelLog.error("Lark channel startup failed; check credentials and network"));
+      log.info({ host, port, path, agentSession }, "Aide listening");
+      await new Promise<void>((done) => {
+        const stop = () => {
+          process.off("SIGTERM", stop);
+          process.off("SIGINT", stop);
+          done();
+        };
+        process.on("SIGTERM", stop);
+        process.on("SIGINT", stop);
+      });
+    } finally {
+      await web?.close();
+      const closingBots = Promise.all(bots.map(({ bot }) => bot.close()));
+      await aide.close();
+      await closingBots;
+    }
     log.info("Aide stopped");
   } finally {
     try { usageStore?.close(); }

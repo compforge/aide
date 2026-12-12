@@ -9,7 +9,6 @@ import { CHANNELS, bindChannelInput } from "../src/channel/definition.ts";
 import { SOURCES } from "../plugins/personal/source/definition.ts";
 import { HARNESS_IDENTITIES, harnessIdentityFor } from "../src/host/harness/ids.ts";
 import assert from "node:assert/strict";
-import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,7 +16,9 @@ import { test } from "node:test";
 import pino from "pino";
 import { decodeSse, PatchEmitter, applyPatch, type PatchEvent } from "@compforge/agentue/ui";
 import { Aide } from "../src/app.ts";
+import { once } from "node:events";
 import { httpChannel } from "../src/api/index.ts";
+import { startWeb } from "../src/host/web/supervisor.ts";
 import { topicView, type TopicView } from "../src/channel/view.ts";
 import { topicPatches } from "../src/api/stream.ts";
 import type { HarnessEventSink } from "../src/host/harness/adapter.ts";
@@ -44,16 +45,16 @@ test("Web receives scoped progress before final reply, reconnects with a snapsho
     adapter.prompt = async (ref, input) => { emitters.set(ports.scope.resourceRef!.name, { sink, turnId: input.invocationId }); return send(ref, input); };
     return adapter;
   } }, log);
-  const server = httpChannel(aide, log);
+  let server: Awaited<ReturnType<typeof startWeb>> | undefined;
   const connections: AbortController[] = [];
   t.after(async () => {
     for (const connection of connections) connection.abort();
-    release(); await aide.close(); server.closeAllConnections();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    release(); await server?.close(); await aide.close();
     rmSync(root, { recursive: true, force: true });
   });
-  server.listen(0, "127.0.0.1"); await once(server, "listening");
-  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  await aide.start();
+  server = await startWeb(aide, { home: root, host: "127.0.0.1", port: 0, marks: aide.persons.marks, usage: false, larkApps: [] }, log);
+  const base = `http://127.0.0.1:${server.port}`;
   const page = await fetch(base);
   assert.match(page.headers.get("content-security-policy")!, /script-src 'self'/);
   assert.match(await page.text(), /src="\/app.js"/);
@@ -87,7 +88,7 @@ test("Web receives scoped progress before final reply, reconnects with a snapsho
   const first = await connect("gate");
   await until(() => first.views.length > 0);
   assert.equal(first.events[0]!.op, "start");
-  assert.deepEqual(first.views[0], { version: "1.0", biz: "aide.topic", blocks: [], meta: { topic_id: "gate", before: null, activity: null } });
+  assert.deepEqual(first.views[0], { version: "1.0", biz: "aide.topic", blocks: [], meta: { topic_id: "gate", topic_uid: aide.topics.resource("gate")!.metadata.uid, before: null, activity: null } });
   const accepted = await fetch(base + "/messages", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ id: "a1", topicId: "gate", text: "查看资料", channelId: "forged-channel",
       addressObservation: { type: "group", name: "forged-place" }, replyToMessageId: "forged-reply", source: larkAddress("forged-app", "forged-chat") }) });
@@ -184,14 +185,6 @@ test("Web receives scoped progress before final reply, reconnects with a snapsho
   assert.deepEqual(refreshed.views[0], JSON.parse(JSON.stringify(topicView(aide, "gate", undefined, { summaries: true, process: false }))));
   await refreshed.close();
   assert.equal(aide.works().length, 0);
-  const resource = aide.topics.resource.bind(aide.topics);
-  aide.topics.resource = () => { throw new Error("projection unavailable"); };
-  try {
-    await until(() => second.events.at(-1)?.op === "end");
-    assert.deepEqual(second.events.slice(-2).map((event) => event.op), ["error", "end"]);
-    assert.equal(second.views.at(-1)!.meta.error!.code, "view_failed");
-    assert.equal((await fetch(base + "/stream?topicId=gate")).status, 500);
-  } finally { aide.topics.resource = resource; }
   await second.close();
   await aide.receive(fixtureIncoming({ channelId: "web", id: "a2",  topicId: "gate", text: "再聊一个问题" }));
   await aide.settled();
@@ -203,6 +196,7 @@ test("Web receives scoped progress before final reply, reconnects with a snapsho
   }
   assert.equal(later.blocks.find((block) => block.type === "thought")!.parent_id,
     completed.blocks.find((block) => block.type === "execution")!.id);
+  await server.close();
   await aide.close();
   const reopened = new Aide(root, options, log);
   try {
@@ -212,6 +206,43 @@ test("Web receives scoped progress before final reply, reconnects with a snapsho
     assert.equal(restored.blocks.filter(b => b.type === "execution" || b.parent_id).length, 0, "Native execution history is not replayed by Aide");
     assert.doesNotMatch(JSON.stringify(topicView(reopened, "gate")), /另一会话/);
   } finally { await reopened.close(); }
+});
+
+test("Web finishes every subscriber when a shared Topic projection fails", async t => {
+  const root = mkdtempSync(join(tmpdir(), "aide-web-projection-"));
+  const log = pino({ level: "silent" });
+  const aide = new Aide(root, fakeOptions({ async execute() { return "done"; } }, root), log);
+  const server = httpChannel(aide, log);
+  t.after(async () => {
+    server.closeAllConnections();
+    server.close();
+    await aide.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  await aide.start();
+  let invalidate: () => void = () => assert.fail("missing subscription");
+  let subscriptions = 0;
+  aide.subscribe = listener => { subscriptions++; invalidate = listener; return () => { subscriptions--; }; };
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/stream?topicId=gate`;
+  const streams = await Promise.all([fetch(url), fetch(url)]);
+  assert.equal(subscriptions, 1);
+  const resource = aide.topics.resource;
+  let projections = 0;
+  aide.topics.resource = () => { projections++; throw new Error("projection unavailable"); };
+  try {
+    invalidate();
+    invalidate();
+    for (const stream of streams) {
+      const events = (await stream.text()).trim().split("\n\n").map(frame => decodeSse(frame).event);
+      assert.deepEqual(events.map(event => event.op), ["start", "error", "end"]);
+      assert.match(JSON.stringify(events[1]), /view_failed/);
+    }
+    assert.equal(projections, 1);
+    await until(() => subscriptions === 0);
+    assert.equal((await fetch(url)).status, 500);
+  } finally { aide.topics.resource = resource; }
 });
 
 test("AgentUE reducer reconstructs growing, corrected and removed progress without duplicated text", () => {

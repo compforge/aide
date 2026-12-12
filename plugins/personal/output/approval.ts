@@ -26,42 +26,17 @@ export interface ApprovalPorts {
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 
-/**
- * @spec Disclosure uses Note references, classification and audience metadata; Stream bodies are opaque.
- * @why Agent owns content and complete citations; delivery never invokes a model or applies a content-length gate.
- * @spec Content/intent remain immutable. Only a persisted, checked actual delivery can cross a Channel boundary.
- * @spec Me's exemption depends on verified private destination identity, never intended receivers alone.
- * @why Reconcile owns actual target/stream; Chief's raw intent stays immutable, and retries never rerun Chief.
- * @case tests/address-resource.test.ts
- * @link docs/personal/disclosure.md
- */
-export class OutputApproval {
-  private readonly running = new Map<string, { originalOnly: boolean; task: Promise<void> }>();
-  constructor(private readonly store: OutputStore, private readonly ports: ApprovalPorts, private readonly log: Logger) {}
-  reconcile(id: string, originalOnly = false): Promise<void> {
-    const existing = this.running.get(id);
-    if (existing) return existing.originalOnly === originalOnly ? existing.task : existing.task.then(() => this.reconcile(id, originalOnly));
-    const run = this.run(id, originalOnly).catch(error => {
-      this.store.update(id, status => ({ ...status, lastError: deliveryFailure(error)?.message ?? "Output approval preparation failed; original destination has not been authorized" }));
-      this.log.warn({ outputId: id, reason: deliveryFailure(error)?.message ?? "Unclassified disclosure preparation error" }, "Output approval preparation failed; retry required");
-      throw error;
-    }).finally(() => this.running.delete(id));
-    this.running.set(id, { originalOnly, task: run });
-    return run;
-  }
-  private async audience(target: AddressRef): Promise<OutputAudience> {
-    const audience = await this.ports.audience(target);
-    // Canonicalize before collecting dependencies as well as before choosing actual receivers.
-    return { private: audience.private, ...(audience.unavailable && { unavailable: audience.unavailable }), people: [...new KeyedSet(person => person.metadata.uid, audience.people)].sort((a, b) => a.metadata.uid < b.metadata.uid ? -1 : a.metadata.uid > b.metadata.uid ? 1 : 0) };
-  }
-  private addressPolicy(ref: AddressRef) {
+/** Shared, read-only disclosure decision for the Web view and Host delivery. */
+export class OutputDisclosure {
+  constructor(protected readonly store: OutputStore, private readonly marks: Me) {}
+  protected addressPolicy(ref: AddressRef) {
     const address = this.store.storage.getByUid<AddressSpec, AddressStatus>(this.store.resources.scope, ref, ref.uid);
     return address && hash([address.metadata.uid, address.metadata.deletionTimestamp, [...address.spec.locators], address.spec.type, [...address.status.people].map(p => p.uid).sort()]);
   }
   permitsContent(output: Output, audience: OutputAudience): boolean {
     return !this.snapshot(output, audience).refusal;
   }
-  private snapshot(output: Output, audience: OutputAudience) {
+  protected snapshot(output: Output, audience: OutputAudience) {
     const dependencies: unknown[] = [this.addressPolicy(output.spec.target)];
     let refusal = audience.unavailable ?? (audience.people.length ? "" : "No known destination participants");
     const get = <S, T>(ref: ResourceRef & { uid?: string }): Resource<S, T> | undefined => {
@@ -74,7 +49,7 @@ export class OutputApproval {
     const livePeople = audience.people.map(p => get<Person, PersonStatus>({ apiVersion: p.apiVersion, kind: p.kind, namespace: p.metadata.namespace, name: p.metadata.name, uid: p.metadata.uid }));
     if (livePeople.some(p => !p)) refusal ||= "Destination Person changed or was deleted";
     audience = { ...audience, people: livePeople.filter((p): p is PersonResource => !!p) };
-    const privateMe = audience.private && audience.people.length === 1 && isMe(audience.people[0]!.spec, this.ports.marks);
+    const privateMe = audience.private && audience.people.length === 1 && isMe(audience.people[0]!.spec, this.marks);
     const policyNotes: PolicyNote[] = [];
     const topicFor = (ref: ResourceRef): Resource<TopicSpec, TopicStatus> | undefined => {
       const subject = get<TopicSpec, TopicStatus & { topic?: ResourceRef }>(ref);
@@ -116,14 +91,44 @@ export class OutputApproval {
     const policy = disclosurePolicy(policyNotes);
     if (!policy) refusal ||= "No verifiable Note scope; cannot establish disclosure permission";
     if (policy) for (const recipient of audience.people) {
-      if (isMe(recipient.spec, this.ports.marks)) continue;
+      if (isMe(recipient.spec, this.marks)) continue;
       if (sensitivityRank(policy.sensitivity) > sensitivityRank(recipient.spec.clearance ?? "L1"))
         refusal ||= `Output sensitivity ${policy.sensitivity} exceeds ${recipient.metadata.name}'s clearance ${recipient.spec.clearance ?? "L1"}`;
       if (policy.visibility !== "any" && !policy.people.includes(recipient.metadata.uid))
         refusal ||= `Recipient ${recipient.metadata.name} is outside visibility ${policy.visibility}`;
     }
-    return { policy, fingerprint: hash([receiverIdentity(output.spec), policy, dependencies, { ...audience, people: audience.people.map(p => [p.metadata.uid, p.metadata.deletionTimestamp, personDisclosure(p.spec)]) }, this.ports.marks]), privateMe,
+    return { policy, fingerprint: hash([receiverIdentity(output.spec), policy, dependencies, { ...audience, people: audience.people.map(p => [p.metadata.uid, p.metadata.deletionTimestamp, personDisclosure(p.spec)]) }, this.marks]), privateMe,
       refusal: privateMe && !audience.unavailable ? "" : refusal };
+  }
+}
+
+/**
+ * @spec Disclosure uses Note references, classification and audience metadata; Stream bodies are opaque.
+ * @why Agent owns content and complete citations; delivery never invokes a model or applies a content-length gate.
+ * @spec Content/intent remain immutable. Only a persisted, checked actual delivery can cross a Channel boundary.
+ * @spec Me's exemption depends on verified private destination identity, never intended receivers alone.
+ * @why Reconcile owns actual target/stream; Chief's raw intent stays immutable, and retries never rerun Chief.
+ * @case tests/address-resource.test.ts
+ * @link docs/personal/disclosure.md
+ */
+export class OutputApproval extends OutputDisclosure {
+  private readonly running = new Map<string, { originalOnly: boolean; task: Promise<void> }>();
+  constructor(store: OutputStore, private readonly ports: ApprovalPorts, private readonly log: Logger) { super(store, ports.marks); }
+  reconcile(id: string, originalOnly = false): Promise<void> {
+    const existing = this.running.get(id);
+    if (existing) return existing.originalOnly === originalOnly ? existing.task : existing.task.then(() => this.reconcile(id, originalOnly));
+    const run = this.run(id, originalOnly).catch(error => {
+      this.store.update(id, status => ({ ...status, lastError: deliveryFailure(error)?.message ?? "Output approval preparation failed; original destination has not been authorized" }));
+      this.log.warn({ outputId: id, reason: deliveryFailure(error)?.message ?? "Unclassified disclosure preparation error" }, "Output approval preparation failed; retry required");
+      throw error;
+    }).finally(() => this.running.delete(id));
+    this.running.set(id, { originalOnly, task: run });
+    return run;
+  }
+  private async audience(target: AddressRef): Promise<OutputAudience> {
+    const audience = await this.ports.audience(target);
+    // Canonicalize before collecting dependencies as well as before choosing actual receivers.
+    return { private: audience.private, ...(audience.unavailable && { unavailable: audience.unavailable }), people: [...new KeyedSet(person => person.metadata.uid, audience.people)].sort((a, b) => a.metadata.uid < b.metadata.uid ? -1 : a.metadata.uid > b.metadata.uid ? 1 : 0) };
   }
   private async run(id: string, originalOnly: boolean) {
     const output = this.store.get(id);

@@ -44,6 +44,13 @@ interface TopicMeta extends ModelMeta {
 }
 export type TopicView = UIModel<TopicBlock, TopicMeta>;
 
+type Invocation = ReturnType<ChannelService["invocations"]>[number];
+export interface Dialogue extends Pick<ChannelService, "topics" | "inputDefinition"> {
+  invocations(): readonly Pick<Invocation, "executionId" | "invocationId" | "phase" | "topicId" | "inputIds" |
+    "resourceRef" | "harnessName" | "result" | "failure">[];
+  runtime?: ChannelService["runtime"];
+}
+
 /**
  * @spec Retained live progress uses explicit invocation and Topic associations; it does not survive service restart.
  * @spec AgentUE group_id binds executions and official replies to their persisted Chief activation.
@@ -55,7 +62,7 @@ export type TopicView = UIModel<TopicBlock, TopicMeta>;
  * @spec Outputs in a conversation authorize their exact execution, including domain replies delivered to Gate.
  * @link docs/channel/web.md
  */
-export function topicView(aide: ChannelService, topicId: string, before?: string, selection: HistorySelection = {}): TopicView {
+export function topicView(aide: Dialogue, topicId: string, before?: string, selection: HistorySelection = {}, dependencies?: Set<string>): TopicView {
   const resource = aide.topics.resource(topicId);
   if (!resource) return { version: PROTOCOL_VERSION, biz: "aide.topic", blocks: [], meta: { topic_id: topicId, before: null, activity: null } };
   const members = aide.topics.scope(resource.metadata.uid);
@@ -66,6 +73,10 @@ export function topicView(aide: ChannelService, topicId: string, before?: string
     .map(item => item.executionId) : []);
   if (active) liveExecutions.add(active.id);
   const page = topicHistory(aide.topics, resource, members, before, { ...selection, liveExecutions });
+  if (dependencies) {
+    for (const uid of memberUids) dependencies.add(uid);
+    for (const output of page.outputs) dependencies.add((output.status.delivery?.stream ?? output.spec.stream).uid);
+  }
   const messages = page.outputs.map(output => outputView(output, aide.topics.outputStore.streams));
   const inputIds = new Set(page.items.filter(i => i.type === "input").map(i => i.id.slice(6)));
   const executionIds = new Set([...page.items.flatMap(m => m.executionId ? [m.executionId] : []),
@@ -73,7 +84,7 @@ export function topicView(aide: ChannelService, topicId: string, before?: string
   const history = allInvocations.filter(item => (!selection.executionId || item.executionId === selection.executionId) && (!selection.summaries || liveExecutions.has(item.executionId)) &&
     (item.inputIds?.some(id => inputIds.has(id)) || executionIds.has(item.executionId)
     || (!before && !selection.message && memberIds.has(item.topicId ?? "") && (item.executionId === active?.id || item.phase === "running" || !item.inputIds?.length))));
-  const state = selection.process === false ? emptyHarnessState() : aide.runtime.executions.view(history.map(item => item.invocationId));
+  const state = selection.process === false || !aide.runtime ? emptyHarnessState() : aide.runtime.executions.view(history.map(item => item.invocationId));
   const queued = before ? 0 : page.queued;
   const turnInputs = new Map([...state.harnessInputs.values()].map((input) => [input.invocationId, input]));
   const invocations = history.filter((item) => {

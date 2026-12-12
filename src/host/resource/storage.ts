@@ -79,12 +79,32 @@ export class ResourceStorage {
     return [...this.definitions].flatMap(([key, definition]) => (definition.retention?.collectOnRelease || definition.retention?.expiresAt)
       ? [{ scope: (JSON.parse(key) as string[])[0]!, kind: kindKey(definition.type) }] : []);
   }
+  /**
+   * @spec The Web process pins one read-only connection before constructing any domain stores.
+   * @why Opening a writer also initializes schema and resets retention state owned by the Host.
+   * @link docs/plugin/resource.md#web-只读连接
+   * @case tests/web-process.test.ts
+   */
+  static openReader(home: string): ResourceStorage {
+    const path = resolve(home);
+    if (databases.has(path)) throw new Error("Resource connection already initialized");
+    const storage = new ResourceStorage(path, true);
+    databases.set(path, storage);
+    return storage;
+  }
   static open(home: string): ResourceStorage {
     const path = resolve(home); let storage = databases.get(path);
+    if (storage?.readOnly) return storage;
     if (!storage || !existsSync(join(path, "resources.sqlite"))) { storage?.db.close(); storage = new ResourceStorage(path); databases.set(path, storage); }
     return storage;
   }
-  constructor(readonly home: string) {
+  constructor(readonly home: string, readonly readOnly = false) {
+    if (readOnly) {
+      this.db = new DatabaseSync(join(home, "resources.sqlite"), { readOnly: true });
+      this.db.exec("PRAGMA query_only=ON; PRAGMA busy_timeout=100");
+      this.pages = new ResourcePages(this.db, true);
+      return;
+    }
     mkdirSync(home, { recursive: true });
     const path = join(home, "resources.sqlite"); this.db = new DatabaseSync(path); chmodSync(path, 0o600);
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA cache_size=-4096; PRAGMA foreign_keys=ON;
@@ -172,6 +192,13 @@ export class ResourceStorage {
   assertPrepared(scope: string, type: ResourceType): void {
     const definition = this.definition(scope, type), key = this.definitionKey(scope, type);
     if (this.prepared.has(key)) return;
+    if (this.readOnly) {
+      const row = this.db.prepare("SELECT version FROM resource_index_versions WHERE scope=? AND api_version=? AND kind=?")
+        .get(scope, type.apiVersion, type.kind);
+      if (row?.version !== this.indexVersion(definition)) throw new Error(`Resource index unavailable: ${scope} ${type.kind}`);
+      this.prepared.add(key);
+      return;
+    }
     if (this.db.prepare("SELECT 1 FROM resources WHERE scope=? AND json_extract(data,'$.object.apiVersion')=? AND json_extract(data,'$.object.kind')=? LIMIT 1")
       .get(scope, type.apiVersion, type.kind)) throw new Error(`Resource storage is not prepared: ${scope} ${type.apiVersion}/${type.kind}`);
     this.markPrepared(scope, definition);
@@ -407,7 +434,7 @@ export class ResourceStorage {
   read<T extends StoredResource = StoredResource>(key: string, touch = false): T | undefined {
     const row = this.db.prepare("SELECT scope,data FROM resources WHERE key=?").get(key);
     if (!row) return;
-    if (touch) this.db.prepare("UPDATE resources SET accessed=? WHERE key=?").run(Date.now(), key);
+    if (touch && !this.readOnly) this.db.prepare("UPDATE resources SET accessed=? WHERE key=?").run(Date.now(), key);
     return this.decode<T>(row.scope as string, row.data as string);
   }
   *keys(scope: string, prefix = "", chronological = false): Iterable<string> {
@@ -540,7 +567,7 @@ export class ResourceStorage {
         return result;
       } catch (error) { this.rollbackOnly = true; this.rollbackError = error; throw error; }
     }
-    this.db.exec("BEGIN IMMEDIATE");
+    this.db.exec(this.readOnly ? "BEGIN" : "BEGIN IMMEDIATE");
     this.inTransaction = true;
     this.rollbackError = undefined;
     this.rollbackOnly = false;

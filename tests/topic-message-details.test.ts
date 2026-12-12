@@ -6,7 +6,7 @@ import type { TopicView } from "../src/channel/view.ts";
 // Exercise request ownership and mounted-node reuse without adding a browser dependency.
 class Node extends EventTarget {
   constructor(readonly tag = "div") { super(); }
-  id = ""; className = ""; innerHTML = ""; textContent = ""; hidden = false;
+  style = {}; id = ""; className = ""; innerHTML = ""; textContent = ""; hidden = false;
   dataset: Record<string, string> = {}; children: Node[] = []; parent?: Node;
   scrollTop = 0; scrollHeight = 500; clientHeight = 100;
   classList = { add: (name: string) => { this.className += " " + name; }, remove: (name: string) => { this.className = this.className.split(" ").filter(n => n !== name).join(" "); } };
@@ -39,7 +39,7 @@ test("Transcript loads bodies while the shared process pane retains selection an
   const nodes = new Map(["panel-dialogue", "messages", "history", "activity"].map(id => { const node = new Node(); node.id = id; return [id, node]; }));
   nodes.get("messages")!.append(nodes.get("history")!, nodes.get("activity")!);
   nodes.get("panel-dialogue")!.append(nodes.get("messages")!);
-  globalThis.document = Object.assign(new EventTarget(), { getElementById: (id: string) => nodes.get(id), createElement: (tag: string) => tag === "details" ? new Details() : new Node(tag) }) as unknown as Document;
+  globalThis.document = Object.assign(new EventTarget(), { getElementById: (id: string) => nodes.get(id), createElementNS: (_ns: string, tag: string) => new Node(tag), createElement: (tag: string) => tag === "details" ? new Details() : new Node(tag) }) as unknown as Document;
   globalThis.HTMLDetailsElement = Details as unknown as typeof HTMLDetailsElement;
   globalThis.location = { href: "http://aide.test/gate" } as Location;
   globalThis.history = { replaceState(_a: unknown, _b: string, url: string) { globalThis.location.href = String(url); } } as unknown as History;

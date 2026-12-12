@@ -4,6 +4,8 @@ Aide 是自托管的个人助理。它持续接收消息和外部变化，结合
 
 ## 系统如何分工
 
+一个 Aide 实例由 Host 管理。Host 持有资源写入权、外部连接和 Agent 执行现场，[Runner](plugin/README.md#host-与-runner) 运行插件协调逻辑，[Web](channel/web.md#进程边界) 用独立进程提供 HTTP 和 SSE。用户查看已提交的信息时直接读取本机数据库，操作对象时由 Host 核验并提交变更。后台执行与页面查询由此各自使用独立的事件循环。
+
 | 模块 | 职责 | 关键边界 |
 | --- | --- | --- |
 | [Personal](personal/README.md) | 定义个人助手的业务对象、处理角色和协作规则 | [World](personal/world.md) 限定各 Agent 当前可读取的知识和可使用的工具 |

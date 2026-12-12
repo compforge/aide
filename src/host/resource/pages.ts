@@ -18,9 +18,10 @@ interface Cursor { query: string; revision: number; after: string[]; until?: str
 export class ResourcePages {
   private readonly secret = randomBytes(32);
   private readonly liveSecret: string;
-  constructor(private readonly db: DatabaseSync) {
-    installPageIndex(db);
+  constructor(private readonly db: DatabaseSync, readOnly = false) {
+    if (!readOnly) installPageIndex(db);
     this.liveSecret = db.prepare("SELECT secret FROM resource_page_secrets WHERE id=1").get()!.secret as string;
+    if (readOnly) return;
     db.exec(`CREATE INDEX IF NOT EXISTS resource_page ON resources(scope,
       json_extract(data,'$.object.apiVersion'),json_extract(data,'$.object.kind'),
       json_extract(data,'$.object.metadata.namespace'),json_extract(data,'$.object.metadata.name'));

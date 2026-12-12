@@ -15,11 +15,12 @@ export interface InputTimelineEntry {
   id: string; at?: string; stage: "receive" | "route" | "assess" | "handle" | "output";
   title: string; text?: string; status?: string; consumer?: InputConsumer; executionId?: string;
 }
-function definition(aide: ChannelService, input: Pick<InputSpec, "origin" | "originId">) {
+type InputQueries = Pick<ChannelService, "topics" | "inputDefinition">;
+function definition(aide: InputQueries, input: Pick<InputSpec, "origin" | "originId">) {
   try { return aide.inputDefinition(input).label; }
   catch { return `${input.origin} / ${input.originId}`; }
 }
-export function inputList(aide: ChannelService, query: InputBrowseQuery) {
+export function inputList(aide: InputQueries, query: InputBrowseQuery) {
   const store = aide.topics.inputStore, result = browseInputs(store, query);
   return { ...result, items: result.items.map(({ input, ...state }) => ({
     ...state, id: input.metadata.name, uid: input.metadata.uid, at: input.metadata.creationTimestamp,
@@ -28,7 +29,7 @@ export function inputList(aide: ChannelService, query: InputBrowseQuery) {
     assessments: input.status.assess ? 1 : 0, handlings: Object.keys(input.status.handle ?? {}).length,
   })) };
 }
-export function inputFilters(aide: ChannelService) {
+export function inputFilters(aide: InputQueries) {
   const facets = inputFacets(aide.topics.inputStore);
   return {
     origins: [...new Map(facets.map(f => [JSON.stringify([f.origin, f.originId]), { value: JSON.stringify([f.origin, f.originId]), label: `${definition(aide, f)} · ${f.origin}` }])).values()],
@@ -43,7 +44,7 @@ export function inputFilters(aide: ChannelService) {
  * @why Input status is not a complete retry log; unrecorded timestamps must stay absent.
  * @link docs/personal/input.md
  */
-export function inputDetail(aide: ChannelService, id: string, uid?: string) {
+export function inputDetail(aide: InputQueries, id: string, uid?: string) {
   const input = aide.topics.inputStore.get(id);
   if (!input || input.metadata.deletionTimestamp || (uid !== undefined && uid !== input.metadata.uid)) return;
   const timeline: InputTimelineEntry[] = [{ id: "received", at: input.metadata.creationTimestamp, stage: "receive", title: "接收 Input", text: definition(aide, input.spec), status: "completed" }];

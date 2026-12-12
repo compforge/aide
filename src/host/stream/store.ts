@@ -20,7 +20,7 @@ export class StreamStore {
     this.storage = ResourceStorage.open(home);
     this.storage.register(scope, [StreamDefinition]);
     this.resources = new PluginResourceStore({ home, pluginInstanceId: scope });
-    this.storage.db.exec(`CREATE TABLE IF NOT EXISTS stream_records (
+    if (!this.storage.readOnly) this.storage.db.exec(`CREATE TABLE IF NOT EXISTS stream_records (
       uid TEXT NOT NULL REFERENCES resources(uid) ON DELETE CASCADE,
       seq INTEGER NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(uid,seq));`);
   }

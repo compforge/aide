@@ -48,7 +48,7 @@ export class OutputStore {
     this.streams = new StreamStore(home, "personal");
     this.storage.register("personal", [OutputDefinition, CommentsDefinition]);
     this.resources = new PluginResourceStore({ home: this.storage.home, pluginInstanceId: "personal" });
-    this.storage.db.exec(`CREATE INDEX IF NOT EXISTS output_topic ON resources(json_extract(data,'$.object.spec.topic.uid')) WHERE kind='aide.dev/Output';
+    if (!this.storage.readOnly) this.storage.db.exec(`CREATE INDEX IF NOT EXISTS output_topic ON resources(json_extract(data,'$.object.spec.topic.uid')) WHERE kind='aide.dev/Output';
       CREATE INDEX IF NOT EXISTS output_execution ON resources(json_extract(data,'$.object.spec.executionId')) WHERE kind='aide.dev/Output';`);
   }
   /** @spec Configured delivery is a local capability, independent of mute, disclosure and platform acceptance. */

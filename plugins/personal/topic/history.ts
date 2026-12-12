@@ -32,14 +32,24 @@ export function topicHistory(store: TopicStore, topic: TopicResource, members: r
   const uids = JSON.stringify(members.map(t => t.metadata.uid));
   const field = (path: string) => `json_extract(r.data, '$.object.${path}')`;
   return storage.transaction(() => {
+    const message = selection.message;
+    const execution = selection.executionId;
+    const messageKey = message?.id.startsWith("input:") ? store.inputStore.key(message.id.slice(6))
+      : message?.id.startsWith("message:") ? store.outputStore.key(message.id.slice(8)) : "";
+    // For one body, check only that key and its cited Input UIDs against the same
+    // membership predicates as history. Never materialize the Topic's entire inbox.
+    const inputSource = message
+      ? `resources r CROSS JOIN resource_ordered_indexes i ON i.source=r.key
+         WHERE (r.key=? OR r.uid IN (SELECT ref.value FROM resources o, json_each(o.data, '$.object.spec.inputUids') ref WHERE o.key=?)) AND`
+      : "resource_ordered_indexes i INDEXED BY resource_ordered_lookup JOIN resources r ON r.key=i.source WHERE";
     const candidates = `WITH inputs AS MATERIALIZED (
-      SELECT r.key, r.created, r.uid FROM resource_ordered_indexes i INDEXED BY resource_ordered_lookup JOIN resources r ON r.key=i.source
-      WHERE i.scope='personal' AND i.api_version='${INPUT_TYPE.apiVersion}' AND i.kind='Input' AND i.namespace='v1'
+      SELECT r.key, r.created, r.uid FROM ${inputSource}
+        i.scope='personal' AND i.api_version='${INPUT_TYPE.apiVersion}' AND i.kind='Input' AND i.namespace='v1'
         AND i.index_name IN ('topicActivity','gateInbox') AND i.index_value IN (SELECT value FROM json_each(?))
     ), candidates AS (
       SELECT key, created FROM inputs UNION
       SELECT r.key, r.created FROM resources r
-      WHERE r.scope='personal' AND r.kind='aide.dev/Output' AND ${field("apiVersion")}='${OUTPUT_TYPE.apiVersion}'
+      WHERE ${message ? "r.key=? AND" : ""} r.scope='personal' AND r.kind='aide.dev/Output' AND ${field("apiVersion")}='${OUTPUT_TYPE.apiVersion}'
         AND ${field("metadata.namespace")}='v1' AND ${field("metadata.deletionTimestamp")} IS NULL AND (
           ${field("spec.topic.uid")} IN (SELECT value FROM json_each(?))
           OR ${field("spec.conversation.uid") }=?
@@ -48,10 +58,6 @@ export function topicHistory(store: TopicStore, topic: TopicResource, members: r
             AND ${field("status.delivery.target.channelId")}='web' AND ${field("status.delivery.target.endpoint") }=?)
         )
     )`;
-    const message = selection.message;
-    const execution = selection.executionId;
-    const messageKey = message?.id.startsWith("input:") ? store.inputStore.key(message.id.slice(6))
-      : message?.id.startsWith("message:") ? store.outputStore.key(message.id.slice(8)) : "";
     const rows = storage.db.prepare(`${candidates}, selected AS MATERIALIZED (
       SELECT key, created FROM candidates ${message ? "WHERE key=?" : execution ? `WHERE key IN (SELECT r.key FROM resources r WHERE coalesce(${field("spec.executionId")}, ${field("status.assess.completedBy.executionId")}, ${field("status.assess.executionId")})=?)` : cursor ? "WHERE (created, key) < (?, ?)" : ""}
       ORDER BY created DESC, key DESC LIMIT ${PAGE_SIZE + 1}
@@ -76,7 +82,7 @@ export function topicHistory(store: TopicStore, topic: TopicResource, members: r
         WHEN ${field("status.assess.completedAt")} IS NOT NULL THEN 'done' ELSE 'queued' END AS status
       FROM selected c JOIN resources r ON r.key=c.key ${message ? "WHERE r.uid=?" : ""}
       ORDER BY r.created DESC, r.key DESC`)
-      .all(uids, uids, topic.metadata.uid, topic.spec.id, topic.metadata.creationTimestamp, topic.spec.id,
+      .all(...(message ? [messageKey, messageKey] : []), uids, ...(message ? [messageKey] : []), uids, topic.metadata.uid, topic.spec.id, topic.metadata.creationTimestamp, topic.spec.id,
         ...(message ? [messageKey] : execution ? [execution] : cursor ? [cursor.at, cursor.key] : []),
         topic.metadata.uid, topic.metadata.uid, topic.metadata.uid, ...(message ? [message.uid] : []));
     const page = rows.slice(0, PAGE_SIZE), last = page.at(-1);

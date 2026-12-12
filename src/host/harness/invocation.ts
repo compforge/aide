@@ -235,9 +235,10 @@ export class HarnessInvocations {
     });
   }
 
-  list(): readonly HarnessInvocationSnapshot[] {
+  list(phase?: HarnessInvocationPhase): readonly HarnessInvocationSnapshot[] {
     return Object.freeze(
       [...this.states.values()]
+        .filter(state => !phase || phaseOf(state) === phase)
         .sort((left, right) => left.recorded.seq - right.recorded.seq)
         .map(snapshotOf),
     );

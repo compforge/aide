@@ -6,14 +6,16 @@ import { mailProcess } from "../channel/mail.ts";
 import { commentsFor } from "../../plugins/personal/node/comment.ts";
 import { mailView } from "../../plugins/personal/stream/writer.ts";
 import type { ResourceRef, Resource } from "@compforge/aide-plugin";
-import type { WebService } from "./service.ts";
+import type { WebService, WebQueries } from "./service.ts";
 import { browseOutputs, outputFacets, type OutputBrowseQuery } from "../../plugins/personal/output/browse.ts";
 import { outputPreview, outputWaitLabels } from "../../plugins/personal/output/view.ts";
 import { outputPrinter } from "../../plugins/personal/output/printer.ts";
 import type { Output } from "../../plugins/personal/output/model.ts";
 
+type OutputQueries = Pick<WebQueries, "topics" | "addresses" | "canShareOutput">;
+
 /** Resolve exact retained identities; a replacement resource must never inherit an old Output link. */
-function reference(aide: WebService, ref: ResourceRef) {
+function reference(aide: OutputQueries, ref: ResourceRef) {
   const current = aide.topics.resources.storage.read(aide.topics.resources.key(ref, ref.name, ref.namespace))?.object as Resource<Record<string, unknown>, unknown> | undefined;
   const available = !!current && current.metadata.uid === ref.uid && !current.metadata.deletionTimestamp;
   const spec = available ? current.spec : undefined;
@@ -26,7 +28,7 @@ function reference(aide: WebService, ref: ResourceRef) {
   }
   return { ref, label: typeof label === "string" ? label : ref.name, available, href };
 }
-function summary(aide: WebService, output: Output, content = mailView(aide.topics.outputStore, output, true)) {
+function summary(aide: OutputQueries, output: Output, content = mailView(aide.topics.outputStore, output, true)) {
   const { metadata, spec, status } = output;
   const wait = ["pending", "sending"].includes(status.phase) ? status.deliveryWait : undefined;
   return { id: metadata.name, uid: metadata.uid, at: metadata.creationTimestamp, preview: outputPreview(content.text) || outputPrinter.summarize(output),
@@ -37,11 +39,11 @@ function summary(aide: WebService, output: Output, content = mailView(aide.topic
     wait: wait && { ...wait, label: outputWaitLabels[wait.reason] }, attempts: status.attempts, preparationAttempts: status.preparationAttempts, lastError: status.lastError,
     deliveredAt: status.deliveredAt };
 }
-export function outputList(aide: WebService, query: OutputBrowseQuery) {
+export function outputList(aide: OutputQueries, query: OutputBrowseQuery) {
   const result = browseOutputs(aide.topics.outputStore, query);
   return { ...result, items: result.items.map(output => summary(aide, output)) };
 }
-export function outputFilters(aide: WebService) {
+export function outputFilters(aide: OutputQueries) {
   const facets = outputFacets(aide.topics.outputStore);
   const options = (refs: ResourceRef[]) => [...new Map(refs.map(ref => [ref.uid!, reference(aide, ref)])).values()]
     .map(item => ({ value: item.ref.uid!, label: `${item.label}${item.available ? "" : "（已删除或不可用）"}` }))
@@ -49,7 +51,7 @@ export function outputFilters(aide: WebService) {
   return { topics: options(facets.topics), receivers: options(facets.receivers), addresses: options(facets.addresses) };
 }
 /** Use only the pinned reply's provider link. A related Input may belong to a different conversation. */
-function originalMessageLink(aide: WebService, spec: Output["spec"], endpoint: NonNullable<ReturnType<typeof larkEndpoint>>) {
+function originalMessageLink(aide: OutputQueries, spec: Output["spec"], endpoint: NonNullable<ReturnType<typeof larkEndpoint>>) {
   const resources = aide.topics.inputStore.resources;
   const messageId = spec.replyToMessageId ?? spec.replyTo?.messageId;
   const inputs = spec.replyTo ? [[spec.replyTo.input.name, spec.replyTo.input.uid] as const] : Object.entries(spec.inputUids ?? {});
@@ -72,7 +74,7 @@ function originalMessageLink(aide: WebService, spec: Output["spec"], endpoint: N
   }
 }
 
-function conversationAction(aide: WebService, output: Output, complete: boolean) {
+function conversationAction(aide: OutputQueries, output: Output, complete: boolean) {
   const { spec, status } = output;
   if (status.phase !== "failed" && status.phase !== "uncertain") return;
   if (status.delivery && status.delivery.address.uid !== spec.target.uid) return;
@@ -99,7 +101,7 @@ function conversationAction(aide: WebService, output: Output, complete: boolean)
  * @spec Original intent and actual delivery remain separate; current state is not a historical attempt log.
  * @link docs/personal/output.md#web-查询
  */
-export function outputDetail(aide: WebService, id: string, uid?: string) {
+export function outputDetail(aide: OutputQueries, id: string, uid?: string) {
   const store = aide.topics.outputStore;
   const output = store.storage.read(store.key(id))?.object as Output | undefined;
   if (!output || output.metadata.deletionTimestamp || (uid !== undefined && uid !== output.metadata.uid)) return;
