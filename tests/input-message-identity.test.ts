@@ -22,10 +22,10 @@ function fixture(t: TestContext) {
   const inputs = new InputStore(home), outputs = new OutputStore(home);
   const resources = createResourceClient(inputs.resources, undefined, undefined, personalAdmission(inputs, outputs));
   const source: InputSubmission = { inputKey: larkInputKey("oc_chat", "om_same"), origin: "source", originId: "personal.lark", topicKey: "lark:cli_observer:oc_chat",
-    text: "Lark 私聊：给章进洲发你好", source: larkAddress("cli_observer", "oc_chat"),
+    text: "Lark 私聊：给章进洲发你好", addressObservation: { type: "direct" }, source: larkAddress("cli_observer", "oc_chat"),
     observation: { provider: "lark", accountId: "cli_observer", kind: "direct", message: { id: "om_same", chatId: "oc_chat" } } };
   const channel: InputSubmission = { inputKey: larkInputKey("oc_chat", "om_same"), origin: "channel", originId: "lark", topicKey: "lark:cli_bot:oc_chat",
-    text: "给章进洲发你好", attention: InputAttention.Immediate, replyToMessageId: "om_same", source: larkAddress("cli_bot", "oc_chat"),
+    text: "给章进洲发你好", addressObservation: { type: "direct" }, attention: InputAttention.Immediate, replyToMessageId: "om_same", source: larkAddress("cli_bot", "oc_chat"),
     observation: { provider: "lark", accountId: "cli_bot", messageId: "om_same", chatId: "oc_chat" } };
   const submit = (name: string, spec: InputSubmission) => resources.create<InputSubmission, InputStatus>(INPUT_TYPE, { name, spec });
   return { inputs, resources, source, channel, submit };

@@ -18,9 +18,9 @@ Requirement Source 将 Connector 返回的工作项标题通过 `addressObservat
 
 `status.people` 是按 Person UID 去重的 KeyedSet。Input 接纳时根据当前聊天的发送者与接入层提供的场合参与证据持续积累；@、转发正文和跨场合引用中的人物不能据此加入；它不是完整或实时的群成员名单。不保存 audienceComplete、audienceObservedAt，也不为积累成员额外遍历平台通讯录。Person 合并时保留参与者迁移来源，由 Reconciler 分批转移 Address 的当前成员关联，历史 Input/Output 人物证据不改写。
 
-Input.source、Topic.spec.address、Output.spec.target 保存固定 UID 的 AddressRef。Connector / Channel 边界仍可提交平台 endpoint，由接纳层统一解析为资源引用。来源适配器显式提交场合名称、类型、已知人物和回复坐标，Input 存储不解析 observation 来猜这些信息。Lark 同一 app/chat 的普通消息和多个 thread 共用一个 Address；原消息 ID 单独保存在 Input / Output 的回复坐标中。
+Input.source、Topic.spec.address、Output.spec.target 保存固定 UID 的 AddressRef。Connector / Channel 边界仍可提交平台 endpoint，由接纳层统一解析为资源引用。来源适配器显式提交场合名称、类型、已知人物和回复坐标，Input 存储不解析 observation 来猜这些信息。飞书群以 `lark:<chatId>` 确定场合，同群的 Source、Channel 和多个 thread 共用一个 Address；原消息 ID 单独保存在 Input / Output 的回复坐标中。
 
-Lark bot 单聊的 `open_id` 和入站 `chat_id` 可以是同一场合的两个 locator，locator 索引覆盖两者。当前多 locator 仅支持同 app 的 Lark direct chat/open_id 对；其它地址保留单 locator。只有 Channel p2p Input 中的 app、chat、人物身份一致时才证明该关系；Connector 观察到的人与人私聊不能据此绑定。投递适配优先使用已确认的 chat_id，只有 open_id 时通过它主动联系；回复坐标仍独立保存在 Input / Output。
+Lark bot 单聊的 `open_id` 和入站 `chat_id` 可以是同一场合的两个 locator，locator 索引覆盖两者。同一个群可以包含多个应用的 chat_id locator。单聊仍按应用隔离，只有同一应用的 chat_id 与 open_id 可以成对出现。只有 Channel p2p Input 中的 app、chat、人物身份一致时才证明该关系；Connector 观察到的人与人私聊不能据此绑定。投递适配优先使用已确认的 chat_id，只有 open_id 时通过它主动联系；回复坐标仍独立保存在 Input / Output。
 
 ## 归并与生命周期
 
@@ -36,7 +36,9 @@ Schema 严格使用 locators；旧 endpoint / aliases 字段不读取、不迁�
 
 Chief 选择内容、收件人物及目标 Address，合适时优先原处答复。respondToInputId 指明正在回答哪条消息，可同时指定 target 选择另一个场合；它与 to 互斥。Channel 请求和 Lark Source 的原始群内 @Me 消息可以走这一入口，普通观察及单聊采集不自动产生代答入口。
 
-Source @Me 和 Channel @Aide 以 app/chat/message 作为同一原消息身份，在事务中限制为一份明确答复 Output；同一工具调用仍检查不可变发送意图。该约束覆盖保留中的答复记录，不声称超过历史回收窗口后仍恰好一次。观察到 Me 对原消息的明确回复或原消息撤回证据时，尚未尝试的答复转 cancelled；无关发言不取消。已经尝试的投递保留原有不确定性和重试规则。
+Source @Me 和 Channel @Aide 以群 chatId 和 messageId 确定同一原消息身份，在事务中限制为一份明确答复 Output；同一工具调用仍检查不可变发送意图。该约束覆盖保留中的答复记录，不声称超过历史回收窗口后仍恰好一次。观察到 Me 对原消息的明确回复或原消息撤回证据时，尚未尝试的答复转 cancelled；无关发言不取消。已经尝试的投递保留原有不确定性和重试规则。
+
+回复群 Channel Input 时，Output.spec.replyAppId 固定原机器人。主动向群发言或回应 Source 的群内 @Me 时，只使用已观察且配置为可投递 Channel 的 locator。没有可用路线或多条路线有歧义时停止自动投递。Web 回复仍走原 Web 地址。Outputs 页面按实际投递目标显示 Web 或飞书。
 
 Output Reconciler 检查 Address 是否禁言，并按已知 people 逐个检查 clearance 和引用 Note 算出的披露策略。空名单或失效身份不能授权外发；已确认私有 Me 地址保留内容豁免，但仍遵守 muted。禁言时保留原 Output 并停止自动投递。其它披露拒绝同样私下告知 Me，具体规则见 [披露边界](disclosure.md)。不会自动改投另一个外部场合。
 

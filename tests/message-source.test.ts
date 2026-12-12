@@ -97,7 +97,7 @@ test("Direct messages include my speech; exact group mentions exclude bots, dele
   assert.deepEqual(new Set(new Addresses(f.inputs.storage.home).read(direct.spec.source!).status.people.toJSON().map(p => p.uid)), new Set([direct.spec.sender!.uid, self.spec.sender!.uid]), "Direct Address observes both people");
   assert.ok(f.inputs.list().every((input) => input.spec.originRef?.uid === f.resource().metadata.uid));
   assert.ok(f.inputs.list().every((input) => input.spec.text.includes(String((input.spec.observation!.message as { content: string }).content))));
-  assert.ok(f.inputs.list().every((input) => input.spec.origin === "source" && input.spec.originId === SOURCES.lark.id && input.spec.topicKey === "lark:cli_app:oc_chat"));
+  assert.ok(f.inputs.list().every((input) => input.spec.origin === "source" && input.spec.originId === SOURCES.lark.id && input.spec.topicKey === (input.spec.observation!.kind === "direct" ? "lark:cli_app:oc_chat" : "lark:oc_chat")));
   assert.ok(f.resource().status.scans!.every((scan) => scan.watermark === new Date(now).toISOString()));
   await f.observe(now + 60_000);
   assert.equal(f.inputs.list().length, 3, "Overlapping discovery and unchanged context remain silent");
@@ -112,8 +112,8 @@ test("Group thread identity is independent of sender and message; direct message
   ]));
   await f.observe();
   const sessions = Object.fromEntries(f.inputs.list().map(i => [i.spec.observation!.originalMessageId, i.spec.topicKey]));
-  assert.deepEqual(sessions, { dm: "lark:cli_app:oc_chat", a: "lark:cli_app:oc_chat:thread:omt_a",
-    a2: "lark:cli_app:oc_chat:thread:omt_a", b: "lark:cli_app:oc_chat:thread:omt_b", plain: "lark:cli_app:oc_chat" });
+  assert.deepEqual(sessions, { dm: "lark:cli_app:oc_chat", a: "lark:oc_chat:thread:omt_a",
+    a2: "lark:oc_chat:thread:omt_a", b: "lark:oc_chat:thread:omt_b", plain: "lark:oc_chat" });
 });
 
 test("Missing context submits the original message in the first poll and remains deduplicated after restart", async (t) => {
@@ -126,7 +126,7 @@ test("Missing context submits the original message in the first poll and remains
   assert.equal(input.spec.text, "Lark 群内 @：om_at");
   assert.match(inputPreview(input), /"author":\{"id":"ou_other","type":"user"\}/);
   assert.match(inputPreview(input), /"mentions":\["ou_me"\]/);
-  assert.equal(input.spec.topicKey, "lark:cli_app:oc_chat");
+  assert.equal(input.spec.topicKey, "lark:oc_chat");
   assert.equal(Object.hasOwn(input.spec.observation!, "context"), false);
   assert.doesNotMatch(JSON.stringify(input.spec), /Permission denied/);
   assert.match(JSON.stringify(f.warnings), /Permission denied/);
@@ -291,7 +291,7 @@ test("Only associated replies trigger follow-up; duplicate polls stay silent and
   const update = f.inputs.list().find((input) => input.spec.observation!.kind === "discussion")!;
   assert.equal(update.spec.observation!.originalMessageId, "om_at");
   assert.equal(update.spec.relation, "observed");
-  assert.ok(f.inputs.list().every((input) => input.spec.topicKey === "lark:cli_app:oc_chat"));
+  assert.ok(f.inputs.list().every((input) => input.spec.topicKey === "lark:oc_chat"));
   assert.doesNotMatch(JSON.stringify(update.spec.observation!.context), /om_unrelated/);
   await f.observe(now + 120_000);
   assert.equal(f.inputs.list().length, 2); assert.equal(f.resource().status.pending!.length, 0);
@@ -368,7 +368,7 @@ test("Follow-up pagination resumes across restart and a terminal delivery surviv
   await f.restart(); await f.observe(now + 180_000);
   assert.equal(f.inputs.list().length, 3); assert.equal(f.resource().status.pending!.length, 0);
   assert.equal(calls, 2);
-  assert.ok(f.inputs.list().every(input => input.spec.topicKey === "lark:cli_app:oc_chat:thread:omt_thread"));
+  assert.ok(f.inputs.list().every(input => input.spec.topicKey === "lark:oc_chat:thread:omt_thread"));
 });
 
 test("Thread context uses explicit thread reads, bounds text and reports incomplete pages", async () => {
@@ -440,14 +440,14 @@ test("Real Runner shares Lark chat topics across Source and Channel without infe
   const root = mkdtempSync(join(tmpdir(), "aide-message-runner-"));
   const configFile = join(root, "config.yaml");
   writeFileSync(configFile, JSON.stringify({ connectors: {lark: {kind:"messages",version:"v1",config:{ appId: "cli_app", userId: "ou_me", me: [{ appId: "cli_app", openId: "ou_me" }] }}},
-    channels: { test: { kind: "lark", label: "Test bot", enabled: true, appId: "cli_app", appSecret: "test-secret" } },
+    channels: { test: { kind: "lark", label: "Test bot", enabled: true, appId: "cli_bot", appSecret: "test-secret" } },
     plugins: { personal: { sources: { lark: {} } } } }));
   let searches = 0;
   const prompts: string[] = [];
   const options = { ...fakeOptions({ chief: async (prompt) => {
     const activation = JSON.parse(prompt.split("Activation: ")[1]!.split("\n")[0]!);
     return activation.inputs[0].description.includes("Origin: source/") ? "source-private-reply" : "channel-reply";
-  }, async execute() { throw new Error("Unexpected work"); } }, root, prompts, root, "cli_app"), config: loadConfig(configFile),
+  }, async execute() { throw new Error("Unexpected work"); } }, root, prompts, root, "cli_bot"), config: loadConfig(configFile),
     connectors: { ...emptyConnectors, messages: {
     async get() { throw new Error("Unexpected exact message read"); },
       async identity() { return { accountId: "cli_app", userId: "ou_me" }; },
@@ -461,7 +461,7 @@ test("Real Runner shares Lark chat topics across Source and Channel without infe
   let aide = new Aide(root, options, pino({ level: "silent" }));
   transportFixture(aide);
   const sent: Array<{ chatId: string; text: string }> = [];
-  const channelFor = () => new LarkChannel(root, "cli_app", aide, {
+  const channelFor = () => new LarkChannel(root, "cli_bot", aide, {
     botIdentity: { openId: "ou_bot", name: "Aide" },
     async start() {}, close() {}, async chatName() { return undefined; }, async send(chatId, text) { sent.push({ chatId, text }); },
   }, pino({ level: "silent" }));
@@ -493,7 +493,7 @@ test("Real Runner shares Lark chat topics across Source and Channel without infe
   assert.ok(observed.status.route?.completedAt);
   assert.ok(prompts.some((prompt) => prompt.includes("om_dm")));
   for (const chatId of ["oc_chat", "oc_group"]) {
-    const sessionId = `lark:cli_app:${chatId}`;
+    const sessionId = chatId === "oc_group" ? "lark:oc_group" : "lark:cli_app:oc_chat";
     const store = aide.personal.topics;
     const expected = inputs.list().filter((input) => input.spec.originId === "personal.lark").filter((input) => input.spec.topicKey === sessionId).map((input) => input.metadata.name).sort();
     assert.equal(store.list().filter((c) => c.topicKey === sessionId).length, 1, "Messages from the same observed chat reuse one Topic");
@@ -502,7 +502,7 @@ test("Real Runner shares Lark chat topics across Source and Channel without infe
     for (const id of expected) assert.equal(aide.personal.topics.input(id, "inbox"), undefined);
   }
   assert.equal(aide.personal.topics.list().filter((c) => c.id === MESSAGE_SESSION).length, 0);
-  const sourceGroupId = aide.topics.byKey("lark:cli_app:oc_group")!.spec.id;
+  const sourceGroupId = aide.topics.byKey("lark:oc_group")!.spec.id;
   const sourceGroupUid = aide.personal.topics.resource(sourceGroupId)!.metadata.uid;
   const groupId = sourceGroupId;
   allowAddress(root, fixtureAddress("lark:cli_app:oc_group"));
@@ -516,7 +516,11 @@ test("Real Runner shares Lark chat topics across Source and Channel without infe
   assert.equal(store.resource(groupId)!.metadata.uid, sourceGroupUid);
   const channelInput = store.inputs(groupId).find(input => input.spec.origin === "channel")!;
   assert.equal(channelInput.spec.origin, "channel");
-  assert.equal(channelInput.spec.topicKey, "lark:cli_app:oc_group");
+  assert.equal(channelInput.spec.topicKey, "lark:oc_group");
+  const address = aide.addresses.read(channelInput.spec.source!);
+  assert.equal(address.spec.locators.size, 2);
+  assert.ok(store.inputs(groupId).every(input => input.spec.source?.uid === address.metadata.uid));
+  assert.equal(aide.outputStore.get(reply.id)?.spec.replyAppId, "cli_bot");
   assert.equal(aide.personal.topics.input(channelInput.metadata.name, "inbox"), undefined);
   const channelPrompt = prompts.filter(prompt => prompt.includes("Activation: ")).find((prompt) => JSON.parse(prompt.split("Activation: ")[1]!.split("\n")[0]!).topicId === groupId)!;
   assert.ok(channelPrompt);
@@ -558,7 +562,7 @@ test("Group speech from explicit Me identities is independently discovered with 
     assert.match(inputPreview(input), /observation is not itself a direct request to Aide/);
     assert.match(inputPreview(input), /"relationToMe":"sent"/);
     assert.equal(input.spec.topicKey, input.spec.observation!.originalMessageId === threaded.id
-      ? "lark:cli_app:oc_chat:thread:omt_topic" : "lark:cli_app:oc_chat");
+      ? "lark:oc_chat:thread:omt_topic" : "lark:oc_chat");
   }
   await f.restart(); await f.observe(now + 60_000);
   assert.equal(f.inputs.list().length, 3);
@@ -605,7 +609,7 @@ test("Lark Source freezes readable chat names and preserves them in compact mode
   const inputs = f.inputs.list();
   const named = inputs.find(i => i.spec.observation?.originalMessageId === group.id)!;
   assert.equal(named.spec.topicName, "DBA 优化讨论");
-  assert.equal(named.spec.topicKey, "lark:cli_app:oc_group");
+  assert.equal(named.spec.topicKey, "lark:oc_group");
   assert.equal((named.spec.observation!.message as ChatMessage).chatName, group.chatName);
   assert.match(inputPreview(named), /DBA 优化讨论/);
   assert.equal(inputs.find(i => i.spec.observation?.originalMessageId === threaded.id)!.spec.topicName, "DBA 优化讨论 · OB 查询优化");

@@ -74,7 +74,7 @@ export function understandingVersion(topic: TopicResource, notes: readonly impor
 }
 
 /** @spec Source identity is reusable; Topic identity is new after expiry. Uniqueness is checked in the storage transaction.
- * @spec A source name initializes a new Topic; later messages never rename an existing Topic or its Weave parent.
+ * @spec A source name initializes a new Topic; Address discovery separately tracks inherited group names.
  * @case tests/route.test.ts
  * @link docs/personal/topic.md#topiclocator-能力
  */

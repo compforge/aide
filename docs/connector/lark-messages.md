@@ -49,21 +49,21 @@ plugins:
 
 ## Topic 创建与归属
 
-Lark 消息按应用、聊天及群话题确定 `Input.topicKey`；当前 key 映射到一个独立 ID / UID 的 Topic：
+Lark 消息按会话类型及群话题确定 `Input.topicKey`；当前 key 映射到一个独立 ID / UID 的 Topic：
 
 | 已接纳的消息 | Topic Key |
 |---|---|
 | 单聊，包括发给 Aide 机器人的单聊 | `lark:<appId>:<chatId>` |
-| 群内 @ 或本人发言，消息没有 `threadId` | `lark:<appId>:<chatId>` |
-| 群话题内 @ 或本人发言，消息有 `threadId` | `lark:<appId>:<chatId>:thread:<threadId>` |
+| 群内 @ 或本人发言，消息没有 `threadId` | `lark:<chatId>` |
+| 群话题内 @ 或本人发言，消息有 `threadId` | `lark:<chatId>:thread:<threadId>` |
 
 普通群消息也有 chatId；是否属于独立话题由平台返回的 threadId 决定，不从正文、发送人、messageId 或 rootId 猜测。
-同群不同话题分别建 Topic；同一话题不同成员的消息复用同一个 Topic。单聊始终按 chatId 归属。
-用户身份 Source 与机器人 Channel 的 appId、chatId、threadId 相同时共用上下文；不同 appId 的来源 key 不同；之后仍可由 Weave 根据内容组织到共同根。userId 不参与 key。
+同群不同话题分别建 Topic；同一话题不同成员的消息复用同一个 Topic。单聊始终按 appId 和 chatId 归属。
+用户身份 Source 与机器人 Channel 在同群同线程共用上下文，appId 和 userId 都不参与群聊 key。Weave 可根据内容调整 Topic 的父级。
 
 首次接纳的消息建立 Topic，后续复用。[Route](../personal/route.md) 对 Lark Source 的明确话题直接创建并分派，
 机器人 Channel 在接收入站时建立话题；两条路径均不让模型决定是否建会话。Source 的初始消息与短期 discussion 更新沿用同一规则，
-不会因 originalInputId 曾被路由到 Default 而再次落入 Default。显示名称通过 TopicLocator 返回的 name 经 Input.topicName 传给 Route：普通群使用群名称；群话题使用“群名称 · 话题内容简述”，Source 优先使用已读到的根消息；私聊使用搜索结果提供的对方名称。无法取得名称时取首条输入预览。名称仅初始化新 Topic，后续消息不覆盖既有名称；改名不改变身份。
+不会因 originalInputId 曾被路由到 Default 而再次落入 Default。显示名称通过 TopicLocator 返回的 name 经 Input.topicName 传给 Route：普通群使用群名称；群话题使用“群名称 · 话题内容简述”，Source 优先使用已读到的根消息；私聊使用搜索结果提供的对方名称。无法取得名称时取首条输入预览。来源建议名称用于初始化。Address 观察到群改名时，同步仍沿用旧群名的普通群 Topic，保留人工或 Agent 提炼的标题和所有线程标题。
 重复投递和重启复用现存对象；目标正在删除时拒绝向该对象分派。
 
 会话创建与消息采集资格独立：Source 采集配置范围内的单聊、明确 @ 用户、群内本人发言和短期关联讨论；Channel 仍只接收单聊与精确 @ 机器人的群消息。

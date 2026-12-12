@@ -57,8 +57,8 @@ type State = z.infer<typeof StateSchema>;
  * @why Platform acknowledgement must not depend on business processing or model latency.
  * @see {@link ../../../docs/channel/lark.md}
  */
-export class LarkChannel implements TopicLocator<{ chatId: string; threadId?: string; chatName?: string; text?: string }> {
-  locate(input: { chatId: string; threadId?: string; chatName?: string; text?: string }) {
+export class LarkChannel implements TopicLocator<{ chatId: string; direct?: boolean; threadId?: string; chatName?: string; text?: string }> {
+  locate(input: { chatId: string; direct?: boolean; threadId?: string; chatName?: string; text?: string }) {
     return larkTopicLocator.locate({ ...input, appId: this.appId });
   }
   private readonly acceptInput: ReturnType<typeof bindChannelInput>;
@@ -130,7 +130,7 @@ export class LarkChannel implements TopicLocator<{ chatId: string; threadId?: st
     const { message_id: id, chat_id: chatId } = message;
     if (this.state.received.includes(id)) return;
     const threadId = message.chat_type === "group" ? message.thread_id : undefined;
-    const topicId = this.locate({ chatId, threadId }).selector.key;
+    const topicId = this.locate({ chatId, threadId, direct: message.chat_type === "p2p" }).selector.key;
     let text: unknown;
     if (message.message_type === "text") {
       if (botIdentity) {

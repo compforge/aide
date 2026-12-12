@@ -1,6 +1,6 @@
 import type { AddressSpec, AddressStatus } from "../../plugins/personal/address/model.ts";
 import { INPUT_TYPE, type InputSpec, type InputStatus } from "../../plugins/personal/input/model.ts";
-import { larkEndpoint } from "../channel/address.ts";
+import { isChannelAddress, larkEndpoint } from "../channel/address.ts";
 import { deliveryEndpoint } from "../../plugins/personal/address/locator.ts";
 import { mailProcess } from "../channel/mail.ts";
 import { commentsFor } from "../../plugins/personal/node/comment.ts";
@@ -31,6 +31,7 @@ function summary(aide: WebService, output: Output, content = mailView(aide.topic
   const wait = ["pending", "sending"].includes(status.phase) ? status.deliveryWait : undefined;
   return { id: metadata.name, uid: metadata.uid, at: metadata.creationTimestamp, preview: outputPreview(content.text) || outputPrinter.summarize(output),
     topic: reference(aide, spec.topic), receivers: [...(spec.receivers ?? [])].map(ref => reference(aide, ref)),
+    deliveredVia: status.phase === "delivered" && status.delivery && isChannelAddress(status.delivery.target) ? status.delivery.target.channelId : undefined,
     address: reference(aide, spec.target), actualAddress: status.delivery && reference(aide, status.delivery.address),
     phase: status.phase, approval: status.approval?.decision ?? "pending" as const,
     wait: wait && { ...wait, label: outputWaitLabels[wait.reason] }, attempts: status.attempts, preparationAttempts: status.preparationAttempts, lastError: status.lastError,
@@ -78,12 +79,14 @@ function conversationAction(aide: WebService, output: Output, complete: boolean)
   const resources = aide.addresses.resources;
   const address = resources.storage.getByUid<AddressSpec, AddressStatus>(resources.scope, spec.target, spec.target.uid);
   if (!address || address.metadata.name !== spec.target.name || address.metadata.deletionTimestamp || address.status.retiring) return;
-  const endpoint = larkEndpoint(deliveryEndpoint(address));
+  // Every group locator has the same chat ID. Links use the original observation's app, never a guessed sending route.
+  const endpoints = address.spec.type === "group" ? [...address.spec.locators] : [deliveryEndpoint(address)];
+  const endpoint = larkEndpoint(endpoints[0]!);
   if (!endpoint) return;
   const verify = status.phase === "uncertain" || !!status.delivery?.confirmedSeq || !!status.receipt;
   if (!verify && (!complete || status.approval?.decision !== "allowed" || !aide.canShareOutput(output))) return;
 
-  const message = originalMessageLink(aide, spec, endpoint);
+  const message = endpoints.map(value => larkEndpoint(value)).map(chat => chat && originalMessageLink(aide, spec, chat)).find(Boolean);
   if (message) return { url: message, place: "原消息", verify };
   const person = endpoint.receiveIdType === "open_id";
   if (!(person ? /^ou_[a-zA-Z0-9_-]+$/ : /^oc_[a-zA-Z0-9_-]+$/).test(endpoint.receiveId)) return;

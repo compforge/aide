@@ -42,6 +42,7 @@ test("Manual Lark handoff follows the pinned destination and current disclosure 
   const recipient = await person("recipient"), outsider = await person("outsider");
   const endpoint = larkAddress("sender", "oc_group");
   const group = addressRef(aide.addresses.observe(endpoint, [recipient], { type: "group", muted: true }));
+  aide.addresses.observe(larkAddress("observer", "oc_group"), [recipient], { type: "group" });
   const dm = addressRef(aide.addresses.observe(larkPersonAddress("observer", "ou_recipient"), [recipient], { type: "direct", muted: false }));
   const note = await client.create(NOTE_TYPE, { name: "fact", spec: { nature: "semantic", parentRef: resourceRef(topic),
     text: "结论", people: personRefs([recipient]), addresses: addressRefs([]), sensitivity: "L1", visibility: "people" },
@@ -171,7 +172,7 @@ test("Disclosure denial and successful fallback delivery remain separate and bot
   const detail = outputDetail(aide, 'redirected')!;
   assert.equal(detail.conversationAction, undefined);
   assert.equal(detail.text, '原始私密内容'); assert.equal(detail.delivery!.text, '已阻止外发');
-  assert.equal(detail.approval, 'denied'); assert.equal(detail.phase, 'delivered');
+  assert.equal(detail.approval, 'denied'); assert.equal(detail.phase, 'delivered'); assert.equal(detail.deliveredVia, 'web');
   assert.equal(detail.actualAddress!.href, '/addresses?' + new URLSearchParams({ name: actualAddress.name, uid: actualAddress.uid }));
   assert.equal(detail.delivery!.receivers[0]!.ref.uid, 'person-me');
   assert.equal(JSON.parse(JSON.stringify(detail)).delivery.receivers.length, 1);

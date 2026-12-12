@@ -18,6 +18,11 @@ function time(at?: string) {
   return Number.isFinite(Date.parse(at)) ? new Date(at).toLocaleString() : at;
 }
 const statusLabels = { pending: '待投递', sending: '投递中', delivered: '已送达', failed: '投递失败', uncertain: '投递待核对', cancelled: '已取消' };
+function deliveryLabel(output: OutputListView["items"][number]) {
+  if (output.deliveredVia === "web") return "已送达 · Web";
+  if (output.deliveredVia === "lark") return `已送达 · 飞书 · ${output.actualAddress?.label ?? output.address.label}`;
+  return statusLabels[output.phase];
+}
 const approvalLabels = { pending: '待检查', allowed: '允许', denied: '拒绝原内容外发' };
 function localTime(value: string | null) {
   if (!value) return '';
@@ -63,7 +68,7 @@ function renderList(result: OutputListView) {
     if (selected?.id === output.id) link.setAttribute('aria-current', 'page');
     link.append(node('strong', output.preview), node('span', `${output.topic.label} · ${time(output.at)}`, 'muted'),
       node('span', `原定：${output.receivers.map(r => r.label).join('、') || '未指定个人'} → ${output.address.label}`, 'muted'),
-      node('span', `审批：${approvalLabels[output.approval]} · 自动投递：${statusLabels[output.phase]}`, 'muted'));
+      node('span', `审批：${approvalLabels[output.approval]} · 自动投递：${deliveryLabel(output)}`, 'muted'));
     if (output.actualAddress && output.actualAddress.ref.uid !== output.address.ref.uid)
       link.append(node('span', `实际地址：${output.actualAddress.label}`, 'muted'));
     if (output.wait) link.append(node('span', `${output.wait.label} · ${time(output.wait.until)}`, 'muted'));
@@ -170,7 +175,7 @@ function renderDetail(detail: OutputDetailView) {
   for (const id of ['facts', 'intent', 'check', 'delivery', 'provenance']) $('output-' + id).replaceChildren();
   fact('output-facts', '创建时间', time(detail.at));
   fact('output-facts', 'Topic', refNode(detail.topic));
-  fact('output-facts', '自动投递状态', statusLabels[detail.phase]);
+  fact('output-facts', '自动投递状态', deliveryLabel(detail));
   updateMarkdown($('output-text'), webCitationText(detail.text, detail.references));
   renderConversation(detail);
   renderOutputComments(detail);
@@ -183,7 +188,7 @@ function renderDetail(detail: OutputDetailView) {
   fact('output-check', '检查结果', approvalLabels[detail.approval]);
   fact('output-check', '检查时间', detail.approvalDetail && time(detail.approvalDetail.checkedAt));
   fact('output-check', '原因', detail.approvalDetail?.reason);
-  fact('output-delivery', '状态', statusLabels[detail.phase]);
+  fact('output-delivery', '状态', deliveryLabel(detail));
   fact('output-delivery', '累计调用次数', String(detail.attempts));
   const operation = detail.delivery?.operation;
   if (operation) {

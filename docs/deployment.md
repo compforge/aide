@@ -42,6 +42,16 @@ Harness 自己保存原生历史；Pi 及基于 Pi 的领域 Agent 默认使用 
 
 AIDE_CWD 选择执行目录，不移动或清空业务数据。原生会话恢复会核对目录与 scope，改变工作目录后应确认已有会话是否仍可恢复。需要清空数据时显式停服、备份并重建。
 
+## 飞书群从按应用识别切换到按群识别
+
+旧库中有按 appId 区分的飞书群时，在新版本首次启动前运行一次。停服前先排空 Channel 待接纳消息及未决 Output，停服后保留原库和 WAL。使用新版本目录中的 Bun，指定原数据目录、尚不存在的输出目录和机器人 appId。
+
+```sh
+node_modules/.bin/bun scripts/migrate-lark-groups.ts "$AIDE_HOME" "$NEW_HOME" "$BOT_APP_ID"
+```
+
+脚本只生成独立的 resources.sqlite 副本。群与线程按 chatId 和可选 threadId 归并，优先保留机器人对应的 UID。仅本次升级遇到同群禁言设置冲突时取 `muted=false`。单聊保持应用隔离。当前归属和场合引用指向保留对象，历史路由与执行回执保留原 UID。脚本检查索引、摘要、原文和投递记录。检查失败时保留原库并排查冲突。成功后在停服状态替换资源库，原库的 WAL、SHM 随原库移走，其他数据目录保持原位。回滚时配套恢复旧版本和原库。
+
 ## Linux 常驻部署
 
 在服务器上的 checkout 安装依赖，确认 `node --version` 为 22.19+、Pi / Chief 模型和认证已配置，再运行：
