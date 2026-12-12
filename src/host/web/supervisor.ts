@@ -1,4 +1,4 @@
-import { personalExecution } from "../../../plugins/personal/execution/context.ts";
+import { invocationPhase } from "../../channel/view.ts";
 import { resourceJSON } from "../../resource/value.ts";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
@@ -13,10 +13,11 @@ import { webOperations } from "./operations.ts";
 function runtime(aide: WebService, defaultAddress = aide.defaultAddress()): WebSnapshot {
   return {
     health: aide.health(), defaultAddress,
-    active: aide.runtime.executions.listHarnessInvocations("running").map(item => {
-      const { executionId, invocationId, resourceRef, phase, harnessName } = item;
-      const { topicId, inputIds } = personalExecution(item);
-      return { executionId, invocationId, topicId, inputIds, resourceRef, phase, harnessName };
+    // @spec Keep the Host retention window for lazy message reads. Process evidence stays on Host.
+    // @case tests/web-progress.test.ts
+    invocations: aide.invocations().map(item => {
+      const { executionId, invocationId, topicId, inputIds, resourceRef, harnessName } = item;
+      return { executionId, invocationId, topicId, inputIds, resourceRef, harnessName, phase: invocationPhase(item) };
     }),
     approvals: aide.runtime.executions.approvals().map(item => item.request).filter(item => item.status === "pending"),
   };

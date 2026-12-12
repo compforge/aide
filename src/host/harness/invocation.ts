@@ -128,7 +128,7 @@ function snapshotOf(state: InvocationState): HarnessInvocationSnapshot {
         }),
     ...(state.result === undefined
       ? {}
-      : { result: frozenSummary(state.result) }),
+      : { result: state.result }),
     ...(state.cancelled === undefined
       ? {}
       : { cancellation: Object.freeze({ ...state.cancelled.payload }) }),
@@ -235,10 +235,9 @@ export class HarnessInvocations {
     });
   }
 
-  list(phase?: HarnessInvocationPhase): readonly HarnessInvocationSnapshot[] {
+  list(): readonly HarnessInvocationSnapshot[] {
     return Object.freeze(
       [...this.states.values()]
-        .filter(state => !phase || phaseOf(state) === phase)
         .sort((left, right) => left.recorded.seq - right.recorded.seq)
         .map(snapshotOf),
     );
@@ -394,7 +393,8 @@ export class HarnessInvocations {
       case "_aide_invocation_summary": {
         const state = this.states.get(event.payload.invocationId);
         if (!state || state.result || state.cancelled || state.failed) return;
-        state.result = event.payload;
+        // Freeze tool calls once, before the same result is read by successive Web snapshots.
+        state.result = frozenSummary(event.payload);
         state.uncertain = false;
         changed = state;
         break;

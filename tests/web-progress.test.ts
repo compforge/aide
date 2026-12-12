@@ -1,3 +1,4 @@
+import { resourceRef } from "../plugins/personal/input/state.ts";
 import { receiveDomain } from "./address-fixture.ts";
 import { mailView } from "../plugins/personal/stream/writer.ts";
 import { historyBlocks } from "../src/channel/reply-layout.ts";
@@ -154,7 +155,11 @@ test("Web receives scoped progress before final reply, reconnects with a snapsho
   const response = await fetch(base + "/topics/message?" + new URLSearchParams({ topicId: "gate", topicUid: row.lazy!.topicUid, id: row.id, uid: row.lazy!.uid }));
   assert.equal(response.status, 200);
   const detail = await response.json() as TopicView;
-  assert.equal(detail.blocks.find(block => block.id === row.id)!.content, "正在整理重点，请稍候\n\n最终答复");
+  const reply = detail.blocks.find(block => block.id === row.id)!;
+  assert.equal(reply.status, "completed");
+  assert.equal(reply.group_id, row.group_id);
+  assert.equal(detail.blocks.find(block => block.type === "execution" && block.group_id === reply.group_id)?.status, "completed");
+  assert.equal(reply.content, "正在整理重点，请稍候\n\n最终答复");
   assert.equal(detail.blocks.some(block => block.parent_id), false, "Body fetch does not load process detail");
   const processQuery = new URLSearchParams({ topicId: "gate", topicUid: row.lazy!.topicUid, executionId: row.group_id! });
   const processResponse = await fetch(base + "/topics/process?" + processQuery);
@@ -206,6 +211,30 @@ test("Web receives scoped progress before final reply, reconnects with a snapsho
     assert.equal(restored.blocks.filter(b => b.type === "execution" || b.parent_id).length, 0, "Native execution history is not replayed by Aide");
     assert.doesNotMatch(JSON.stringify(topicView(reopened, "gate")), /另一会话/);
   } finally { await reopened.close(); }
+});
+
+test("Web preserves queued and uncertain execution headers through IPC", async t => {
+  const root = mkdtempSync(join(tmpdir(), "aide-web-phases-"));
+  const log = pino({ level: "silent" });
+  const aide = new Aide(root, fakeOptions({ async execute() { return "done"; } }, root), log);
+  let web: Awaited<ReturnType<typeof startWeb>> | undefined;
+  t.after(async () => { await web?.close(); await aide.close(); rmSync(root, { recursive: true, force: true }); });
+  await aide.start();
+  const gate = resourceRef(aide.topics.resource("gate")!);
+  const phases = ["queued", "uncertain"] as const;
+  aide.invocations = () => phases.map(phase => ({
+    pluginInstanceId: "personal", verb: "harness" as const, harnessName: "chief", topicId: "gate",
+    resourceRef: gate, invocationId: "turn-" + phase, executionId: "run-" + phase, phase,
+  }));
+  web = await startWeb(aide, { home: root, host: "127.0.0.1", port: 0, marks: aide.persons.marks, usage: false, larkApps: [] }, log);
+  const response = await fetch(`http://127.0.0.1:${web.port}/topics/history?topicId=gate`);
+  const view = await response.json() as TopicView;
+  assert.equal(view.meta.activity?.phase, "queued");
+  for (const phase of phases) {
+    const header = view.blocks.find(b => b.id === "execution:turn-" + phase);
+    assert.equal(header?.status, phase);
+    assert.equal(header?.group_id, "run-" + phase);
+  }
 });
 
 test("Web finishes every subscriber when a shared Topic projection fails", async t => {

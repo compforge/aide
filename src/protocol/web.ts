@@ -19,10 +19,10 @@ export interface WebResult {
   filename?: string;
 }
 
-export type LiveInvocation = Pick<ReturnType<ChannelService["invocations"]>[number],
+type WebInvocation = Pick<ReturnType<ChannelService["invocations"]>[number],
   "executionId" | "invocationId" | "topicId" | "inputIds" | "resourceRef" | "phase" | "harnessName">;
 export interface WebSnapshot {
-  active: LiveInvocation[];
+  invocations: WebInvocation[];
   approvals: Approval[];
   health: { status: "ok" | "unavailable"; unavailablePlugins: string[] };
   defaultAddress: AddressRef;

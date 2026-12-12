@@ -6,7 +6,7 @@ import { InvocationExecutor, type InvocationExecutorOptions } from "../controlle
 import type { ApprovalResult } from "../approval/types.ts";
 import { HarnessActivity, RECENT_INVOCATIONS } from "../harness/activity.ts";
 import { emptyHarnessState, type HarnessState } from "../harness/state.ts";
-import type { HarnessInvocationPhase, ScheduledHarnessInvocation } from "../harness/invocation.ts";
+import type { ScheduledHarnessInvocation } from "../harness/invocation.ts";
 import { HarnessCalls, type HarnessExecution, type HarnessRequest } from "../harness/calls.ts";
 import type { ExecutionScope } from "../../protocol/verbs.ts";
 import { acquireWriterLock, releaseWriterLock } from "../store/lease.ts";
@@ -148,7 +148,7 @@ export class ExecutionService implements HarnessExecution {
     }
     await Promise.all(closing);
   }
-  listHarnessInvocations(phase?: HarnessInvocationPhase) { return this.backend?.calls.listHarnessInvocations(phase) ?? []; }
+  listHarnessInvocations() { return this.backend?.calls.listHarnessInvocations() ?? []; }
   cancelHarnessInvocation(id?: string) { return this.backend?.calls.cancelHarnessInvocation(id) ?? false; }
   failExecution(id: string, error: string) { this.backend?.calls.failExecution(id, error); }
   private enqueue(request: ScheduledHarnessInvocation) {

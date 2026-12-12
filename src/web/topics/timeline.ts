@@ -103,8 +103,8 @@ export function createTimeline(topicId: string | null, signal: AbortSignal) {
       const activity = view.meta.activity, area = $('activity');
       const executions = view.blocks.filter(b => b.type === 'execution');
       area.hidden = !activity;
+      const active = executions.filter(b => b.status === 'running' || b.status === 'queued' || b.status === 'uncertain');
       if (activity) {
-        const active = executions.filter(b => b.status === 'running' || b.status === 'queued');
         const header = element('div', undefined, 'activity-heading');
         header.append(element('span', 'Aide · ' + executionLabel(activity.phase) + (activity.queued ? ` · ${activity.queued} 条待处理` : '')));
         for (const run of active) if (run.group_id) header.append(processButton(run.group_id, '当前执行'));
@@ -114,7 +114,7 @@ export function createTimeline(topicId: string | null, signal: AbortSignal) {
         area.dataset.phase = activity.phase;
       }
       // A completed execution without an Output still has a visible status and process entry.
-      for (const run of executions) if (run.status !== 'running' && run.status !== 'queued' && !messages.some(b => b.type === 'message' && b.group_id === run.group_id)) {
+      for (const run of executions) if (!active.includes(run) && !messages.some(b => b.type === 'message' && b.group_id === run.group_id)) {
         const status = element('div', undefined, 'execution-status');
         status.append(element('span', `Aide · ${executionLabel(run.status)}${executionDuration(run)}`));
         if (run.group_id) status.append(processButton(run.group_id, '执行记录'));

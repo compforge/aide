@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -16,7 +16,8 @@ import { fakeOptions } from "./fake-harness.ts";
 test("Web reads independently, commits through Host and recovers on the same port", { timeout: 30000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-web-child-"));
   const log = pino({ level: "silent" });
-  const usageStore = new UsageStore(join(home, "usage.sqlite"));
+  const usagePath = join(home, "usage.sqlite");
+  const usageStore = new UsageStore(usagePath);
   const aide = new Aide(home, { ...fakeOptions({ async execute() { return "done"; } }, home), usageStore }, log);
   let web: Awaited<ReturnType<typeof startWeb>> | undefined;
   t.after(async () => {
@@ -28,10 +29,23 @@ test("Web reads independently, commits through Host and recovers on the same por
   await aide.start();
   const gate = aide.topics.resource("gate")!;
   const target = { kind: "Topic", id: "gate", uid: gate.metadata.uid };
+  // A writer opening the file again would reset its permissions to 0600.
+  chmodSync(usagePath, 0o400);
   web = await startWeb(aide, { home, host: "127.0.0.1", port: 0, larkApps: [],
     marks: aide.persons.marks, usage: true, fsToken: "fixture" }, log);
   assert.notEqual(web.pid, process.pid);
   const base = "http://127.0.0.1:" + web.port;
+  assert.equal(statSync(usagePath).mode & 0o777, 0o400);
+  // Commit after Web opened its reader so a stale or empty snapshot cannot pass.
+  const entry = { type: "usage" as const, id: "warm", parentId: null, timestamp: new Date().toISOString(),
+    kind: "cache_warm", provider: "test", model: "route-model",
+    usage: { input: 1, output: 0, cacheRead: 4, cacheWrite: 0, totalTokens: 5,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } };
+  usageStore.record("route:test", "session-1", entry);
+  const report = await (await fetch(base + "/usage/report?role=route")).json();
+  assert.equal(report.roles.find((r: { role: string }) => r.role === "route").total, 5);
+  const calls = await (await fetch(base + "/usage/calls?role=route&id=session-1")).json();
+  assert.equal(calls.total, 1);
   const post = (text: string) => fetch(base + "/comments", { method: "POST",
     headers: { "content-type": "application/json", "idempotency-key": "stable" },
     body: JSON.stringify({ target, text }) });
@@ -84,5 +98,9 @@ test("Web reads independently, commits through Host and recovers on the same por
   }
   assert.ok(web.pid && web.pid !== pid);
   assert.deepEqual(await (await post("hello")).json(), result);
+  const thread = await (await fetch(base + "/comments?" + new URLSearchParams(target))).json();
+  assert.equal(thread.length, 1);
+  assert.equal(thread[0].id, result.commentId);
+  assert.equal(thread[0].text, "hello");
   assert.equal(aide.topics.inputStore.list().length, 0);
 });
