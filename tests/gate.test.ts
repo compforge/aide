@@ -44,7 +44,7 @@ test("Gate is persistent, global root with isolated domain Chiefs, outside navig
   assert.deepEqual(browseTopics(aide.topics, { selectedId: "gate" }).items.map(t => t.id), ["domain"]);
   assert.equal(browseTopics(aide.topics, { selectedId: "gate" }).path.length, 0);
   assert.ok(!routePreview(aide.personal.store).some(t => t.uid === gate.metadata.uid));
-  for (const index of ["root", "weaveRoot", "weavePending", "weaveReviewed"]) {
+  for (const index of ["root", "weaveRoot"]) {
     assert.ok(!(await resources.page(TOPIC_TYPE, { limit: 20, matchIndex: { name: index, value: "root" } })).items.some(t => t.metadata.uid === gate.metadata.uid));
   }
   const { parentRef: _parent, ...detached } = domain.spec;

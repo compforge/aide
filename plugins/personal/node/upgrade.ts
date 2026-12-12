@@ -1,5 +1,5 @@
 import type { PluginResourceStore } from "../../../src/host/plugin/resource/store.ts";
-import { appendComment, commentLifetime, type Comment, type CommentTarget } from "./comment.ts";
+import { appendComment, commentId, commentsFor, commentLifetime, type Comment, type CommentTarget } from "./comment.ts";
 import { targets } from "./targets.ts";
 import { resourceRef } from "../input/state.ts";
 import type { ResourceStorage } from "../../../src/host/resource/storage.ts";
@@ -57,7 +57,7 @@ export function upgradeNodeMoves(storage: ResourceStorage): number {
 type LegacyPlacement = { kind: CommentTarget["kind"]; uid: string; dispatchedAt?: string; dueAt?: string;
   reason: string; fingerprint: string };
 type Advice = { kind: CommentTarget["kind"]; uid: string; at: string; key: string; text: string;
-  note?: { name: string; version: string } };
+  reviewVersion?: string; note?: { name: string; version: string } };
 
 /** @spec Remove obsolete fields before strict decoding. Persist the handoff across a crash during index preparation.
  * @link docs/personal/comment.md
@@ -68,6 +68,8 @@ export function stageNodeAdvice(storage: ResourceStorage) {
     const rows = storage.db.prepare(`SELECT key,data FROM resources WHERE scope='personal'
       AND kind IN ('aide.dev/Topic','aide.dev/Person','aide.dev/Note','aide.dev/Task','aide.dev/Routine','aide.dev/Ongoing')
       AND (json_type(data,'$.object.status.weaveReview') IS NOT NULL
+        OR json_type(data,'$.object.status.move.reviewedAt') IS NOT NULL
+        OR json_type(data,'$.object.status.move.reviewedVersion') IS NOT NULL
         OR json_type(data,'$.object.status.placements') IS NOT NULL OR json_type(data,'$.object.status.move.request') IS NOT NULL
         OR json_type(data,'$.object.status.move.requestAt') IS NOT NULL OR json_type(data,'$.object.status.pendingSummary') IS NOT NULL
         OR json_type(data,'$.object.status.maintenanceChecks.placement_review') IS NOT NULL)`).all();
@@ -82,15 +84,13 @@ export function stageNodeAdvice(storage: ResourceStorage) {
       const stored = JSON.parse(String(row.data));
       const { metadata, status, kind } = stored.object;
       const uid = metadata.uid;
-      const review = status.weaveReview;
-      if (kind === "Topic" && review && status.move) {
-        if (review.at >= status.move.since) {
-          status.move.reviewedAt = review.at;
-          status.move.reviewedVersion = review.version;
-        }
-        if (review.reason && review.reason !== status.move.reason)
-          stage({ kind, uid, at: review.at, key: "weave:" + review.version, text: review.reason });
+      const review = status.weaveReview ?? { at: status.move?.reviewedAt, version: status.move?.reviewedVersion };
+      if (kind === "Topic" && review.at && review.version && status.move && review.at >= status.move.since) {
+        if (!stored.object.spec.default) stage({ kind, uid, at: review.at, key: "keep:" + review.version,
+          text: review.reason ?? "复核后保留当前挂靠。", reviewVersion: review.version });
       }
+      delete status.move?.reviewedAt;
+      delete status.move?.reviewedVersion;
       delete status.weaveReview;
       const pending = status.pendingSummary;
       if (kind === "Person" && pending) for (const note of pending.notes) {
@@ -126,8 +126,10 @@ export function importNodeAdvice(store: PluginResourceStore) {
       if (!owner || Date.parse(a.at) <= Date.now() - commentLifetime) continue;
       const note = a.note && store.find<NoteResource["spec"], NoteResource["status"]>(NOTE_TYPE, a.note.name);
       if (a.note && (!note || note.metadata.deletionTimestamp || note.status.retired || noteVersion(note) !== a.note.version)) continue;
+      if (a.reviewVersion && commentsFor(store, a.uid).some(c => c.at === a.at && c.targetVersion === a.reviewVersion
+          && c.author.kind === "agent" && c.author.role === "Weave" && c.purpose === "move" && c.id === commentId(a.uid, c.author, a.key))) continue;
       const draft: Omit<Comment, "id" | "at"> = { author: { kind: "legacy" }, text: a.text.slice(0, 2000),
-        purpose: a.note ? "summary" : "move",
+        purpose: a.note ? "summary" : "move", ...(a.reviewVersion && { targetVersion: a.reviewVersion }),
         ...(a.note && note && { evidence: { uid: note.metadata.uid, version: a.note.version } }) };
       if (appendComment(store, resourceRef(owner), a.key, draft, a.at)) count++;
     }

@@ -1,13 +1,12 @@
 import type { PluginResourceStore } from "../../../src/host/plugin/resource/store.ts";
 import { appendComment } from "../node/comment.ts";
-import { attachment } from "../node/move.ts";
 import { isDomainTopic } from "../topic/boundary.ts";
 import { ensureGateTopic } from "../topic/root.ts";
 import { changedTree } from "../topic/model.ts";
 import { readProcessingOwner } from "../topic/scope.ts";
 import { prepareSummary } from "../note/summary.ts";
 import { readNotes } from "../note/query.ts";
-import { commitStatus, statusPatch } from "../status.ts";
+import { commitStatus } from "../status.ts";
 import { separationCoolingDown } from "./config.ts";
 import { randomUUID } from "node:crypto";
 import type { ResourceClient } from "@compforge/aide-plugin";
@@ -97,8 +96,7 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
         const revised = !moved && reason !== resource.status.move?.reason;
         return { operation: "replace" as const, resource, spec: resource.spec,
           status: { ...resource.status, move: moved ? move : revised ? {
-            ...move, reviewedAt: at, reviewedVersion: candidateVersion({ ...resource, status: { ...resource.status, move } }),
-            reviewedContentVersion: versions.get(resource.metadata.uid),
+            ...move, reviewedContentVersion: versions.get(resource.metadata.uid),
           } : resource.status.move,
             ...(moved && { reviewCheckedAt: null, idleReviewCount: 0, idleReviewReset: null, idleSince: at, ...changedTree(resource.status, at),
               organization: { at, actorUid: weave.metadata.uid, reviewedVersion: versions.get(resource.metadata.uid),
@@ -106,7 +104,7 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
       }),
       ...(group.parent && !changes.length && children.some((child, index) => child.status.move?.reason !== group.topics[index]!.reason) ? [{
         operation: "patchStatus" as const, resource: parent, patch: { move: {
-          ...parent.status.move!, reviewedAt: at, reviewedVersion: candidateVersion(parent), reviewedContentVersion: versions.get(parent.metadata.uid),
+          ...parent.status.move!, reviewedContentVersion: versions.get(parent.metadata.uid),
         } },
       }] : []),
       ...(group.parent !== null && changes.length ? [{
@@ -137,18 +135,13 @@ export function keepDomain(resources: PluginResourceStore, active: () => WeaveRe
     if (topic && weave.status.review?.kind === "domains" && !isDomainTopic(topic)) throw new Error("Confirm only domain Topics in a domain review");
     if (!topic || topic.metadata.deletionTimestamp || !topic.status.move?.parentRef || topic.spec.default || candidateVersion(topic) !== version || (weave.status.review?.kind === "placement" && weave.status.review.candidateVersion && weave.status.review.candidateVersion !== version))
       throw new Error("Weave candidate changed; review the current domain");
-    const at = new Date().toISOString();
-    if (reason !== undefined) {
-      const executionId = weave.status.execution?.id;
-      if (!executionId) throw new Error("Comment requires a live Weave execution");
-      appendComment(resources, resourceRef(topic), "keep:" + version, {
-        author: { kind: "agent", role: weave.kind, uid: weave.metadata.uid, executionId },
-        purpose: "move", targetVersion: version, text: reason,
-      }, at);
-    }
-    const move = { ...attachment(topic.status.move), reviewedAt: at, reviewedVersion: version };
-    resources.replace(TOPIC_TYPE, topic.metadata.name, topic.spec, statusPatch(topic, { move }),
-      { expectedUid: uid, expectedResourceVersion: topic.metadata.resourceVersion });
+    const executionId = weave.status.execution?.id;
+    if (!executionId) throw new Error("Comment requires a live Weave execution");
+    const at = new Date(Date.now()).toISOString();
+    appendComment(resources, resourceRef(topic), "keep:" + version, {
+      author: { kind: "agent", role: weave.kind, uid: weave.metadata.uid, executionId },
+      purpose: "move", targetVersion: version, text: reason ?? "复核后保留当前挂靠。",
+    }, at);
     return { uid, version, at };
   });
 }

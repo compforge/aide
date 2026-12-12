@@ -1,5 +1,5 @@
 import { attachment } from "../node/move.ts";
-import { concentrated, type CommentPressure } from "../node/comment.ts";
+import { commentId, commentLifetime, concentrated, type Comment, type CommentPressure } from "../node/comment.ts";
 import { separationCoolingDown } from "./config.ts";
 import { createHash } from "node:crypto";
 import { fsNameSegment } from "@compforge/aide-plugin";
@@ -16,16 +16,26 @@ function domainEntry(topic: TopicResource, qualify: boolean, path?: string) {
 
 const PLACEMENT_REVIEW_DELAY_MS = 2 * 60 * 60_000;
 
-/** @spec Every edge becomes eligible after two hours. Only a review of the current evidence at or after that deadline clears it.
+/** @spec Only keep_domain records a review. Ordinary comment_node advice never restarts the clock.
  * @link docs/personal/weave.md#扫描与触发
  * @case tests/weave.test.ts
  */
-export function placementReviewDueAt(topic: TopicResource): string | undefined {
+export function lastPlacementReview(topic: TopicResource, comments: readonly Comment[], now: number) {
+  const since = topic.status.move?.since;
+  if (!since) return;
+  return comments.findLast(c => c.purpose === "move" && c.targetVersion && c.at >= since
+    && Date.parse(c.at) <= now && Date.parse(c.at) > now - commentLifetime
+    && (c.author.kind === "legacy" || c.author.kind === "agent" && c.author.role === "Weave")
+    && c.id === commentId(topic.metadata.uid, c.author, "keep:" + c.targetVersion));
+}
+
+export function placementReviewDueAt(topic: TopicResource, lastReview?: Comment): string | undefined {
   const move = topic.status.move;
   if (!move?.since || topic.metadata.deletionTimestamp) return;
   const due = Date.parse(move.since) + PLACEMENT_REVIEW_DELAY_MS;
-  if (!move.reviewedAt || Date.parse(move.reviewedAt) < due) return new Date(due).toISOString();
-  if (move.reviewedVersion !== candidateVersion(topic)) return move.reviewedAt;
+  if (!lastReview) return new Date(due).toISOString();
+  if (lastReview.targetVersion !== candidateVersion(topic)) return new Date(Math.max(due, Date.parse(lastReview.at))).toISOString();
+  return new Date(Math.max(Date.parse(move.since), Date.parse(lastReview.at)) + PLACEMENT_REVIEW_DELAY_MS).toISOString();
 }
 export interface PlacementCandidate {
   topic: TopicResource;
@@ -38,9 +48,9 @@ export interface PlacementCandidate {
  * @link docs/personal/comment.md#复核紧急度
  * @case tests/weave.test.ts
  */
-export function placementCandidate(topic: TopicResource, now: number, interval: number, comments?: CommentPressure): PlacementCandidate | undefined {
+export function placementCandidate(topic: TopicResource, now: number, interval: number, comments?: CommentPressure, lastReview?: Comment): PlacementCandidate | undefined {
   if (topic.metadata.deletionTimestamp || topic.spec.default || !topic.status.move || separationCoolingDown(topic, now)) return;
-  const periodic = placementReviewDueAt(topic);
+  const periodic = placementReviewDueAt(topic, lastReview);
   const since = [comments?.since, periodic].filter((at): at is string => !!at && Date.parse(at) <= now).sort()[0];
   if (!since) return;
   const age = now - Date.parse(since);
@@ -50,8 +60,8 @@ export function placementCandidate(topic: TopicResource, now: number, interval: 
 }
 
 export function selectPlacement(topics: readonly TopicResource[], now: number, interval: number,
-  pressures: ReadonlyMap<string, CommentPressure> = new Map()) {
-  const candidates = topics.map(topic => placementCandidate(topic, now, interval, pressures.get(topic.metadata.uid))).filter(c => !!c);
+  pressures: ReadonlyMap<string, CommentPressure> = new Map(), reviews: ReadonlyMap<string, Comment> = new Map()) {
+  const candidates = topics.map(topic => placementCandidate(topic, now, interval, pressures.get(topic.metadata.uid), reviews.get(topic.metadata.uid))).filter(c => !!c);
   const rank = { high: 0, normal: 1, low: 2 };
   return candidates.sort((a, b) => rank[a.priority] - rank[b.priority] || a.since.localeCompare(b.since)
     || (b.comments?.count ?? 0) - (a.comments?.count ?? 0) || a.topic.metadata.uid.localeCompare(b.topic.metadata.uid))[0];

@@ -44,17 +44,17 @@ spec 为空对象；enabled、maxDomains、检查间隔、候选批量等策略�
 
 ### Status
 
-agent / execution 保存本轮原生会话与执行；nextAt / lastRunAt 保存检查计划与最近启动时间；Topic 的 `status.move.reviewedVersion` 和 `reviewedAt` 记录本次复核的候选版本和时间。修改挂靠理由时，`reviewedContentVersion` 用于校验读取时的 Topic 和 Note 内容。候选版本包含视图契约，旧的检查结果不能替代当前主题事实。
+agent / execution 保存本轮原生会话与执行，nextAt / lastRunAt 保存检查计划与最近启动时间。复核时间和已检查的候选版本都取自当前挂靠以来最近一条 `keep_domain` 评论，分别读取 `at` 和 `targetVersion`。修改挂靠理由时，`reviewedContentVersion` 用于校验读取时的 Topic 和 Note 内容。候选版本包含视图契约，旧的检查结果不能替代当前主题事实。
 
 ## Reconciler
 
 ### 职责与策略
 
-Weave Agent 判断关联价值，Controller 负责有界候选、扫描覆盖和调用预算；分组只调整关系，不冻结执行或搬迁数据。周期整理和 maxDomains 软数量目标共同决定检查时机；未检查主题优先，其后按最久检查时间安排，静默本身不证明相关。
+Weave Agent 判断关联价值，Controller 负责有界候选、扫描覆盖和调用预算；分组只调整关系，不冻结执行或搬迁数据。周期整理和 maxDomains 软数量目标共同决定检查时机；优先检查未复核的领域，按页轮转已确认的领域，静默本身不证明相关。
 
-每轮使用新的原生会话，当前知识来自 Topic CRD，各主题的复核进度随当前挂靠保存在 `Topic.status.move`；上轮会话只保留为执行证据，不承接下一批判断，避免历史压缩把旧规则和过期目录固化成约束。失败后的下一批同样读取当前资源，已生效的父子关系参与候选筛选。
+每轮使用新的原生会话，当前知识来自 Topic CRD，各主题的复核进度由当前挂靠和评论共同记录；上轮会话只保留为执行证据，不承接下一批判断，避免历史压缩把旧规则和过期目录固化成约束。失败后的下一批同样读取当前资源，已生效的父子关系参与候选筛选。
 
-每轮通过 weaveRoot 索引读取至多 maxDomains+1 个 domain Topic 判断压力，通过 weavePending 有序索引读取至多 40 个候选；需要压力复查时再取至多 batchSize 个最久已检查的 domain Topic。keep_domain 逐项确认已判断的候选，按 reviewVersion 校验；未判断的候选继续参与选单，旧版本回执不会覆盖并发产生的新认识。调度不全量遍历目录。maxDomains 上限为 999，与单页 1000 上限一致。
+每轮通过 `weaveRoot` 索引读取至多 `maxDomains + 1` 个领域判断压力。超过软目标时，通过同一索引按页轮转，每轮最多比较 40 个领域及其复核评论。页内先选没有复核记录的领域，再选候选版本已变化的领域，最后选版本未变但已到复查时间的领域。`keep_domain` 提交时校验 `reviewVersion`，防止旧判断覆盖新认识。`maxDomains` 上限为 999，与单页 1000 上限一致。
 
 本轮上下文的 domainCount 在 domainCountExact 为 false 时仅为下界，pendingCount 仅为本页可处理数，candidates 是实际展示集，每项带有可直接打开的 `/topics/<name>` 路径。一条待检查候选也可以查找批外已有 domain Topic 并挂入其中，已有子节点的 domain Topic 可以继续组织。检查结果绑定候选视图契约与 Topic 认识版本；契约改变时，旧结果失效一次，存量主题重新获得检查机会。批次结束时，实际提交的 keep_domain 回执与 group_topics 的父子关系分别记录决策。超过软目标时，已检查且未变化的 domain Topic 在 reviewIntervalMs 后重新获得检查机会；近期独立的子树保留 15 分钟观察期，归组时读取其拆分原因。已有父主题仍可继续接纳相关 domain Topic。
 
@@ -65,18 +65,18 @@ Weave Agent 判断关联价值，Controller 负责有界候选、扫描覆盖和
 
 Reconcile 默认每 5 分钟扫描一次，有两类复核。
 
-- **挂靠复核（`placement`）**。Gate 是唯一没有父节点的 Topic。其余 Topic 共用一个按 `move.since` 计算的到期索引，挂靠满两小时即可入选，包括挂在 Gate 下的 Domain。Default 固定挂在 Gate 下，由控制器直接核对并记录，不交给 Agent 归组。
+- **挂靠复核（`placement`）**。Gate 是唯一没有父节点的 Topic。其余 Topic 共用一个按 `move.since` 计算的到期索引，挂靠满两小时即可入选，包括挂在 Gate 下的 Domain。Topic 写入时校验 Default 固定挂在 Gate 下，扫描时跳过它。
 - **领域归组（`domains`）**。Domain 数量超过 `maxDomains`（默认 20）时，额外比较现有领域。优先读取未复核的 Domain，每轮默认最多展示 12 个候选。额外扫描的间隔至少为 `min(30000, intervalMs)`，保留原定的挂靠扫描时间。
 
 例如 Gate 下只有 A、B 两个领域时，A 到期就可以触发比较。若 A、B 共享长期职责，Weave 可以新建共同领域 C，把 A、B 连同各自子树挂到 C 下，C 挂在 Gate 下。
 
-每轮检查最多 `batchSize` 个到期挂靠及最近 32 个有评论的 Topic。只统计当前挂靠以来、上次 `move.reviewedAt` 之后的普通评论和 `purpose=move` 评论。逐条排除 Weave 自己发的评论，其他作者的意见仍参与计算。复核时先用 `read_node` 查看正文和意见，按职责与证据判断。详见[评论紧急度](comment.md#复核紧急度)。
+每轮按挂靠时间轮转一页，最多检查 `batchSize` 个挂靠以及最近 32 个有评论的 Topic。复核记录存放在评论中，按页轮转可避免刚复核的老挂靠一直占据首页。只统计当前挂靠以来、最近一次确认之后的普通评论和 `purpose=move` 评论。逐条排除 Weave 自己发的评论，其他作者的意见仍参与计算。复核时先用 `read_node` 查看正文和意见，按职责与证据判断。详见[评论紧急度](comment.md#复核紧急度)。
 
 普通评论从 Low 起。挂靠满两小时或收到明确归属建议时直接进入 Normal。等待起点取最早的有效信号。每等待一个 `reviewIntervalMs`（默认一小时）升一档，最高 High。累计至少 3 条且最近一个间隔仍有新增时可直接到 High。候选依次按档位、等待时间、评论数和 UID 排序。仅剩 Low 时继续等待。每轮最多提交一个挂靠候选。
 
-确认保留时，`keep_domain` 更新复核时间和候选版本，保持 `move.since` 和 `move.reason` 不变。有助于后续判断的理由可以随 `reason` 一起提交，作为共享的 `move` 评论保存。换父后从新 `move.since` 重新计时。域数量超标时，挂靠复核后优先给域归组一轮。Chief Organize 负责同一域内的改挂。
+确认保留时，`keep_domain` 只写一条带有候选版本的共享 `move` 评论，Topic 本身保持不变。评论可附上判断理由，省略时记录简短确认。普通 `comment_node` 建议不算复核。保留原挂靠时 `move.since` 和 `move.reason` 不变。换父后从新 `move.since` 重新计时。域数量超标时，挂靠复核后优先给域归组一轮。Chief Organize 负责同一域内的改挂。
 
-两小时到期前的提前检查保留到期复核机会。到期后复核过的挂靠不因时间单独重复入选。摘要、名称、归属或组织依据改变后，按上次复核时间重新排队。单独修改 Note 或刷新 `lastInputAt` 不改变候选版本。复核意见与进度也不改变 Topic 的内容版本。字符预算截掉或执行中断时未确认的候选留给后续扫描。
+挂靠复核从 `move.since` 与最近一次复核评论时间的较晚者起算，满两小时再次入选。复核评论过期或被挤出最近 20 条后，按挂靠时间计算。摘要、名称或组织依据改变后，已挂靠满两小时的 Topic 可以提前重新入选。单独修改 Note 或刷新 `lastInputAt` 不改变候选版本。复核意见与进度也不改变 Topic 的内容版本。字符预算截掉或执行中断时未确认的候选留给后续扫描。
 
 ## Agent
 
