@@ -2,7 +2,8 @@ import { summaryText } from "../../plugins/personal/note/summary.ts";
 import { notes } from "../../plugins/personal/note/query.ts";
 import { isRootTopicRef } from "../../plugins/personal/topic/boundary.ts";
 import { weavePolicy } from "../../plugins/personal/weave/config.ts";
-import { candidateVersion } from "../../plugins/personal/weave/candidates.ts";
+import { commentsFor } from "../../plugins/personal/node/comment.ts";
+import { candidateVersion, lastPlacementReview } from "../../plugins/personal/weave/candidates.ts";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -123,9 +124,12 @@ export async function replay(snapshot: Snapshot, options: ReplayOptions,
       const topics = aide.topics.list();
       const domains = topics.filter(t => !t.default && isRootTopicRef(t.parentRef)).map(t => aide.topics.resource(t.id)!);
       const weave = await resources.get<Record<string, never>, WeaveStatus>({ ...WEAVE_TYPE, name: "global", namespace: "v1" });
+      const now = Date.now();
+      const reviews = options.weave && domains.length > policy.maxDomains ? domains.map(t =>
+        lastPlacementReview(t, commentsFor(aide.topics.resources, t.metadata.uid, now), now)?.targetVersion) : [];
       const quiet = done && !topics.some(t => aide.topics.resource(t.id)?.status.execution)
-        && (!options.weave || (weave && !weave.status.execution && (domains.length <= policy.maxDomains || domains.every(t => t.status.move?.reviewedVersion === candidateVersion(t)))));
-      const fingerprint = JSON.stringify([topics, inputs.map(i => i.status), domains.map(t => t.status.move?.reviewedVersion), weave?.status.execution]);
+        && (!options.weave || (weave && !weave.status.execution && reviews.every((version, i) => version === candidateVersion(domains[i]!))));
+      const fingerprint = JSON.stringify([topics, inputs.map(i => i.status), reviews, weave?.status.execution]);
       if (!quiet || fingerprint !== last) stableSince = clock.now();
       if (quiet && clock.now() - stableSince >= settleMs) return;
       last = fingerprint;

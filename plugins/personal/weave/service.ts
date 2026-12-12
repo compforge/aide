@@ -1,13 +1,12 @@
 import type { PluginResourceStore } from "../../../src/host/plugin/resource/store.ts";
 import { appendComment } from "../node/comment.ts";
-import { attachment } from "../node/move.ts";
 import { isDomainTopic } from "../topic/boundary.ts";
 import { ensureGateTopic } from "../topic/root.ts";
 import { changedTree } from "../topic/model.ts";
 import { readProcessingOwner } from "../topic/scope.ts";
 import { prepareSummary } from "../note/summary.ts";
 import { readNotes } from "../note/query.ts";
-import { commitStatus, statusPatch } from "../status.ts";
+import { commitStatus } from "../status.ts";
 import { separationCoolingDown } from "./config.ts";
 import { randomUUID } from "node:crypto";
 import type { ResourceClient } from "@compforge/aide-plugin";
@@ -97,8 +96,7 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
         const revised = !moved && reason !== resource.status.move?.reason;
         return { operation: "replace" as const, resource, spec: resource.spec,
           status: { ...resource.status, move: moved ? move : revised ? {
-            ...move, reviewedVersion: candidateVersion({ ...resource, status: { ...resource.status, move } }),
-            reviewedContentVersion: versions.get(resource.metadata.uid),
+            ...move, reviewedContentVersion: versions.get(resource.metadata.uid),
           } : resource.status.move,
             ...(moved && { reviewCheckedAt: null, idleReviewCount: 0, idleReviewReset: null, idleSince: at, ...changedTree(resource.status, at),
               organization: { at, actorUid: weave.metadata.uid, reviewedVersion: versions.get(resource.metadata.uid),
@@ -106,7 +104,7 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
       }),
       ...(group.parent && !changes.length && children.some((child, index) => child.status.move?.reason !== group.topics[index]!.reason) ? [{
         operation: "patchStatus" as const, resource: parent, patch: { move: {
-          ...parent.status.move!, reviewedVersion: candidateVersion(parent), reviewedContentVersion: versions.get(parent.metadata.uid),
+          ...parent.status.move!, reviewedContentVersion: versions.get(parent.metadata.uid),
         } },
       }] : []),
       ...(group.parent !== null && changes.length ? [{
@@ -144,9 +142,6 @@ export function keepDomain(resources: PluginResourceStore, active: () => WeaveRe
       author: { kind: "agent", role: weave.kind, uid: weave.metadata.uid, executionId },
       purpose: "move", targetVersion: version, text: reason ?? "复核后保留当前挂靠。",
     }, at);
-    const move = { ...attachment(topic.status.move), reviewedVersion: version };
-    resources.replace(TOPIC_TYPE, topic.metadata.name, topic.spec, statusPatch(topic, { move }),
-      { expectedUid: uid, expectedResourceVersion: topic.metadata.resourceVersion });
     return { uid, version, at };
   });
 }

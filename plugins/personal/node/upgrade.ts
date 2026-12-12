@@ -69,6 +69,7 @@ export function stageNodeAdvice(storage: ResourceStorage) {
       AND kind IN ('aide.dev/Topic','aide.dev/Person','aide.dev/Note','aide.dev/Task','aide.dev/Routine','aide.dev/Ongoing')
       AND (json_type(data,'$.object.status.weaveReview') IS NOT NULL
         OR json_type(data,'$.object.status.move.reviewedAt') IS NOT NULL
+        OR json_type(data,'$.object.status.move.reviewedVersion') IS NOT NULL
         OR json_type(data,'$.object.status.placements') IS NOT NULL OR json_type(data,'$.object.status.move.request') IS NOT NULL
         OR json_type(data,'$.object.status.move.requestAt') IS NOT NULL OR json_type(data,'$.object.status.pendingSummary') IS NOT NULL
         OR json_type(data,'$.object.status.maintenanceChecks.placement_review') IS NOT NULL)`).all();
@@ -85,11 +86,11 @@ export function stageNodeAdvice(storage: ResourceStorage) {
       const uid = metadata.uid;
       const review = status.weaveReview ?? { at: status.move?.reviewedAt, version: status.move?.reviewedVersion };
       if (kind === "Topic" && review.at && review.version && status.move && review.at >= status.move.since) {
-        status.move.reviewedVersion = review.version;
         if (!stored.object.spec.default) stage({ kind, uid, at: review.at, key: "keep:" + review.version,
           text: review.reason ?? "复核后保留当前挂靠。", reviewVersion: review.version });
       }
       delete status.move?.reviewedAt;
+      delete status.move?.reviewedVersion;
       delete status.weaveReview;
       const pending = status.pendingSummary;
       if (kind === "Person" && pending) for (const note of pending.notes) {

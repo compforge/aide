@@ -1,8 +1,7 @@
-import { commentPressure, readCommentFields, recentDiscussions, type CommentPressure } from "../node/comment.ts";
+import { commentPressure, readCommentFields, recentDiscussions, type Comment, type CommentPressure } from "../node/comment.ts";
 import { fsNameSegment } from "@compforge/aide-plugin";
 import { isDomainTopic } from "../topic/boundary.ts";
 import { readSummary } from "../note/summary.ts";
-import { attachment } from "../node/move.ts";
 import { patchStatus } from "../status.ts";
 import { candidateVersion, candidatePage, lastPlacementReview, placementReviewDueAt, selectPlacement } from "./candidates.ts";
 import type { PluginContext, ReconcileContext } from "@compforge/aide-plugin";
@@ -68,7 +67,7 @@ export function registerWeave(context: PluginContext) {
       // Placement checks use the regular slot. Domain pressure can also use an earlier wake.
       const topics = new Map<string, TopicResource>();
       const pressures = new Map<string, CommentPressure>();
-      const reviews = new Map<string, string>();
+      const reviews = new Map<string, Comment>();
       if (!(remaining > 0)) {
         const due = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: policy.batchSize,
           matchIndex: { name: "weavePlacementDue", value: "topic" }, consistency: "live", continue: placementCursor });
@@ -78,11 +77,8 @@ export function registerWeave(context: PluginContext) {
             placementCursor = "";
             break;
           }
+          // The Topic validator pins Default to Gate. No agent decision or receipt is needed.
           if (!t.spec.default) topics.set(t.metadata.uid, t);
-          else if (isDomainTopic(t)) {
-            // Default's fixed parent only needs a deterministic check per version.
-            await patchStatus(context.resources, t, { move: { ...attachment(t.status.move!), reviewedVersion: candidateVersion(t) } });
-          }
         }
         const discussions = await recentDiscussions(context.resources, "Topic", now);
         const recent = new Map(discussions.map(thread => [thread.metadata.owner!.uid, thread.status.items]));
@@ -99,7 +95,7 @@ export function registerWeave(context: PluginContext) {
           const since = t.status.move!.since;
           const feedback = items.filter(c => (!since || c.at >= since)
             && !(c.author.kind === "agent" && c.author.role === WEAVE_TYPE.kind));
-          const pressure = commentPressure(feedback, lastReview, "move", now);
+          const pressure = commentPressure(feedback, lastReview?.at, "move", now);
           if (pressure) pressures.set(uid, pressure);
         }
       }
@@ -107,22 +103,22 @@ export function registerWeave(context: PluginContext) {
       let target = candidate && candidate.priority !== "low" ? candidate.topic : undefined;
       const pending: TopicResource[] = [];
       if (aboveTarget && (!target || initial.status.review?.kind === "placement")) {
-        const candidates = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
-          limit: 40, matchIndex: { name: "weavePending", value: "root" } });
-        pending.push(...candidates.items.filter(t => !separationCoolingDown(t)));
-        if (pending.length < policy.batchSize) {
-          const reviewed = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
-            limit: policy.batchSize, matchIndex: { name: "weaveReviewed", value: "root" },
-            consistency: "live", continue: domainCursor });
-          domainCursor = reviewed.metadata.continue;
-          for (const t of reviewed.items) {
-            if (separationCoolingDown(t)) continue;
-            const uid = t.metadata.uid;
-            const last = topics.has(uid) ? reviews.get(uid)
-              : lastPlacementReview(t, (await readCommentFields(context.resources, uid)).comments ?? [], now);
-            if (!last || Date.parse(last) + policy.reviewIntervalMs <= now) pending.push(t);
-          }
+        const page = !domains.metadata.continue && domains.items.length <= 40 ? domains
+          : await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
+            limit: 40, matchIndex: { name: "weaveRoot", value: "root" }, consistency: "live", continue: domainCursor });
+        domainCursor = page.metadata.continue;
+        const changed: TopicResource[] = [];
+        const overdue: TopicResource[] = [];
+        for (const topic of page.items) {
+          if (separationCoolingDown(topic, now)) continue;
+          const uid = topic.metadata.uid;
+          const last = topics.has(uid) ? reviews.get(uid)
+            : lastPlacementReview(topic, (await readCommentFields(context.resources, uid)).comments ?? [], now);
+          if (!last) pending.push(topic);
+          else if (last.targetVersion !== candidateVersion(topic)) changed.push(topic);
+          else if (Date.parse(last.at) + policy.reviewIntervalMs <= now) overdue.push(topic);
         }
+        pending.push(...changed, ...overdue);
       }
       if (pending.length) target = undefined;
       else if (target) {

@@ -166,8 +166,7 @@ test("Weave can clarify an edge without resetting its age or changing ownership"
   const edit = { uid: child.metadata.uid, parentUid, reason: "Release readiness is tracked here" };
   const revised = await moveTopic(f.resources, f.root(), edit);
   const edge = { ...child.status.move, reason: edit.reason };
-  assert.ok(revised.status.move?.reviewedVersion);
-  assert.equal(revised.status.move.reviewedContentVersion, understandingVersion(child));
+  assert.equal(revised.status.move?.reviewedContentVersion, understandingVersion(child));
   assert.deepEqual(revised.status.organization, child.status.organization);
   assert.equal((await moveTopic(f.resources, f.root(), edit)).metadata.resourceVersion, revised.metadata.resourceVersion);
   const dir = new NodeDirectory(f.aide.personal.store, "domain", f.root());
@@ -440,7 +439,7 @@ test("legacy current edges and pending placement requests migrate once without i
   assert.equal(migrated.spec.parentRef, undefined);
   assert.equal(migrated.status.parent, undefined);
   assert.equal(migrated.status.weaveReview, undefined);
-  assert.deepEqual(migrated.status.move, { parentRef: owner, since: at, reason: "Historical edge", reviewedVersion: "snapshot" });
+  assert.deepEqual(migrated.status.move, { parentRef: owner, since: at, reason: "Historical edge" });
   assert.equal(migrated.metadata.generation, 4);
   const refreshed = await f.resources.get<TopicResource["spec"], TopicResource["status"]>(resourceRef(topic));
   assert.equal(refreshed!.status.move!.parentRef.uid, f.root().metadata.uid);
