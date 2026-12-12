@@ -1,16 +1,18 @@
 import { isRootTopicRef } from "../topic/boundary.ts";
 import { inputIdentity } from "./identity.ts";
 import { resourceRef, type Input } from "./state.ts";
-import type { TopicResource } from "../topic/model.ts";
+import { GATE_TOPIC_ID, type TopicResource } from "../topic/model.ts";
 import { inputClassification } from "../disclosure.ts";
-import { InputAttention, type InputSpec } from "./model.ts";
+import { InputAttention, type InputSpec, type InputStatus } from "./model.ts";
 
-/** @spec Only Me's one-to-one conversation with Aide enters Gate. Group mentions and Source observations stay in domains.
- * @link docs/personal/topic.md
+/** @spec On the Web, an explicit non-Gate Topic receives its own messages. Previously accepted Gate Inputs retain their first receiver.
+ * @link docs/personal/route.md
  * @case tests/gate.test.ts
  */
-export function isGateInput(input: Pick<InputSpec, "origin" | "originId" | "relation" | "observation">): boolean {
-  return input.origin === "channel" && (input.originId === "web"
+export function isGateInput(input: Pick<InputSpec, "origin" | "originId" | "relation" | "observation" | "topicId">,
+  initialTopic?: InputStatus["initialTopic"]): boolean {
+  return input.origin === "channel" && (
+    input.originId === "web" && (!input.topicId || input.topicId === GATE_TOPIC_ID || isRootTopicRef(initialTopic))
     || input.relation === "sent" && input.originId === "lark" && input.observation?.chatType === "p2p");
 }
 
@@ -18,7 +20,7 @@ export function isGateInput(input: Pick<InputSpec, "origin" | "originId" | "rela
 export function gateDelegation(input: Input): InputSpec["handoff"] {
   if (input.spec.handoff) return input.spec.handoff;
   const gate = input.status.initialTopic;
-  if (!gate || !isRootTopicRef(gate) || !input.status.topic || input.status.topic.uid === gate.uid || !isGateInput(input.spec)) return;
+  if (!gate || !isRootTopicRef(gate) || !input.status.topic || input.status.topic.uid === gate.uid || !isGateInput(input.spec, gate)) return;
   return { gate, requestId: input.metadata.name, sourceInput: resourceRef(input) };
 }
 

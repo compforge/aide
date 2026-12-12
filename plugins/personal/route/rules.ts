@@ -23,7 +23,7 @@ import { ensureSourceTopic } from "../topic/tree.ts";
 export async function routeByRules(context: RoutingContext, original: RoutingInput): Promise<boolean> {
   const input = (await context.resources.get<InputSpec, InputStatus>({ ...INPUT_TYPE, ...original.metadata }))!;
   if (routed(input)) return true;
-  if (isGateInput(input.spec)) {
+  if (isGateInput(input.spec, input.status.initialTopic)) {
     const gate = await ensureGateTopic(context.resources);
     if (!input.status.topic) await patchStatus(context.resources, input, { initialTopic: resourceRef(gate), topic: resourceRef(gate) });
     if (await routeGateMention(context, input, gate)) return true;
@@ -78,6 +78,6 @@ export async function routeByRules(context: RoutingContext, original: RoutingInp
 
 /** @spec Unmatched inputs always have a durable fallback; an observed address is never adopted as its reply address. */
 export async function defaultDestination(context: RoutingContext, input?: RoutingInput): Promise<Destination> {
-  const topic = input && isGateInput(input.spec) ? await ensureGateTopic(context.resources) : await ensureDefaultTopic(context.resources);
+  const topic = input && isGateInput(input.spec, input.status.initialTopic) ? await ensureGateTopic(context.resources) : await ensureDefaultTopic(context.resources);
   return { name: topic.metadata.name, uid: topic.metadata.uid };
 }

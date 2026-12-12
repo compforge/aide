@@ -54,7 +54,7 @@ Note 按最近更新时间倒序展示当前笔记，可按 semantic、procedura
 
 Work 合并展示 Task、Routine 和 Ongoing，默认查看进行中的工作，可按类型和状态筛选。综合列表按创建时间倒序；查看进行中的 Ongoing 时按下次核实时间升序，无时间的排在最后。Work 卡片提供评论入口，收尾后仍可追加意见。Chief 关闭后，可在已结束的 Work 中查看结论。Gate 名下的 Routine 提供「调整」入口，把修改要求和所选 Routine ID 作为一条 Input 发给 Gate。
 
-Gate 与 Topic 使用相同的对话组件。主对话直接显示 Input 和正式 Output 正文；消息 ID、来源证据与诊断链接收在“消息详情”。问题、执行失败和投递异常保持可见，原生权限 Approval 仍在独立区域处理。执行完成与送达是独立状态。
+Gate 与 Topic 使用相同的对话组件。在 Topic 页发送后留在当前会话，Input 直接归到所选 Topic。主对话直接显示 Input 和正式 Output 正文；消息 ID、来源证据与诊断链接收在“消息详情”。问题、执行失败和投递异常保持可见，原生权限 Approval 仍在独立区域处理。执行完成与送达是独立状态。
 
 “查看过程”打开页面共用的右侧面板，默认关闭。桌面正文与过程分别滚动；窄屏过程占满视口，可关闭或按 Escape 返回。面板按 invocation 展示执行状态、耗时、思考摘要、执行说明和工具步骤，工具参数与结果按需展开，单步文本最多 16000 字符。切换另一条回复才切换过程；新消息、流式更新和执行结束不会抢走当前选择或重置展开状态。
 
@@ -161,14 +161,14 @@ Web 页面与 HTTP 调用共用服务入口。提交消息后先返回持久化�
 ```sh
 curl -s http://127.0.0.1:7433/messages \
   -H 'content-type: application/json' \
-  -d '{"id":"msg-1","sessionId":"me","text":"读取当前项目 README，告诉我如何启动"}'
+  -d '{"id":"msg-1","topicId":"my-topic","text":"读取当前项目 README，告诉我如何启动"}'
 
 curl -s 'http://127.0.0.1:7433/topics'
-curl -s 'http://127.0.0.1:7433/messages?topicId=me'
-curl -s 'http://127.0.0.1:7433/work?topicId=me'
+curl -s 'http://127.0.0.1:7433/messages?topicId=my-topic'
+curl -s 'http://127.0.0.1:7433/work?topicId=my-topic'
 ```
 
-POST `/messages` 返回 `{ inputId, at }`，标识已持久化的输入。GET `/messages` 只返回 Aide 回复与通知，`after=<message-id>` 使用输出消息的 ID 增量读取；输入和处理状态通过会话 SSE 投影展示。重投同一入站消息使用相同 id；用户回答或核对后的业务重试使用新的 id。接收回执不表示执行完成。
+POST `/messages` 把消息提交到指定的 Topic。Gate 页通过 POST `/gate/messages` 进入全局对话。提交返回 `{ inputId, at }`，标识已持久化的输入。GET `/messages` 只返回 Aide 回复与通知，`after=<message-id>` 使用输出消息的 ID 增量读取；输入和处理状态通过会话 SSE 投影展示。重投同一入站消息使用相同 id；用户回答或核对后的业务重试使用新的 id。接收回执不表示执行完成。
 
 已配置事件触发 Routine 后，可提交对应事件：
 

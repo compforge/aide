@@ -373,10 +373,10 @@ test("Bound Channels preserve distinct input identities and rebuild user/source 
   await seedInput(store, "observation", { topicId: "inbox", origin: "source", originId: SOURCES.environments.id, text: "部署镜像已变化" },
     { phase: "done", result: { summary: "Not relevant" } });
   assert.equal(aide.outputs().length, 2, "Only the two replies are stored as Messages");
-  assert.equal(store.inputs("gate").length, 1);
-  assert.equal(store.inputs("inbox").length, 2);
+  assert.equal(store.inputs("gate").length, 0);
+  assert.equal(store.inputs("inbox").length, 3);
   const before = topicView(aide, "inbox");
-  assert.equal(before.blocks.filter((block) => block.type === "input").length, 2);
+  assert.equal(before.blocks.filter((block) => block.type === "input").length, 3);
   await aide.close(); aide = new Aide(root, options, pino({ level: "silent" }));
   const bodies = (v: TopicView) => v.blocks.filter(b => b.type === "input" || b.type === "message").map(({ status, ...b }) => b);
   assert.deepEqual(bodies(topicView(aide, "inbox")), bodies(before));
