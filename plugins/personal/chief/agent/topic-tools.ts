@@ -1,6 +1,6 @@
+import { commentFields } from "../../node/comment.ts";
 import { moveOngoing } from "../../ongoing/service.ts";
-import { requestPlacement } from "../../topic/placement.ts";
-import { directoryTools } from "../../node/tools.ts";
+import { commentTool, directoryTools } from "../../node/tools.ts";
 import { readTopicMaterialCounts } from "../../topic/material-counts.ts";
 import { snapshotResult } from "../../messages.ts";
 import { chiefInputs } from "../inputs.ts";
@@ -34,14 +34,8 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
     return result(resource);
   };
   return [...directoryTools(store, "domain", active).map(t => ({ ...t, inputOrigins: INPUT_ORIGINS })),
+    { ...commentTool(store, active, "domain"), inputOrigins: INPUT_ORIGINS },
     ...noteTools(store, active, log, origin),
-    tool({ name: "request_organization", inputOrigins: ["aide:curate", "aide:organize"], label: "Request placement review",
-      description: "Request a placement review. Weave considers a Topic for cross-domain placement; Chief Organize considers other objects. For a Topic pass its UID, otherwise use its resource id. Cite a business Input or retained Topic Note id in this domain. Optionally suggest a destination by name.",
-      parameters: Type.Object({ kind: Type.Union([Type.Literal("Topic"), Type.Literal("Input"), Type.Literal("Note"), Type.Literal("Task"), Type.Literal("Routine"), Type.Literal("Ongoing")]),
-        id: Type.String(), evidenceId: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }), target: Type.Optional(Type.String({ maxLength: 200 })) }),
-      async execute(_id, args) { const placement = await requestPlacement(store, active(), args);
-        log?.info({ uid: placement.uid, ownerUid: placement.ownerUid, fingerprint: placement.fingerprint }, "Chief requested placement review");
-        return result(placement); } }),
     tool({ name: "release_topic", inputOrigins: ["aide:curate"], label: "Allow Topic reclamation", description: "Explicitly allow capacity reclamation of a Topic whose current knowledge is dispensable or safely retained elsewhere. Read this Topic first and supply its reclamationVersion and reason. Does not delete now. New knowledge invalidates the decision. Default, busy Topics and live dependencies remain protected.",
       parameters: Type.Object({ uid: Type.Optional(Type.String()), version: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }) }),
       async execute(_id, args) {
@@ -83,7 +77,7 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
         const root = active(), topic = await readTopicInScope(store.client, root, uid);
         if (!topic) throw new Error("Topic is outside this root");
         const text = JSON.stringify({ ...topic.spec, ...await readTopicMaterialCounts(store.client, topic), persons: topicPersons(store, topic), conditions: topic.status.conditions, ...ownerSummary(store.resources, topic), notes: noteDirectory(store.resources.storage, topic.metadata.uid), organization: topic.status.organization });
-        return snapshotResult({ kind: "topic", uid: topic.metadata.uid, version: contentVersion(topic) }, { ref: resourceRef(topic), uid: topic.metadata.uid, version: contentVersion(topic), reclamationVersion: reclamationVersion(topic, store.resources), understandingVersion: understandingVersion(topic, notes(store.resources, topic.metadata.uid, "subject")),
+        return snapshotResult({ kind: "topic", uid: topic.metadata.uid, version: contentVersion(topic) }, { ...commentFields(store.resources, topic.metadata.uid, offset), ref: resourceRef(topic), uid: topic.metadata.uid, version: contentVersion(topic), reclamationVersion: reclamationVersion(topic, store.resources), understandingVersion: understandingVersion(topic, notes(store.resources, topic.metadata.uid, "subject")),
           text: text.slice(offset, offset + 8000), nextOffset: offset + 8000 < text.length ? offset + 8000 : null });
       } },
   ];

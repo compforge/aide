@@ -81,7 +81,7 @@ export async function summaryDemands(context: PluginContext, root: TopicResource
       try {
         await context.resources.commit([
           { operation: "create", type: INPUT_TYPE, name, spec: { origin, originId: "personal.topic", originRef: topic, topicId: root.spec.id, attention: InputAttention.Normal,
-            text: instructions + " Owner: " + JSON.stringify(target) + ". Parts: " + JSON.stringify(parts),
+            text: "Read the owner and consider its comments alongside the evidence. " + instructions + " Owner: " + JSON.stringify(target) + ". Parts: " + JSON.stringify(parts),
             observation: { trigger, summaryOwner: target, summaryRevision: revision, notes: parts, checkedAt: at, candidateSince: observedAt } },
             status: { topic, route: { completedAt: at, result: { topics: [topic], reason: trigger } }, assess: { topic } } },
           { operation: "patchStatus", resource: owner, patch: { summaryDemandSeen: revision }, options: { resourceVersion: owner.metadata.resourceVersion } },

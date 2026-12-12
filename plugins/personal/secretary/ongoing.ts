@@ -1,3 +1,4 @@
+import { readCommentFields, commentPressure, concentrated } from "../node/comment.ts";
 import type { PluginContext, Watch } from "@compforge/aide-plugin";
 import type { TopicResource } from "../topic/model.ts";
 import { INPUT_TYPE, InputAttention, type InputSpec, type InputStatus } from "../input/model.ts";
@@ -30,7 +31,7 @@ export async function ongoingCandidate(context: PluginContext, matter: OngoingRe
     const deliveredAt = prior?.status.assess?.completedAt;
     const nextCheckAt = prior ? deliveredAt && nextCheckAfterDelivery(matter, prior, deliveredAt) : nextCheckAfterRetention(matter);
     if (nextCheckAt) {
-      await commitStatus(context.resources, [{ operation: "patchStatus", resource: matter, patch: { followupInputId: undefined, nextCheckAt } }]);
+      await commitStatus(context.resources, [{ operation: "patchStatus", resource: matter, patch: { followupInputId: undefined, nextCheckAt, ...(deliveredAt && { lastCheckAt: deliveredAt }) } }]);
       return { requeueAfterMs: 1 };
     }
   }
@@ -43,13 +44,20 @@ export async function ongoingCandidate(context: PluginContext, matter: OngoingRe
   if (delay > 0) return { requeueAfterMs: Math.min(delay, 2_147_483_647) };
   const root = await readProcessingOwner(context.resources, matter.status.move!.parentRef);
   if (!root || !isDomainTopic(root) || expectedRootUid && expectedRootUid !== root.metadata.uid) return;
+  const { comments } = await readCommentFields(context.resources, matter.metadata.uid);
+  const after = [matter.status.updatedAt, matter.status.lastCheckAt].sort().filter(Boolean).at(-1);
+  const pressure = commentPressure(comments ?? [], after, undefined, now);
+  const interval = policy.review.idleSeconds * 1000;
+  const attention = pressure && (concentrated(pressure, now, interval) || now - Date.parse(pressure.since) >= 2 * interval)
+    ? InputAttention.High : InputAttention.Normal;
   const instructions = `Read Ongoing ${matter.metadata.name} and verify current evidence before acting. ${materials.length ? `Read newly attached Inputs: ${materials.map(i => i.metadata.name).join(", ")}. ` : ""} Read the current question from the Ongoing.`;
   const dispatch = async () => tryCreateMaintenanceInput(context, root, dueAt, await maintenanceAgenda(context.resources, [], policy),
     "aide:followup", materials.length ? "work_input" : matter.spec.question ? "question_due" : "ongoing_check_due",
-    { ongoing: matter, materials, instructions, cooldownSeconds: policy.capacityCooldownSeconds }, policy, requestId);
+    { ongoing: matter, materials, instructions, cooldownSeconds: policy.capacityCooldownSeconds }, policy, requestId, attention);
   const arrivals = materials.map(i => i.status.handle![matter.metadata.uid]!.assignedAt);
   if (checkDue) arrivals.push(scheduled!);
-  return { candidate: { attention: InputAttention.Normal, createdAt: arrivals.sort()[0]!, dispatch }, requeueAfterMs: Math.max(1, policy.capacityCooldownSeconds * 1000) };
+  if (pressure) arrivals.push(pressure.since);
+  return { candidate: { attention, createdAt: arrivals.sort()[0]!, dispatch }, requeueAfterMs: Math.max(1, policy.capacityCooldownSeconds * 1000) };
 }
 
 /** Ongoing changes only wake the responsible root. Root timers cover deadlines and missed notifications. */

@@ -88,7 +88,7 @@ test("Manual Lark handoff follows the pinned destination and current disclosure 
   assert.deepEqual(outputDetail(aide, "foreign")!.conversationAction, { ...foreign, verify: true });
 });
 
-test("Output comments reach Chief with Me's feedback and the original body, once per Web submission", async t => {
+test("Output feedback stays on the exact node without dispatching to Chief", async t => {
   const prompts: string[] = [];
   const { aide, store, topic, create } = await setup(t, undefined, prompts);
   const output = create("reviewed", "周五上午九点开会"), other = create("other");
@@ -106,21 +106,17 @@ test("Output comments reach Chief with Me's feedback and the original body, once
   const feedback = "我周五上午不约会，下次建议下午";
   const [first, retry] = await Promise.all([post(feedback), post(feedback)]);
   assert.equal(first.status, 200); assert.equal(retry.status, 200);
-  const { inputId } = await first.json() as { inputId: string };
-  assert.deepEqual(await retry.json(), { inputId });
+  const { commentId } = await first.json() as { commentId: string };
+  assert.ok(commentId);
+  assert.deepEqual(await retry.json(), { commentId });
   assert.equal((await post("另一条意见")).status, 409);
   await aide.settled();
-  const input = aide.topics.inputStore.get(inputId)!;
-  assert.equal(input.spec.origin, "comment");
-  assert.equal(input.spec.originRef?.kind, "Output");
-  assert.equal(input.spec.originRef?.uid, output.metadata.uid);
-  assert.equal(input.spec.text, feedback);
-  assert.deepEqual(aide.addresses.endpoint(input.spec.source!), webAddress("gate"));
-  assert.ok(input.spec.sender); assert.equal(input.spec.relation, "sent");
-  assert.equal(input.status.topic?.uid, topic.metadata.uid);
-  assert.ok(input.status.assess?.completedAt, "Chief received the Input");
-  assert.ok(prompts.some(prompt => prompt.includes(feedback) && prompt.includes("周五上午九点开会")));
-  assert.deepEqual(outputDetail(aide, "reviewed")!.comments, [{ inputId, uid: input.metadata.uid, text: feedback, at: input.metadata.creationTimestamp }]);
+  assert.ok(!aide.topics.inputStore.list().some(i => i.spec.origin === "comment"));
+  assert.ok(!prompts.some(prompt => prompt.includes(feedback)));
+  const [comment] = outputDetail(aide, "reviewed")!.comments;
+  assert.equal(comment?.id, commentId);
+  assert.equal(comment?.author.kind, "person");
+  assert.equal(comment?.text, feedback);
   assert.deepEqual(outputDetail(aide, "other")!.comments, []);
   assert.deepEqual(store.get("reviewed"), before);
   assert.equal((await post("这次的长度合适", "two")).status, 200);
@@ -130,9 +126,7 @@ test("Output comments reach Chief with Me's feedback and the original body, once
     content: { kind: "text", text: "之前的回复" } });
   const fallback = await aide.comment({ kind: "Output", id: "historical", uid: historical.metadata.uid }, "这是旧主题的意见", "again");
   assert.ok(fallback);
-  const oldFeedback = aide.topics.inputStore.get(fallback.inputId)!;
-  assert.equal(oldFeedback.status.topic?.uid, aide.topics.resource("gate")!.metadata.uid);
-  assert.equal(oldFeedback.spec.originRef?.uid, historical.metadata.uid);
+  assert.equal(outputDetail(aide, "historical")!.comments[0]?.id, fallback.commentId);
 });
 
 test("Outputs filter before stable pagination and browsing never refreshes retention", async t => {

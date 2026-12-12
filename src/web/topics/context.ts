@@ -1,3 +1,4 @@
+import { commentButton } from "../shared/comments.ts";
 import { renderNoteClassification } from "../shared/note-classification.ts";
 import type { topicSummary, browseTopicNotes } from "../../api/topic.ts";
 import { request } from "../shared/http.ts";
@@ -46,6 +47,8 @@ export function createTopicContextPanel(topicId: string | null, signal: AbortSig
     updateMarkdown(summary, text || "尚未形成话题摘要。");
     summary.classList.toggle("muted", !text);
     renderNoteClassification(summary, context.summaryNote);
+    summary.querySelector(".node-comment")?.remove();
+    if (topicId && context.uid) summary.append(commentButton("Topic", { id: topicId, uid: context.uid }, topicId));
   }
   /** @spec Poll the selected Note page; failed navigation preserves the displayed page and retries the requested page. */
   function renderRecent(result: ReturnType<typeof browseTopicNotes>) {
@@ -71,6 +74,7 @@ export function createTopicContextPanel(topicId: string | null, signal: AbortSig
       updateMarkdown(content, entry.text);
       item.append(element("h3", (entry.nameMissing ? "[未命名] " : "") + (entry.name ?? "未命名笔记")), time, content);
       renderNoteClassification(item, entry);
+      item.append(commentButton("Note", entry, entry.name ?? "笔记"));
       recent.append(item);
     }
   }

@@ -58,6 +58,8 @@ Chief 结合原始 Input、Topic 中的已有认识、未完成的 Work 和授�
 
 各角色通过持久资源协作。运行时确认单条 Input 或 Batch 进入 Chief 上下文后保存投递回执。Task 和 Routine 的受托 Agent 通过 `report_work` 确认实际办理的材料。需要对外沟通时，`say` 创建 Output，投递器保存发送结果。[输入回执](input.md#路由投递与办理) · [执行机制](../harness/README.md#agent-的使用方式与持续职责)
 
+**意见表达权与对象修改权分离。** 按 [Node Comment](comment.md)，人和 Agent 可以对其他领域负责的对象提出意见，由负责处理该对象的 Agent 判断是否采纳。Secretary 和 Weave 在正常选单时参考评论评估紧急度。
+
 ## 认识与沉淀
 
 Chief 办理 Input 时可以先记下普通 Note 草稿，保留证据、适用范围与不确定性。后续维护按需触发，各项职责可以独立执行。

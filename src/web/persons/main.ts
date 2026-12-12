@@ -1,3 +1,4 @@
+import { commentButton } from "../shared/comments.ts";
 import { renderNoteClassification } from "../shared/note-classification.ts";
 import './style.css';
 import { renderDelivery, readDelivery, deliveryDirty, disableDelivery } from './delivery.ts';
@@ -115,6 +116,8 @@ function renderSummary() {
   $('person-summary-read').innerHTML = renderMarkdown(text || '尚未积累认识。');
   $('person-summary-read').classList.toggle('muted', !text);
   renderNoteClassification($('person-summary-read'), selected.summaryNote);
+  $("person-summary-read").querySelector(".node-comment")?.remove();
+  $("person-summary-read").append(commentButton("Person", { id: selected.metadata.name, uid: selected.metadata.uid }, selected.spec.name));
   $<HTMLTextAreaElement>('person-summary').value = text;
 }
 function setSummaryEditing(editing: boolean) {

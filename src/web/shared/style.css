@@ -53,3 +53,13 @@ button:disabled { opacity: .5; cursor: wait; } button:focus-visible, textarea:fo
 
 /* Classification belongs to the Note body and stays at its lower left. */
 .note-classification { display: block; margin-top: 10px; color: #68776c; font-size: 12px; line-height: 1.5; font-weight: 400; text-align: left; }
+
+.node-comments { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); border: 1px solid #d8dfd5; border-radius: 12px; padding: 20px; color: #20342b; overflow-wrap: anywhere; }
+.node-comments::backdrop { background: rgb(21 37 26 / 35%); }
+.node-comments form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.node-comments h2, .node-comments p { margin: 0; }
+.node-comments textarea { width: 100%; resize: vertical; }
+.node-comments form > div:last-child { display: flex; justify-content: flex-end; gap: 8px; }
+.comment-history { max-height: 35vh; overflow: auto; }
+.comment-history article { border-bottom: 1px solid #d8dfd5; margin-bottom: 8px; }
+.comment-history p { margin: 4px 0 8px; white-space: pre-wrap; }

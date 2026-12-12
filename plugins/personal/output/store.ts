@@ -1,3 +1,4 @@
+import { CommentsDefinition } from "../node/comment.ts";
 import { isChannelAddress, larkEndpoint } from "../../../src/channel/address.ts";
 import { outputFilePreview, outputPreviewAnnotation } from "./view.ts";
 import { StreamStore } from "../../../src/host/stream/store.ts";
@@ -45,7 +46,7 @@ export class OutputStore {
   constructor(home: string, private readonly validateTarget: (target: Address) => void = assertChannelDelivery) {
     this.storage = ResourceStorage.open(home);
     this.streams = new StreamStore(home, "personal");
-    this.storage.register("personal", [OutputDefinition]);
+    this.storage.register("personal", [OutputDefinition, CommentsDefinition]);
     this.resources = new PluginResourceStore({ home: this.storage.home, pluginInstanceId: "personal" });
     this.storage.db.exec(`CREATE INDEX IF NOT EXISTS output_topic ON resources(json_extract(data,'$.object.spec.topic.uid')) WHERE kind='aide.dev/Output';
       CREATE INDEX IF NOT EXISTS output_execution ON resources(json_extract(data,'$.object.spec.executionId')) WHERE kind='aide.dev/Output';`);

@@ -48,9 +48,3 @@ main.gate-main { display: flex; max-width: 1440px; }
 .summary-icon { position: relative; flex: none; color: #496651; }
 .summary-icon svg { width: 1.05em; height: 1.05em; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .summary-icon:is(:hover, :focus)::after { content: attr(data-tooltip); position: absolute; z-index: 1; top: 100%; left: 0; width: max-content; max-width: min(16rem, 75vw); padding: 4px 8px; border-radius: 4px; background: #294634; color: white; font-size: .8rem; overflow-wrap: anywhere; }
-
-#ongoing-supplement textarea[hidden], #ongoing-comments-list[hidden] { display: none; }
-#ongoing-comments-list { max-height: 35vh; overflow: auto; }
-#ongoing-comments-list:empty { display: none; }
-#ongoing-comments-list article { border-bottom: 1px solid #d8dfd5; margin-bottom: 8px; }
-#ongoing-comments-list p { margin: 4px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }

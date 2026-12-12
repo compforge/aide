@@ -3,7 +3,7 @@ import { INPUT_TYPE, type InputSpec, type InputStatus } from "../../plugins/pers
 import { larkEndpoint } from "../channel/address.ts";
 import { deliveryEndpoint } from "../../plugins/personal/address/locator.ts";
 import { mailProcess } from "../channel/mail.ts";
-import { commentsFor } from "../../plugins/personal/input/comment.ts";
+import { commentsFor } from "../../plugins/personal/node/comment.ts";
 import { mailView } from "../../plugins/personal/stream/writer.ts";
 import type { ResourceRef, Resource } from "@compforge/aide-plugin";
 import type { WebService } from "./service.ts";
@@ -102,7 +102,7 @@ export function outputDetail(aide: WebService, id: string, uid?: string) {
   if (!output || output.metadata.deletionTimestamp || (uid !== undefined && uid !== output.metadata.uid)) return;
   const { spec, status } = output;
   const raw = mailView(store, output), actual = status.delivery?.stream.uid === spec.stream.uid ? raw : mailView(store, output, true);
-  const comments = commentsFor(aide.topics.inputStore, { kind: "Output", id, uid: output.metadata.uid });
+  const comments = commentsFor(aide.topics.resources, output.metadata.uid);
   return { ...summary(aide, output, actual), comments, conversationAction: conversationAction(aide, output, raw.phase === "completed" && !!raw.text.trim()), text: raw.text, think: raw.think, process: mailProcess(raw), stream: { ref: spec.stream, ...raw }, target: spec.target, approvalDetail: status.approval,
     delivery: status.delivery && { ...status.delivery, text: actual.text, think: actual.think, process: mailProcess(actual), streamStatus: actual, receivers: [...status.delivery.receivers].map(ref => reference(aide, ref)) },
     receipt: status.receipt, work: spec.work && reference(aide, spec.work), purpose: spec.purpose, producer: spec.producer ? reference(aide, spec.producer) : spec.executionId || spec.createdBy ? reference(aide, spec.topic) : undefined, executionId: spec.executionId,

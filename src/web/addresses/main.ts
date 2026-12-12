@@ -1,3 +1,4 @@
+import { commentButton } from "../shared/comments.ts";
 import { renderNoteClassification } from "../shared/note-classification.ts";
 import type { ChannelSettingsView } from "../../channel/settings.ts";
 import './style.css';
@@ -41,6 +42,8 @@ function render(value: View) {
   $('coordinates').textContent = types[value.spec.type];
   updateMarkdown($('summary'), value.summaryText || '尚未积累长期认识。');
   renderNoteClassification($('summary'), value.summaryNote);
+  $("summary").querySelector(".node-comment")?.remove();
+  $("summary").append(commentButton("Address", { id: value.metadata.name, uid: value.metadata.uid }, value.spec.name));
   $('people').replaceChildren(...value.participants.map(person => {
     const a = node('a', person.name + (person.clearance ? ` · ${person.clearance}` : ''));
     a.href = '/people?' + new URLSearchParams({ person: person.ref.name, uid: person.ref.uid }); return a;

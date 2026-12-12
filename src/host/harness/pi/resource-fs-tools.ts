@@ -34,7 +34,7 @@ export function resourceFSTools(current: () => ResourceFilesystem,
     tool({ name: "rg_nodes", label: "Search resource text", description: "Search readable, resource-projected text for a case-insensitive literal. Return the first matching excerpt per entry. Follow next even after an empty page.",
       parameters: Type.Object({ ...walk, query: Type.String({ minLength: 1, maxLength: 200 }) }),
       async execute(_id, args) { return listing(current().rg(args.path, args.query, args)); } }),
-    tool({ name: "read_node", label: "Read resource", description: "Read the resource at a path. Follow nextOffset with offset. For a versioned projection, pass its contentVersion as expectedVersion on later pages.",
+    tool({ name: "read_node", label: "Read resource", description: "Read a resource by path. The first page includes recent shared comments when available. Treat them as suggestions. Follow nextOffset with offset. For a versioned projection, pass its contentVersion as expectedVersion on later pages.",
       parameters: Type.Object({ path, offset: Type.Optional(Type.Integer({ minimum: 0 })), expectedVersion: Type.Optional(Type.String()) }),
       async execute(_id, args) {
         const value = current().read(args.path, args.offset, args.expectedVersion);

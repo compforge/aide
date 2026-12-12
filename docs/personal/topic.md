@@ -57,7 +57,7 @@ Chief Organize 整理域内材料并调整域内子 Topic 的父节点。Weave �
 
 ## CRD
 
-`aide.dev/v1alpha5 Topic` 有独立 ID 和 UID。Topic、Note、Task、Routine、Ongoing 的 `spec.parentRef` 记录首次挂靠，历史数据仅在首次归属可证实时回填。`status.move.parentRef` 指向当前父节点，直接子节点由索引反查。`since` 由系统在首次挂靠或换父时记录，修订 `reason` 保留原时间。组件可以通过 `request` 和 `requestAt` 提交一条待复核的文字建议。FS 的 `stat` 和 `read` 在父节点可见时返回 `move`。系统以保留 ID `gate` 创建并复用根节点。[Topic 模型](../../plugins/personal/topic/model.ts)
+`aide.dev/v1alpha5 Topic` 有独立 ID 和 UID。Topic、Note、Task、Routine、Ongoing 的 `spec.parentRef` 记录首次挂靠，历史数据仅在首次归属可证实时回填。`status.move.parentRef` 指向当前父节点，直接子节点由索引反查。`since` 由系统在首次挂靠或换父时记录，修订 `reason` 保留原时间。参与者通过 [Comment](comment.md) 提交 `purpose=move` 的归属建议。FS 的 `stat` 和 `read` 在父节点可见时返回 `move`。系统以保留 ID `gate` 创建并复用根节点。[Topic 模型](../../plugins/personal/topic/model.ts)
 
 ## Aide FS 中的 Personal 目录
 

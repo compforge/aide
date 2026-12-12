@@ -78,11 +78,9 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
         const { reason } = group.topics[index]!;
         const moved = resource.status.move?.parentRef.uid !== parent.metadata.uid;
         const move = { parentRef: resourceRef(parent), since: resource.status.move?.since, reason };
-        const requested = resource.status.placements?.[resource.metadata.uid];
-        const placements = requested && !requested.dispatchedAt ? { ...resource.status.placements, [resource.metadata.uid]: { ...requested, dispatchedAt: at } } : undefined;
         return { operation: "replace" as const, resource, spec: resource.spec,
-          status: { ...resource.status, move, ...(placements && { placements }),
-            ...(!moved && (resource.status.move?.request || placements || reason !== resource.status.move?.reason) && {
+          status: { ...resource.status, move,
+            ...(!moved && reason !== resource.status.move?.reason && {
               weaveReview: { at, reason, version: candidateVersion({ ...resource, status: { ...resource.status, move } }),
                 reviewedVersion: versions.get(resource.metadata.uid) },
             }),
@@ -119,10 +117,9 @@ export async function keepDomain(resources: ResourceClient, weave: WeaveResource
   if (topic && weave.status.review?.kind === "domains" && !isDomainTopic(topic)) throw new Error("Confirm only domain Topics in a domain review");
   if (!topic || topic.metadata.deletionTimestamp || !topic.status.move?.parentRef || topic.spec.default || candidateVersion(topic) !== version || (weave.status.review?.kind === "placement" && weave.status.review.candidateVersion && weave.status.review.candidateVersion !== version))
     throw new Error("Weave candidate changed; review the current domain");
-  const { request, requestAt, ...move } = topic.status.move!;
-  const review = { version: candidateVersion({ ...topic, status: { ...topic.status, move } }), reason, at: new Date().toISOString() };
+  const review = { version: candidateVersion(topic), reason, at: new Date().toISOString() };
   await commitStatus(resources, [
-    { operation: "replace", resource: topic, spec: topic.spec, status: { ...topic.status, move, weaveReview: review, ...(topic.status.placements?.[uid] && { placements: { ...topic.status.placements, [uid]: { ...topic.status.placements[uid], dispatchedAt: review.at } } }) } },
+    { operation: "patchStatus", resource: topic, patch: { weaveReview: review }, options: { resourceVersion: topic.metadata.resourceVersion } },
     { operation: "patchStatus", resource: weave, patch: {} },
   ]);
   return { uid, ...review };

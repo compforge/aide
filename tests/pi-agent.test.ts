@@ -1332,7 +1332,7 @@ for (const related of [true, false]) {
       const last = messages.at(-1)!;
       if (index === 0) {
         const names = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name).sort();
-        assert.deepEqual(names, ["find_nodes", "group_topics", "keep_domain", "ls_nodes", "read_node", "rg_nodes", "stat_node", "tree_nodes"]);
+        assert.deepEqual(names, ["comment_node", "find_nodes", "group_topics", "keep_domain", "ls_nodes", "read_node", "rg_nodes", "stat_node", "tree_nodes"]);
         const activation = JSON.parse(messageText(last.content).split("\n").at(-1)!);
         reviewVersion = activation.candidates[0].reviewVersion;
         assert.deepEqual(activation.candidates.map((c: { path: string }) => c.path), ["/topics/Model startup latency"]);
@@ -1356,8 +1356,9 @@ for (const related of [true, false]) {
           return { tool: "read_node", args: { path: "/topics/Model startup latency" } };
         }
         case 3:
-          if (!related) { assert.equal(view.uid, candidateUid); assert.notEqual(view.version, reviewVersion); assert.equal(view.version, candidateVersion(aide.topics.resource("candidate")!)); return { text: "Reviewed independently" }; }
+          if (!related) { assert.equal(view.uid, candidateUid); assert.equal(view.version, reviewVersion); assert.equal(view.version, candidateVersion(aide.topics.resource("candidate")!)); return { text: "Reviewed independently" }; }
           assert.equal(view.ref.uid, candidateUid);
+          assert.equal(view.comments[0].text, "Compare startup investigations");
           candidateRead = { uid: view.ref.uid, version: view.contentVersion };
           return { tool: "read_node", args: { path: peerPath } };
         case 4:
@@ -1379,7 +1380,7 @@ for (const related of [true, false]) {
     const client = aide.runtime.plugins.resourceClient("personal");
     const candidate = await aide.topics.ensure("candidate", undefined, "Model startup latency");
     candidateUid = candidate.metadata.uid;
-    await client.patchStatus(candidate, { move: { ...candidate.status.move!, request: "Compare startup investigations", requestAt: new Date().toISOString() } });
+    await aide.comment({ kind: "Topic", id: candidate.spec.id, uid: candidate.metadata.uid }, "Compare startup investigations", "move", "move");
     const peer = await aide.topics.ensure("peer", undefined, "Startup investigation");
     peerUid = peer.metadata.uid;
     const child = await aide.topics.ensure("detail", undefined, "Startup evidence");

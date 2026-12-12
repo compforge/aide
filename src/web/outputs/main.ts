@@ -152,7 +152,7 @@ function renderOutputComments(detail: OutputDetailView) {
       if (form.onsubmit !== submitting) return;
       draft = undefined;
       text.value = '';
-      notice.textContent = '评论已提交给 Aide。';
+      notice.textContent = '评论已保存，供后续处理时参考。';
       void refresh();
     } catch (error) {
       if (form.onsubmit === submitting) notice.textContent = errorMessage(error);

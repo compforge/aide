@@ -1,3 +1,4 @@
+import { commentButton } from "../shared/comments.ts";
 import './style.css';
 import { byId as $, element as node } from '../shared/dom.ts';
 import { request, errorMessage } from '../shared/http.ts';
@@ -83,6 +84,8 @@ function renderDetail(detail: InputDetailView) {
   $('input-detail-content').hidden = false;
   $('input-facts').replaceChildren();
   const input = detail.input;
+  $("input-detail-content").querySelector(".node-comment")?.remove();
+  $("input-detail-content").prepend(commentButton("Input", { id: input.metadata.name, uid: input.metadata.uid }, detail.label));
   for (const [label, value] of [
     ['Input ID', input.metadata.name], ['接收时间', time(input.metadata.creationTimestamp)],
     ['敏感度', input.spec.sensitivity ?? '未定级'], ['可见范围', input.spec.visibility ?? '未指定'],

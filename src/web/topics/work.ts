@@ -1,3 +1,4 @@
+import { commentButton } from "../shared/comments.ts";
 import { renderNoteClassification } from "../shared/note-classification.ts";
 import { byId as $, element } from '../shared/dom.ts';
 import { request, errorMessage } from '../shared/http.ts';
@@ -52,6 +53,7 @@ export function createWorkPanel(topicId: string, onChange: () => Promise<void>, 
         setTimeout(() => { copy.textContent = '复制 ID'; copy.disabled = false; }, 1500);
       });
       actions.append(copy);
+      actions.append(commentButton(work.kind === "task" ? "Task" : work.kind === "routine" ? "Routine" : "Ongoing", work, work.title));
       if (work.kind !== 'ongoing') actions.append(deleteButton(work, groupName));
       header.append(element('span', workStatusLabels[work.status], 'badge ' + work.status), actions);
       node.append(header, element('strong', work.title));

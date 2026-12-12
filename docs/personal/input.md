@@ -205,9 +205,7 @@ Batch 未终结或成员未回填时，由 canEvict 阻止删除与回收；Secr
 
 ## 评论
 
-Web 的 Ongoing 和 Output 共用评论入口。评论以 `origin: "comment"`、`originId: "web"` 接纳成 Input，`originRef` 保存被评论对象的精确 UID，`source` 指向 Me 的私有 Web 收件处。提交键用来对同一对象的重试去重。详情按对象 UID 展示仍保留的评论，并链接到 Input 的处理回执。
-
-Ongoing 评论沿用工作材料的办理流程。Chief 的下次跟进会读到新评论，已关闭的 Ongoing 可查看历史。Output 评论带提交时的原正文并交给所属 Topic 的 Chief，原 Topic 回收后由 Gate 接收。Chief 将评论当作 Me 的反馈，按内容纠正理解、调整 Work 或记录长期偏好。
+[Node Comment](comment.md) 在目标上保存补充意见。Web 发表评论不创建 Input，也不分派给 Chief、Gate 或 Work。需要办理时显式交办。历史 `origin: "comment"` Input 仍可按原权限查询和处理，创建入口已关闭。
 
 ## 验证
 

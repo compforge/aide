@@ -1,3 +1,4 @@
+import { commentFields } from "../node/comment.ts";
 import type { NoteVisibility } from "../note/directory.ts";
 import { Type } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -18,6 +19,6 @@ export function addressReadTools(addresses: Addresses, active: Active, delivery?
     parameters: Type.Object({ person: Type.Optional(Type.String()), continue: Type.Optional(Type.String()) }),
     async execute(_id, args) { active(); const query = z.object({ continue: z.string().optional(), person: z.string().optional() }).parse(args); return result(addresses.page(query.continue, query.person)); } },
   { name: "read_address", label: "Read address", description: "Read a communication place, its mute setting, known participants, summary Note and related Note directory. Use read_note for the Note bodies. Use this context to choose where and how to respond. delivery.configured reports the Host route configuration, not external delivery success or authorization. It grants no new authority.", parameters: Type.Object({ address: ref }),
-    async execute(_id, args) { active(); const ref = z.object({ address: AddressRefSchema }).parse(args).address; const view = addresses.profile(ref); return result({ ...view, notes: await addresses.noteDirectory(ref, visible), ...(delivery ? { delivery: delivery(ref) } : {}) }); } },
+    async execute(_id, args) { active(); const ref = z.object({ address: AddressRefSchema }).parse(args).address; const view = addresses.profile(ref); return result({ ...view, ...commentFields(addresses.resources, ref.uid), notes: await addresses.noteDirectory(ref, visible), ...(delivery ? { delivery: delivery(ref) } : {}) }); } },
   ];
 }

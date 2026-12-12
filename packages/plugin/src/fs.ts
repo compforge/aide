@@ -37,8 +37,9 @@ export interface FSNode<W = unknown> {
   readonly parentRef: ResourceOwnerReference | null;
   /** Why this node currently belongs under its primary parent. */
   readonly parent?: { readonly reason?: string; readonly since?: string };
-  readonly move?: { readonly parentRef: ResourceOwnerReference; readonly reason?: string; readonly since?: string;
-    readonly request?: string; readonly requestAt?: string };
+  readonly move?: { readonly parentRef: ResourceOwnerReference; readonly reason?: string; readonly since?: string };
+  /** Optional discussion attached to the first detail page, outside versioned content. */
+  comments?(context: FSReadContext): readonly unknown[];
   readonly links?: readonly ResourceOwnerReference[];
   /** Optional owner-derived files. The Host indexes names and reads content on demand. */
   readonly files?: Readonly<Record<string, FSVirtualFile>>;

@@ -1,3 +1,4 @@
+import { commentButton } from "../shared/comments.ts";
 import type { GateNoteItem, GateWorkItem } from "../../../plugins/personal/topic/global-browse.ts";
 import { element } from "../shared/dom.ts";
 import { workStatusLabels } from "../shared/work-status.ts";
@@ -46,14 +47,14 @@ export function noteCard(item: GateNoteItem) {
   card.append(heading, meta); return card;
 }
 
-const kinds = { ongoing: "Ongoing", task: "Task", routine: "Routine" };
+const kinds = { ongoing: "Ongoing", task: "Task", routine: "Routine" } as const;
 export function workCard(item: GateWorkItem, openWorkInput: (item: GateWorkItem) => void) {
   const card = element("article", undefined, "work");
   const header = element("div", undefined, "work-header");
   header.append(element("strong", item.title));
-  if (item.kind === "ongoing" || item.kind === "routine" && item.topicId === "gate") {
-    const kind = item.kind;
-    const action = kind === "routine" ? "调整" : "评论";
+  header.append(commentButton(kinds[item.kind], item, item.title));
+  if (item.kind === "routine" && item.topicId === "gate") {
+    const action = "调整";
     const supplement = element("button", action);
     supplement.type = "button"; supplement.setAttribute("aria-label", action + " " + item.title);
     supplement.addEventListener("click", () => openWorkInput(item));

@@ -23,28 +23,26 @@ Chief 忙时，秘书仍可为它准备下一批材料。兼容的 Deferred Inpu
 
 ## Chief 空闲时如何选单
 
+[节点评论](comment.md#复核紧急度) 只在正常选单时影响紧急度。每个节点按相关职责的最近处理时间估算新增意见。近期累计至少 3 条且最新一条在一个复核间隔内，或最早一条已等待两个间隔，可将对应的摘要、容量整理或到期跟进候选提升到 High。评论不会开启工作窗口、改变核实计划或绕过冷却。
+
 先比较 **Immediate > High > Normal > Deferred**，同档取较早者。已存在的 Input 和 Batch 使用各自的创建时间。内部候选使用本轮需求的起点，下表给出默认规则。High 的等待时间直接从需求起点计算，首次检查时就可能满足。冷却、已投递记录和工作窗口仍决定候选资格。
 
 | 内部 Input | 事件或条件 | 时间与 Attention |
 | --- | --- | --- |
 | `aide:curate` | 8 条待整理 Note、10 次待回顾工作量、Weave 结构变化或 Note 容量压力均可触发 Normal | 零散 Note 或工作量等满 15 分钟也可触发 Normal。需求满对应时间阈值的两倍升 High，默认 30 分钟 |
 | `aide:organize` | Topic 的直属未归集 Input、受托 Work 或子 Topic 数量超限时为 Normal | 从首次观察到持续超限开始计时，默认满 30 分钟为 High |
-| `aide:summary` | 全局每 15 分钟检查 Topic、Person、Address；Curate 确认的人物证据可独立触发 | 到复核时刻为 Normal，从本轮复核计时起点满 30 分钟为 High |
+| `aide:summary` | 全局每 15 分钟检查 Topic、Person、Address | 到复核时刻为 Normal，从本轮复核计时起点满 30 分钟为 High |
 | `aide:summary` / `aide:organize` | Topic、Person 或 Address 的单篇摘要超过 1500 字符时派发 summary，同一对象存在多份摘要时派发 organize | Normal，同一对象的同一材料版本只派发一次此类请求 |
 | `aide:followup` | 开放的 Ongoing 收到补充材料，或到了 `nextCheckAt` | Normal，等待起点取到期时间与材料挂入时间中较早的一项 |
 | `aide:stow` | 当前 Chief 会话实测 prompt 严格超过 `stowPromptTokens` | Normal，以本轮首次超阈值为起点，与其他 Normal 按时间排序 |
 
 ### 材料归属复核
 
-`request_organization` 保留对象、证据与建议目的地。Note、Work 或 Input 的复核由 Secretary 派给本域 Organize。Chief Organize 可直接调整域内子 Topic。跨域调整的证据保存在 Topic 上，供 Weave 复核当前挂靠时使用。
+Curate 或其他参与者可以用 `comment_node` 在相关节点上留下 `purpose=move` 的建议，说明依据和建议目的地。已有容量整理候选从最近 32 个有讨论的材料节点中检查本 Topic 与直属材料，参考上次整理投递 `organizedAt` 后的意见，最多附带 8 个节点的引用和统计。Chief 重读原文和评论，按整篇 Note 的完整含义、Work 的完整职责决定归属。域内子 Topic 由 Organize 调整，跨域挂靠由 [Weave](weave.md#扫描与触发) 独立判断。
 
 工作窗口内，领域 Chief 空闲且没有待投递业务时，秘书也可按父子间的材料分布以 Deferred 优先级参与选单；选中后投递普通 `aide:organize`。每个 Topic 按当前保留的直属业务 Input、以 Topic 为 subject 的活跃普通 Note，以及直属 Task、Routine、Ongoing 分别计数。三个直属数加上各子树对应数，得到 `subtreeInputCount`、`subtreeNoteCount`、`subtreeWorkCount`。统计按当前归属推导，包含已完成但仍保留的 Work。
 
 一个父 Topic 的整棵子树至少有 8 条业务 Input 时，分别计算每个孩子在这棵树中的 Input、Note 和 Work 份额。某类材料的份额相差至少 25 个百分点，且按 Input 份额折算相差至少 2 条时，可以提示 Chief 核对归属。父节点的直属材料计入分母。Chief 按内容判断：跨分支的结论可留在父节点，多次催审也可能只对应一项 Work。一次最多给出 8 个孩子，相同的分布提示只派一次。
-
-### 有证据的归位请求
-
-Curate 发现某项材料或整个子树的归属已变化时，用 `request_organization` 指明对象、支持该判断的业务 Input 或 Topic Note，以及可选的建议目的地。Secretary 在工作窗口内按对象派发 `aide:organize`，对象、归属和证据版本共同标识一次复核，派单与登记回执原子完成。Weave 接入的子树携带分组理由，在组织冷却期结束后参加同一选单。Chief 重读事实，整篇 Note 按完整含义归位，Work 按完整职责归位。Weave 可直接把子树改挂到另一 domain。目标 Chief 接续域内归位。
 
 ### 工作量与时间窗口
 
@@ -60,9 +58,9 @@ Topic 摘要由当前所属领域的 Chief 维护。Person（含 Me）和 Addres
 
 有参与记录的领域可以在工作窗口内复核共享摘要、精简或拆分超长单篇、整理多篇归属。多个领域同时发现同一版本的篇幅或归位需求时，只有一个能成功派单。Chief 修改前通读已有摘要，保留其他领域仍有效的认识和用户修正。将摘要移入 Topic 时，目标须在本域内。
 
-Curate 确认普通 Note 的最终版本时，可以为其中关联的 Person（含 Me）单独提请复核，摘引能说明长期职责、偏好、观点或协作方式发生变化的原句。仅列入 `people` 不触发复核。Secretary 按证据当前所在领域分批，每次为一个人物派发至多 32 篇有效摘录，其他领域的提名留待各自处理。派单事务复核来源版本和归属，保留原披露范围。这类明确提名可以在工作窗口外唤醒证据所在领域的 Chief。
+Curate 确认普通 Note 的最终版本时，可在 Person（含 Me）上追加 `purpose=summary` 的评论，引用 Note UID 与版本。摘要复核时由 Chief 自行查证。评论不证明参与关系，也不授予跨域读取原文或修改摘要的权限。
 
-Gate 保存全局的 15 分钟时钟。每到整刻钟，在工作窗口开放的领域能够复核的对象中，优先选有 Summary 或相关普通 Note、且尚未复核的对象，其次选最久未复核的对象。Chief 忙或其他候选胜出时保留本轮复核机会。派单成功或检查确无对象，Gate 才推进时钟。复核完成可以保留原文。[摘要复核实现](../../plugins/personal/secretary/summary.ts)
+Gate 保存全局 15 分钟时钟。按每类最近 32 个讨论检查 `summaryReviewedAt` 之后的建议，在工作窗口与参与范围内优先选择紧急、等待较久的对象。整点有常规候选时保留常规轮转，优先选择有 Summary 或相关普通 Note 且尚未复核或最久未复核的对象。无新建议时各时段都按常规轮转。Chief 忙或其他候选胜出时保留本轮机会。派单成功或检查确无对象，Gate 才推进时钟。复核完成可以保留原文。[摘要复核实现](../../plugins/personal/secretary/summary.ts)
 
 ## 一轮结束与工作窗口
 
@@ -72,7 +70,7 @@ Gate 保存全局的 15 分钟时钟。每到整刻钟，在工作窗口开放�
 
 每棵领域树的工作窗口从 domain Topic 最近一次外部 Input 的到达时间（`status.lastInputAt`）起持续 30 分钟。Channel、Source、Gate 转交和用户对 Ongoing 的补充都属于外部活动。内部 Input 保留原来的活动时间。领域从未收到外部 Input 时，窗口关闭。
 
-窗口内，各类内部工作按自身条件参与选单。窗口外，秘书继续封批和投递就绪业务，一般内部维护暂停，人物证据复核可以独立唤醒证据所在领域的 Chief，并接续已排队的 Summary。Ongoing 的预约即使已到期，也留到下次外部 Input 到来后再判断。已经开始的执行继续完成，窗口结束本身不会派单。
+窗口内，各类内部工作按自身条件参与选单。窗口外，秘书继续封批和投递就绪业务，一般内部维护暂停，仅兼容升级前已派发的人物复核。Ongoing 的预约即使已到期，也留到下次外部 Input 到来后再判断。已经开始的执行继续完成，窗口结束本身不会派单。
 
 ### Stow
 

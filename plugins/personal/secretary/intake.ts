@@ -1,4 +1,3 @@
-import { personSummaryCandidate } from "./summary.ts";
 import { listInternalCandidates } from "./reconcile.ts";
 import { selectIntake, type DispatchCandidate } from "./candidate.ts";
 import { inWorkWindow } from "../topic/activity.ts";
@@ -46,16 +45,13 @@ export async function selectChiefIntake(context: PluginContext, initial: TopicRe
   if (!topic || topic.metadata.deletionTimestamp || topic.status.execution || !isProcessingRoot(topic)) return { requeueAfterMs: interval };
   // Domain maintenance runs only within its own work window.
   const open = !isRootTopic(topic) && inWorkWindow(topic);
-  const personReview = isDomainTopic(topic) ? await personSummaryCandidate(context, topic) : undefined;
-  // An older queued Summary must drain before the pending Person can take the single Summary slot.
-  const allowSummary = (input: Input) => isDomainTopic(topic) && input.spec.origin === "aide:summary"
-    && (!!personReview?.hasEvidence || input.spec.observation?.trigger === "curated_person");
+  // Previously dispatched reviews must still drain after upgrading.
+  const allowSummary = (input: Input) => input.spec.origin === "aide:summary" && input.spec.observation?.trigger === "curated_person";
   const ready = await preparedIntake(context.resources, topic, !open, interval, allowSummary);
   const first = ready.inputs[0], attention = ready.batch?.spec.attention ?? (first && inputAttention(first.spec));
   const internal = open ? await listInternalCandidates(context, topic, policy, !!first) : { candidates: [], requeueAfterMs: interval };
   const candidates: DispatchCandidate[] = [];
   if (first && attention) candidates.push({ attention, createdAt: (ready.batch ?? first).metadata.creationTimestamp, intake: ready });
-  if (personReview) candidates.push(personReview);
   candidates.push(...internal.candidates);
   return { requeueAfterMs: internal.requeueAfterMs, intake: await selectIntake(candidates) };
 }

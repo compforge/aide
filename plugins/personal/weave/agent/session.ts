@@ -1,4 +1,4 @@
-import { directoryTools } from "../../node/tools.ts";
+import { commentTool, directoryTools } from "../../node/tools.ts";
 import { noteFields } from "../../execution/agent/context-tools.ts";
 import { identityBackground } from "../../execution/agent/identity.ts";
 import type { Persons } from "../../person/service.ts";
@@ -25,7 +25,8 @@ export function weaveSession(scope: ExecutionScope, config: PiConfig, store: Sto
       return resource;
     };
     const tools: ToolDefinition[] = [
-      ...directoryTools(store, "weave", () => { active(); }),
+      commentTool(store, active, "weave"),
+    ...directoryTools(store, "weave", () => { active(); }),
       { name: "keep_domain", label: "Keep current Topic placement", description: "Confirm a reviewed candidate should remain under its current parent. Supply its activation reviewVersion and the reason.",
         parameters: keepParameters,
         async execute(_id, raw) { const args = raw as Static<typeof keepParameters>;

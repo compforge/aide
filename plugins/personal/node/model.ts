@@ -1,3 +1,4 @@
+import { commentsFor } from "./comment.ts";
 import type { Resource, FSNode, FSVirtualFile, FSReadContext, ResourceClient, ResourceOwnerReference } from "@compforge/aide-plugin";
 import { resourceRef } from "../input/state.ts";
 import { WriterResourceSchema, noteName, noteView, type NoteResource } from "../note/model.ts";
@@ -27,6 +28,7 @@ export abstract class Node<R extends Resource<unknown, unknown>, W, V> implement
   constructor(readonly resource: R, readonly parentRef: NodeRef | null, readonly name: string, readonly move?: FSNode["move"]) {
     this.ref = resourceRef(resource);
   }
+  comments(ctx: FSReadContext) { return commentsFor(ctx.resources, this.ref.uid); }
   abstract read(store: FSReadContext): V;
   abstract write(client: ResourceClient, input: W): Promise<unknown>;
 }
@@ -116,14 +118,14 @@ export class OngoingNode extends Node<OngoingResource, OngoingWrite, ReturnType<
 }
 
 export function profileNode(r: PersonResource | AddressResource): FSNode {
-  return { name: r.spec.name, parentRef: null, files: summaryFiles(r),
+  return { comments: ctx => commentsFor(ctx.resources, r.metadata.uid), name: r.spec.name, parentRef: null, files: summaryFiles(r),
     searchText: ctx => summaryText(ctx.resources, r),
     read: ctx => ({ name: r.spec.name, ...summary(ctx, r) }) };
 }
 export function outputNode(r: Output): FSNode {
   const stamp = r.metadata.creationTimestamp.slice(0, 16).replace("T", " ").replace(":", "-");
   const preview = r.metadata.annotations?.[outputPreviewAnnotation];
-  return { name: preview ? `${stamp} ${preview}` : r.metadata.name, parentRef: null, links: [r.spec.topic],
+  return { comments: ctx => commentsFor(ctx.resources, r.metadata.uid), name: preview ? `${stamp} ${preview}` : r.metadata.name, parentRef: null, links: [r.spec.topic],
     searchText: ctx => outputView(r, ctx.streams).text,
     read: ctx => outputView(r, ctx.streams) };
 }

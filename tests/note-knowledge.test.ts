@@ -1,3 +1,5 @@
+import { stageNodeAdvice, importNodeAdvice } from "../plugins/personal/node/upgrade.ts";
+import { appendComment, commentsFor } from "../plugins/personal/node/comment.ts";
 import { groupTopics } from "../plugins/personal/weave/service.ts";
 import { WEAVE_TYPE, type WeaveStatus } from "../plugins/personal/weave/model.ts";
 import { candidatePage } from "../plugins/personal/weave/candidates.ts";
@@ -101,7 +103,7 @@ test("organize splits a mixed Note across Topics through its admitted tools", as
   const source = await f.note({ nature: "semantic", text: incident + " " + method }, "mixed");
   const tools = [...chiefTools(emptyConnectors), ...chiefNoteTools(f.note), ...topicTools(f.aide.personal.store, f.read, log, () => "aide:organize")];
   const available = toolsForInput(tools, "aide:organize");
-  for (const name of ["upsert_note", "prune_note", "retire_note", "split_note", "move_note", "move_input", "move_work", "request_organization"])
+  for (const name of ["upsert_note", "prune_note", "retire_note", "split_note", "move_note", "move_input", "move_work", "comment_node"])
     assert.ok(available.includes(name), name);
   assert.ok(!available.includes("create_topic") && available.includes("move_topic"));
   const curate = toolsForInput(tools, "aide:curate");
@@ -776,6 +778,26 @@ test("startup converts existing Ongoing checks without rearming a consumed appoi
   assert.ok(!f.aide.topics.inputStore.list().some(i => i.spec.origin === "aide:followup"));
 });
 
+test("An Ongoing comment changes priority only when due and stops counting after delivery", async t => {
+  const f = await setup(t);
+  const matter = await upsertOngoing(f.resources, f.read(), { title: "Verify the deployment" }, "deployment");
+  const read = () => readOngoing(f.resources, f.read(), matter.id);
+  const current = await read();
+  const due = Date.parse(matter.checkAt!);
+  const at = new Date(Date.parse(current.status.updatedAt) + 1).toISOString();
+  appendComment(f.aide.topics.resources, resourceRef(current), "one", { text: "Check the rollout", author: { kind: "person" } }, at);
+  assert.deepEqual(await read(), current);
+  assert.equal((await prepareOngoingCheck(f.context, await read(), topicPolicy(), due - 1))?.input, undefined);
+  const request = (await prepareOngoingCheck(f.context, await read(), topicPolicy(), due))!.input!;
+  assert.equal(request.spec.attention, InputAttention.High);
+  await f.resources.patchStatus(request, { assess: { ...request.status.assess, executionId: "live", startedAt: new Date().toISOString() } });
+  await deliverInput(f.resources, f.read(), "live", request.metadata.name);
+  const next = await read();
+  assert.ok(next.status.lastCheckAt && next.status.lastCheckAt >= at);
+  const second = await prepareOngoingCheck(f.context, next, topicPolicy(), Date.parse(next.status.nextCheckAt!));
+  assert.equal(second?.input?.spec.attention, InputAttention.Normal);
+});
+
 test("delivered time-only checks schedule the next hour once and stay silent", async t => {
   const f = await setup(t);
   const matter = await upsertOngoing(f.resources, f.read(), { title: "Awaiting approval" }, "approval");
@@ -1044,7 +1066,7 @@ test("Environment-specific Ongoing follows its complete responsibility and its o
   assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.observation?.ongoingUid === matter.uid).length, 1);
 });
 
-test("Curate keeps confirmed excerpts with the evidence domain even outside its work window", async t => {
+test("Curate can suggest a Person summary without scheduling a review outside the work window", async t => {
   const { prepareNoteMaintenance } = await import("./maintenance-fixture.ts");
   const { selectChiefIntake } = await import("../plugins/personal/secretary/intake.ts");
   const { ensureDefaultTopic } = await import("../plugins/personal/topic/default.ts");
@@ -1060,24 +1082,43 @@ test("Curate keeps confirmed excerpts with the evidence domain even outside its 
   const second = await f.note({ nature: "semantic", people, text: "The owner leads design reviews." }, "from-session");
   const incidental = await f.note({ nature: "semantic", people, text: "Attended once." }, "attendance");
   const changed = await f.note({ nature: "semantic", people, text: "Temporary responsibility." }, "old-role");
-  const nomination = (quote: string) => [{ personUid: person.metadata.uid, quote }];
-  const confirm = (quote: string) => confirmCuratedNotes(f.resources, f.read(), "live", { inputId: curate.metadata.name, curatedNotes: [
-    { ...first, personReviews: nomination(quote) }, { ...second, personReviews: nomination("The owner leads design reviews.") },
-    { ...changed, personReviews: nomination("Temporary responsibility.") }, incidental] });
-  await assert.rejects(confirm("invented evidence"), /exact Person evidence/);
-  assert.equal((await f.get(first.noteId)).status.curated, undefined);
-  await confirm("The owner prefers written decisions.");
-  await confirm("The owner prefers written decisions.");
-  await f.note({ ...changed, text: "The assignment was corrected." }, "correct-role");
+  await confirmCuratedNotes(f.resources, f.read(), "live", { inputId: curate.metadata.name,
+    curatedNotes: [first, second, changed, incidental].map(({ noteId, version }) => ({ noteId, version })) });
+  const comment = topicTools(f.aide.personal.store, f.read, log).find(t => t.name === "comment_node")!;
+  const args = { uid: person.metadata.uid, purpose: "summary", text: "Consider the preference for written decisions.",
+    evidence: { uid: (await f.get(first.noteId)).metadata.uid, version: first.version } };
+  await comment.execute("review", args, undefined, undefined, {} as never);
+  await comment.execute("review", args, undefined, undefined, {} as never);
+  const profile = await f.aide.persons.readProfile(person.metadata.name, person.metadata.uid, true);
+  assert.ok("comments" in profile);
+  assert.equal(profile.comments?.length, 1);
+  assert.equal(profile.comments?.[0]?.text, args.text);
+  assert.equal(profile.comments?.[0]?.author.kind, "agent");
   assert.equal((await selectChiefIntake(f.context, shared, policy)).intake, undefined);
   await f.resources.patchStatus(f.read(), { execution: null, lastInputAt: "2001-01-01T00:00:00.000Z" });
-  const select = () => selectChiefIntake(f.context, f.read(), policy);
-  const [request] = (await select()).intake!.inputs;
-  assert.equal(request!.spec.origin, "aide:summary");
-  assert.equal(request!.spec.observation?.trigger, "curated_person");
-  assert.equal((request!.spec.observation?.summaryOwner as { uid: string }).uid, person.metadata.uid);
-  const evidence = request!.spec.observation?.evidence as { quote: string }[];
-  assert.deepEqual(evidence.map(e => e.quote), ["The owner prefers written decisions.", "The owner leads design reviews."]);
-  assert.equal((await select()).intake?.inputs[0]?.metadata.uid, request!.metadata.uid, "recover the queued review after a restart");
-  assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.origin === "aide:summary").length, 1);
+  assert.equal((await selectChiefIntake(f.context, f.read(), policy)).intake, undefined);
+  assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.origin === "aide:summary").length, 0);
+});
+
+test("Upgrading Person advice preserves exact Note references without republishing private excerpts", async t => {
+  const f = await setup(t);
+  const person = await f.aide.persons.observe({ provider: "test", scope: "migration", id: "owner" });
+  const note = await f.note({ nature: "semantic", text: "Private quotation", people: [resourceRef(person)] }, "evidence");
+  const store = f.aide.topics.resources, { db } = store.storage;
+  const key = store.key(person, person.metadata.name);
+  const stored = JSON.parse(String(db.prepare("SELECT data FROM resources WHERE key=?").get(key)!.data));
+  const since = new Date().toISOString();
+  stored.object.status.pendingSummary = { since, notes: [{ ...note, start: 0, length: 8 }] };
+  const data = JSON.stringify(stored);
+  db.prepare("UPDATE resources SET data=?,bytes=? WHERE key=?").run(data, Buffer.byteLength(data), key);
+  assert.equal(stageNodeAdvice(store.storage), 1);
+  assert.equal(stageNodeAdvice(store.storage), 0);
+  assert.equal(importNodeAdvice(store), 1);
+  assert.equal(importNodeAdvice(store), 0);
+  const [comment] = commentsFor(store, person.metadata.uid);
+  assert.equal(comment?.purpose, "summary");
+  assert.equal(comment?.at, since);
+  assert.deepEqual(comment?.evidence, { uid: (await f.get(note.noteId)).metadata.uid, version: note.version });
+  assert.ok(!JSON.stringify(comment).includes("Private"));
+  assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.origin === "aide:summary").length, 0);
 });

@@ -1,8 +1,9 @@
+import { recentDiscussions, commentPressure, concentrated } from "../node/comment.ts";
 import { reviewAttention } from "./candidate.ts";
 import { tryCreateMaintenanceInput } from "./input.ts";
 import { digest } from "../identity.ts";
 import { isResourceVersionConflict, type PluginContext, type ResourceReader, type ResourceType } from "@compforge/aide-plugin";
-import { INPUT_TYPE } from "../input/model.ts";
+import { INPUT_TYPE, InputAttention } from "../input/model.ts";
 import { DELEGATED_WORK_TYPES } from "../work/resources.ts";
 import { TOPIC_TYPE, type TopicResource } from "../topic/model.ts";
 import { topicPolicy } from "../topic/config.ts";
@@ -72,14 +73,32 @@ export async function observeCapacity(context: PluginContext, topic: TopicResour
 export async function organizationCandidate(context: PluginContext, topic: TopicResource, policy = topicPolicy(context.instance.config.topic)) {
   const observed = await observeCapacity(context, topic, policy);
   if (!observed) return;
-  const { agenda, createdAt } = observed;
+  const { agenda } = observed;
+  let createdAt = observed.createdAt;
+  const now = Date.now(), interval = policy.review.idleSeconds * 1000;
+  const suggestions = [];
+  let burst = false;
+  for (const thread of await recentDiscussions(context.resources, "materials", now)) {
+    const ref = thread.metadata.owner!;
+    const pressure = commentPressure(thread.status.items, topic.status.organizedAt, "move", now);
+    if (!pressure) continue;
+    const material = await context.resources.get<unknown, { retired?: unknown; topic?: { uid: string }; move?: { parentRef: { uid: string } } }>(ref);
+    if (!material || material.metadata.uid !== ref.uid || material.metadata.deletionTimestamp || material.status.retired) continue;
+    const parent = material.status.move?.parentRef ?? material.status.topic;
+    if (ref.uid !== topic.metadata.uid && parent?.uid !== topic.metadata.uid) continue;
+    if (pressure.since < createdAt) createdAt = pressure.since;
+    burst ||= concentrated(pressure, now, interval);
+    suggestions.push({ kind: ref.kind, id: ref.name, uid: ref.uid, ...pressure });
+    if (suggestions.length >= 8) break;
+  }
   const facts = agenda.topics[0]!;
-  const attention = reviewAttention(createdAt, policy.review.idleSeconds * 1000, Date.now());
+  const attention = burst ? InputAttention.High : reviewAttention(createdAt, interval, now);
+  const review = suggestions.length ? { ...agenda, suggestions } : agenda;
   // One request covers all exceeded limits. Only changes to an active pressure reset its backoff.
   const fingerprint = digest([
     facts.inputs > policy.maxUnfiledInput && [facts.inputs, facts.inputIds, policy.maxUnfiledInput],
     facts.work > policy.maxWork && [facts.work, facts.workIds, policy.maxWork],
     facts.children > policy.maxChildren && [facts.children, facts.childUids, policy.maxChildren],
   ]);
-  return { attention, createdAt, dispatch: () => tryCreateMaintenanceInput(context, topic, new Date().toISOString(), agenda, "aide:organize", "capacity", undefined, policy, fingerprint, attention) };
+  return { attention, createdAt, dispatch: () => tryCreateMaintenanceInput(context, topic, new Date().toISOString(), review, "aide:organize", "capacity", undefined, policy, fingerprint, attention) };
 }

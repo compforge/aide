@@ -1,4 +1,5 @@
-import { upgradeNodeMoves } from "../plugins/personal/node/upgrade.ts";
+import { commentsFor } from "../plugins/personal/node/comment.ts";
+import { upgradeNodeMoves, stageNodeAdvice, importNodeAdvice } from "../plugins/personal/node/upgrade.ts";
 import { NodeDirectory } from "../plugins/personal/node/directory.ts";
 import { fixtureGateRef } from "./summary-fixture.ts";
 import { digest } from "../plugins/personal/identity.ts";
@@ -346,7 +347,6 @@ test("Moving unclaimed material invalidates its processing cache atomically", as
 
 test("Curate files a cloud-app finding once and the destination Chief resumes the same source subtree", async t => {
   const f = await fixture(t);
-  const { requestPlacement } = await import("../plugins/personal/topic/placement.ts");
   const { listInternalCandidates } = await import("../plugins/personal/secretary/reconcile.ts");
   const { topicPolicy } = await import("../plugins/personal/topic/config.ts");
   const { routeByRules } = await import("../plugins/personal/route/rules.ts");
@@ -363,18 +363,15 @@ test("Curate files a cloud-app finding once and the destination Chief resumes th
   await routeByRules(context, evidence);
   const finding = { kind: "Topic" as const, id: source.metadata.uid, evidenceId: evidence.metadata.name,
     reason: "The collaboration flow uses cloud-app workbench design", target: "AgentSphere workbench" };
-  const request = await requestPlacement(f.aide.personal.store, f.root(), finding);
-  assert.deepEqual(await requestPlacement(f.aide.personal.store, f.root(), finding), request);
+  const submit = () => f.aide.comment({ kind: "Topic", id: source.spec.id, uid: source.metadata.uid }, finding.reason, "placement", "move");
+  const request = await submit();
+  assert.ok(request);
+  assert.deepEqual(await submit(), request);
   const agenda = await listInternalCandidates(context, f.root(), topicPolicy(), false);
-  const submitted = read().status.move!;
-  assert.equal(submitted.request, finding.reason);
-  assert.ok(submitted.requestAt);
-  assert.ok(!("dueAt" in request));
-  assert.ok(!agenda.candidates.some(c => c.createdAt === submitted.requestAt));
+  assert.deepEqual(read().status.move, misplaced.status.move);
+  assert.equal(agenda.candidates.length, 0);
   const destination = await f.aide.topics.ensure("AgentSphere");
   const weave = await f.resources.create(WEAVE_TYPE, { name: "global", spec: {}, status: {} });
-  const requested = await f.resources.get<TopicResource["spec"], TopicResource["status"]>(resourceRef(source));
-  assert.equal(requested?.status.placements?.[source.metadata.uid]?.fingerprint, request.fingerprint);
   const { NOTE_TYPE, noteVersion, SubjectSchema } = await import("../plugins/personal/note/model.ts");
   const { moveNote } = await import("../plugins/personal/note/operations.ts");
   const { readNotes } = await import("../plugins/personal/note/query.ts");
@@ -394,7 +391,7 @@ test("Curate files a cloud-app finding once and the destination Chief resumes th
   assert.equal(read().status.move?.parentRef.uid, destination.metadata.uid);
   assert.equal(read().status.move?.reason, finding.reason);
   assert.ok(read().status.move?.since);
-  assert.ok(read().status.placements?.[source.metadata.uid]?.dispatchedAt);
+  assert.equal(commentsFor(f.aide.topics.resources, source.metadata.uid)[0]?.id, request.commentId);
   assert.deepEqual(await f.resources.get(resourceRef(draft)), note);
   assert.deepEqual(await f.resources.get(resourceRef(filed)), filed);
   const input = await f.aide.topics.submit("next-collaboration", { origin: "source", originId: "fixture", topicKey: "cloud-app", text: "The collaboration change shipped" });
@@ -416,7 +413,7 @@ test("legacy current edges and pending placement requests migrate once without i
   const read = () => db.prepare("SELECT data,bytes FROM resources WHERE key=?").get(key)!;
   const original = JSON.parse(String(read().data));
   const { spec, status, metadata } = original.object;
-  const at = "2020-01-01T00:00:00.000Z";
+  const at = new Date().toISOString();
   const owner = spec.parentRef;
   metadata.generation = 4;
   delete status.move;
@@ -427,12 +424,16 @@ test("legacy current edges and pending placement requests migrate once without i
   db.prepare("UPDATE resources SET data=?,bytes=? WHERE key=?").run(data, Buffer.byteLength(data), key);
   assert.equal(upgradeNodeMoves(store.storage), 1);
   assert.equal(upgradeNodeMoves(store.storage), 0);
+  assert.equal(stageNodeAdvice(store.storage), 1);
+  assert.equal(stageNodeAdvice(store.storage), 0);
+  assert.equal(importNodeAdvice(store), 1);
+  assert.equal(importNodeAdvice(store), 0);
+  assert.equal(commentsFor(store, metadata.uid)[0]?.text, "Investigate a different domain");
   const row = read(), migrated = JSON.parse(String(row.data)).object;
   assert.equal(row.bytes, Buffer.byteLength(String(row.data)));
   assert.equal(migrated.spec.parentRef, undefined);
   assert.equal(migrated.status.parent, undefined);
-  assert.deepEqual(migrated.status.move, { parentRef: owner, since: at, reason: "Historical edge",
-    request: "Investigate a different domain", requestAt: at });
+  assert.deepEqual(migrated.status.move, { parentRef: owner, since: at, reason: "Historical edge" });
   assert.equal(migrated.metadata.generation, 4);
   const refreshed = await f.resources.get<TopicResource["spec"], TopicResource["status"]>(resourceRef(topic));
   assert.equal(refreshed!.status.move!.parentRef.uid, f.root().metadata.uid);
