@@ -1,5 +1,7 @@
 import { summaryText } from "../../plugins/personal/note/summary.ts";
 import { notes } from "../../plugins/personal/note/query.ts";
+import { isRootTopicRef } from "../../plugins/personal/topic/boundary.ts";
+import { weavePolicy } from "../../plugins/personal/weave/config.ts";
 import { candidateVersion } from "../../plugins/personal/weave/candidates.ts";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -38,6 +40,8 @@ export function restrictSession(session: AgentSession, role = "") {
 export interface ReplayOptions {
   directory: string; weave: boolean; batchSize: number; timeoutMs: number;
   revision: string; datasetHash: string; model?: PiConfig;
+  /** Small replay fixtures can exercise domain pressure without changing CLI defaults. */
+  maxDomains?: number;
   /** Test-only protocol replacement; CLI always uses the real Pi adapter. */
   createAdapter?: AideOptions["createAdapter"];
 }
@@ -51,6 +55,7 @@ interface ReplayClock {
 export async function replay(snapshot: Snapshot, options: ReplayOptions,
   clock: ReplayClock = { now: Date.now, wait: delay }) {
   const timeoutMs = ReplayTimeoutSchema.parse(options.timeoutMs);
+  const policy = weavePolicy({ enabled: options.weave, intervalMs: 1000, maxDomains: options.maxDomains });
   const messages = new SnapshotMessages(snapshot), { directory } = options;
   const destination = pino.destination({ dest: join(directory, "replay.log"), sync: true });
   const log = pino(destination);
@@ -66,7 +71,7 @@ export async function replay(snapshot: Snapshot, options: ReplayOptions,
     config: ConfigSchema.parse({ channels: { replay: { kind: "lark", label: "Replay only", enabled: true,
       appId: snapshot.identity.accountId, appSecret: "replay-no-delivery" } }, connectors: { lark: { kind: "messages", version: "v1", config: { appId: snapshot.identity.accountId, userId: snapshot.identity.userId,
       me: snapshot.meIds.map(openId => ({ appId: snapshot.identity.accountId, openId })) } } },
-      plugins: { personal: { weave: { enabled: options.weave, intervalMs: 1000 } } } }),
+      plugins: { personal: { weave: policy } } }),
     createAdapter: options.createAdapter ?? ((target, ports) => {
       if (!["chief", "route", "weave"].includes(target.harness)) throw new Error(`Replay forbids ${target.harness} execution`);
       if (!options.model) throw new Error("Replay requires an explicit model configuration");
@@ -116,11 +121,11 @@ export async function replay(snapshot: Snapshot, options: ReplayOptions,
         && (i.phase === "failed" || i.phase === "cancelled" || i.result && i.result.stopReason !== "end_turn"));
       if (failed) throw new Error(`Replay Chief execution did not finish: ${failed.executionId} (${failed.result?.stopReason ?? failed.phase})`);
       const topics = aide.topics.list();
-      const roots = topics.filter(t => !t.default && !t.parentRef);
+      const domains = topics.filter(t => !t.default && isRootTopicRef(t.parentRef)).map(t => aide.topics.resource(t.id)!);
       const weave = await resources.get<Record<string, never>, WeaveStatus>({ ...WEAVE_TYPE, name: "global", namespace: "v1" });
       const quiet = done && !topics.some(t => aide.topics.resource(t.id)?.status.execution)
-        && (!options.weave || (weave && !weave.status.execution && (roots.length < 2 || roots.every(t => aide.topics.resource(t.id)!.status.weaveReview?.version === candidateVersion(aide.topics.resource(t.id)!)))));
-      const fingerprint = JSON.stringify([topics, inputs.map(i => i.status), roots.map(t => aide.topics.resource(t.id)!.status.weaveReview), weave?.status.execution]);
+        && (!options.weave || (weave && !weave.status.execution && (domains.length <= policy.maxDomains || domains.every(t => t.status.move?.reviewedVersion === candidateVersion(t)))));
+      const fingerprint = JSON.stringify([topics, inputs.map(i => i.status), domains.map(t => t.status.move?.reviewedAt), weave?.status.execution]);
       if (!quiet || fingerprint !== last) stableSince = clock.now();
       if (quiet && clock.now() - stableSince >= settleMs) return;
       last = fingerprint;

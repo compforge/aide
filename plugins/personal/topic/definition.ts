@@ -67,11 +67,12 @@ function validateDefault(resource: Readonly<TopicResource>, context: ResourceVal
 }
 export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
   fs: { directories: topicDirectories, catalog: "topics", mountRoot: true, open: r => new TopicNode(r) },
-  type: TOPIC_TYPE, statusForWrite: moveStatusForWrite, indexVersion: 17,
+  type: TOPIC_TYPE, statusForWrite: moveStatusForWrite, indexVersion: 18,
   schema: { spec: z.object({ maxNotes: z.number().int().min(1).max(999).optional(), id: z.string(), address: AddressRefSchema.optional(), name: z.string().optional(), default: z.boolean().optional(),
     people: PersonRefsSchema(1000).optional(), review: TopicReviewSchema.optional(), topicKey: z.string().min(1).max(500).optional(), parentRef: ResourceRefSchema.optional() }).strict(),
-    status: z.object({ move: MoveSchema.optional(), conditions: ConditionsSchema, organization: OrganizationSchema.optional(), receipts: z.array(z.object({ key: z.string(), responseId: z.string() }).strict()).default([]),
-      weaveReview: z.object({ reviewedVersion: z.string().optional(), reason: z.string().trim().min(1).max(2000).optional(), version: z.string(), at: z.string().datetime() }).strict().optional(),
+    status: z.object({ move: MoveSchema.extend({
+      reviewedAt: z.iso.datetime().optional(), reviewedVersion: z.string().optional(), reviewedContentVersion: z.string().optional(),
+    }).optional(), conditions: ConditionsSchema, organization: OrganizationSchema.optional(), receipts: z.array(z.object({ key: z.string(), responseId: z.string() }).strict()).default([]),
       organizeSince: z.iso.datetime().optional(), organizedAt: z.iso.datetime().optional(), weaveSince: z.iso.datetime().optional(),
       weaveRevision: z.number().int().nonnegative().optional(),
       notifiedWeaveRevision: z.number().int().nonnegative().optional(), lastError: z.string().nullable().optional(),
@@ -98,7 +99,7 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
         throw new Error("Topic understanding changed before release");
     }
     const reviewed = !isDeepStrictEqual(previous.status.organization, current.status.organization) ? current.status.organization?.reviewedVersion
-      : !isDeepStrictEqual(previous.status.weaveReview, current.status.weaveReview) ? current.status.weaveReview?.reviewedVersion : undefined;
+      : !isDeepStrictEqual(previous.status.move, current.status.move) ? current.status.move?.reviewedContentVersion : undefined;
     if (reviewed && understandingVersion(previous, notes(context, previous.metadata.uid, "subject")) !== reviewed)
       throw new Error("Topic understanding changed before organization");
     if (previous.spec.id !== current.spec.id || previous.spec.topicKey !== current.spec.topicKey) throw new Error("Topic identity is immutable");
@@ -136,10 +137,10 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
       const at = placementReviewDueAt(r);
       return at ? [{ value: "topic", order: at + "/" + r.metadata.uid }] : [];
     },
-    weavePending: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default && r.status.weaveReview?.version !== candidateVersion(r)
-      ? [{ value: "root", order: r.status.weaveReview?.at ?? "" }] : [],
-    weaveReviewed: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default && r.status.weaveReview?.version === candidateVersion(r)
-      ? [{ value: "root", order: r.status.weaveReview.at }] : [],
+    weavePending: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default && r.status.move?.reviewedVersion !== candidateVersion(r)
+      ? [{ value: "root", order: r.status.move?.reviewedAt ?? "" }] : [],
+    weaveReviewed: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default && r.status.move?.reviewedVersion === candidateVersion(r)
+      ? [{ value: "root", order: r.status.move.reviewedAt! }] : [],
   },
   retention: { releasedAt: r => !isRootTopic(r) && !r.spec.default && !r.status.execution && !r.status.agent?.sessionId
     ? r.status.lastInputAt ?? r.metadata.creationTimestamp : undefined,

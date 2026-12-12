@@ -1,3 +1,4 @@
+import { attachment } from "./move.ts";
 import { commentsFor } from "./comment.ts";
 import type { Resource, FSNode, FSVirtualFile, FSReadContext, ResourceClient, ResourceOwnerReference } from "@compforge/aide-plugin";
 import { resourceRef } from "../input/state.ts";
@@ -63,7 +64,7 @@ function summaryFiles(owner: TopicResource | WorkResource | PersonResource | Add
 }
 
 export class TopicNode extends Node<TopicResource, SummaryWrite, ReturnType<typeof summary>> {
-  constructor(r: TopicResource) { super(r, r.status.move?.parentRef ?? null, topicName(r), r.status.move); }
+  constructor(r: TopicResource) { super(r, r.status.move?.parentRef ?? null, topicName(r), r.status.move && attachment(r.status.move)); }
   get files() { return summaryFiles(this.resource); }
   read(store: FSReadContext) { return summary(store, this.resource); }
   searchText(store: FSReadContext) { return summaryText(store.resources, this.resource); }

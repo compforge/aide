@@ -46,7 +46,7 @@ Agent 使用已有的 `read_node`、`read_topic`、`read_note`、`read_work`、`
 | 评估者 | 上次处理时间的依据 | 主要参考 |
 | --- | --- | --- |
 | [Secretary](secretary.md#chief-空闲时如何选单) | 摘要复核用对象的 `summaryReviewedAt`，容量整理用 Topic 的 `organizedAt`，Ongoing 取最近核实投递 `lastCheckAt` 和业务进展 `updatedAt` 的较晚者。 | 摘要复核关注 `summary`，域内整理关注 `move`，工作跟进关注该 Work 上的补充意见。 |
-| [Weave Reconcile](weave.md#扫描与触发) | 取该 Topic 的 `weaveReview.at`，包括确认保留现有归属的复核。 | 关注当前归属相关的 `move` 意见。上次复核后出现的新意见，可以让已复核的 Topic 在后续扫描中重新进入比较。 |
+| [Weave Reconcile](weave.md#扫描与触发) | 取该 Topic 的 `move.reviewedAt`，包括确认保留现有归属的复核。 | 逐条排除 Weave 自己的评论，保留其他作者的普通评论和 `move` 意见。上次复核后出现的新意见，可以让已复核的 Topic 在后续扫描中重新进入比较。 |
 
 按节点和处理职责分别估算。
 

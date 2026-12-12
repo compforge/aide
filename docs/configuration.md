@@ -394,20 +394,20 @@ plugins:
     weave:
       enabled: true
       intervalMs: 300000
-      maxRoots: 20
+      maxDomains: 20
       reviewIntervalMs: 3600000
       batchSize: 12
 harnesses:
   weave: {}  # 可配置 model，缺省复用 Chief 模型；无通用执行/外发工具
 ```
 
-周期扫描使用有界候选、搜索和认识指纹；root 超过软目标时提前检查，已检查且未变化的候选按 reviewIntervalMs 重查。每轮最多归组一次，可挂入已有 root 或创建共同父节点。静默优先级来自 lastInputAt，分组和摘要更新不刷新活动时间。具体交接、锁与回收见 [Topic](personal/topic.md)。
+除根 Gate 外，Topic 在当前父节点下挂靠满两小时即可复核，领域也适用。即使领域数低于软目标，Weave 也可以把相关 Topic 归入已有领域或创建共同父节点。超过软目标时额外比较领域，未变化的领域可在 `reviewIntervalMs` 后重查。详见 [Weave 扫描与触发](personal/weave.md#扫描与触发)。
 
-## Topic 整理与 root 软目标
+## Topic 整理与 domain 数量软目标
 
 [Topic 阈值](#topic-定时协调与回顾)只统计直属材料。maxUnfiledInput 包含已研判、无 topicKey 的业务 Input。maxInput 保留配置，当前策略使用 maxUnfiledInput。超限后 Secretary 通过 `aide:organize` 请求空闲 Chief 整理，同种请求去重并按 capacityCooldownSeconds 冷却。`aide:summary` 每 15 分钟检查一次，本轮需求持续等待可升 High。[维护请求与优先级](personal/secretary.md#chief-空闲时如何选单)
 
-[Weave 的 maxRoots](#weave-主题整理)统计 Default 以外的 domain Topic。独立子树有 15 分钟观察期；没有合适归组时可以超过软目标。已有来源 topicKey 继续定位到原来的主题。[Topic](personal/topic.md)
+[Weave 的 maxDomains](#weave-主题整理)统计 Default 以外的 domain Topic。独立子树有 15 分钟观察期；没有合适归组时可以超过软目标。已有来源 topicKey 继续定位到原来的主题。[Topic](personal/topic.md)
 
 ## Gate
 

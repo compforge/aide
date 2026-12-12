@@ -2,8 +2,9 @@ import { commentPressure, recentDiscussions, type CommentPressure } from "../nod
 import { fsNameSegment } from "@compforge/aide-plugin";
 import { isDomainTopic } from "../topic/boundary.ts";
 import { readSummary } from "../note/summary.ts";
+import { attachment } from "../node/move.ts";
 import { patchStatus } from "../status.ts";
-import { candidateVersion, candidatePage, selectPlacement } from "./candidates.ts";
+import { candidateVersion, candidatePage, placementReviewDueAt, selectPlacement } from "./candidates.ts";
 import type { PluginContext, ReconcileContext } from "@compforge/aide-plugin";
 import { WEAVE_TYPE, WEAVE_NAME, type WeaveResource } from "./model.ts";
 import { weavePolicy, separationCoolingDown } from "./config.ts";
@@ -52,9 +53,9 @@ export function registerWeave(context: PluginContext) {
     async reconcile(execution, initial) {
       if (initial.metadata.deletionTimestamp) return;
       if (initial.status.execution) { await finalizeExecution(context, initial, initial.status.execution.id); return { requeueAfterMs: 1 }; }
-      const roots = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
-        limit: policy.maxRoots + 1, matchIndex: { name: "weaveRoot", value: "root" } });
-      const aboveTarget = roots.items.length > policy.maxRoots;
+      const domains = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
+        limit: policy.maxDomains + 1, matchIndex: { name: "weaveRoot", value: "root" } });
+      const aboveTarget = domains.items.length > policy.maxDomains;
       const now = Date.now();
       const remaining = Date.parse(initial.status.nextAt ?? "") - now;
       const pressureInterval = Math.min(30_000, policy.intervalMs);
@@ -67,14 +68,23 @@ export function registerWeave(context: PluginContext) {
       if (!(remaining > 0)) {
         const due = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: policy.batchSize,
           matchIndex: { name: "weavePlacementDue", value: "topic" } });
-        for (const t of due.items) topics.set(t.metadata.uid, t);
+        for (const t of due.items) {
+          if (!t.spec.default) topics.set(t.metadata.uid, t);
+          // Default is pinned to Gate. Its placement can be confirmed without exposing it to the agent.
+          else if (isDomainTopic(t) && Date.parse(placementReviewDueAt(t)!) <= now) {
+            await patchStatus(context.resources, t, { move: { ...attachment(t.status.move!),
+              reviewedAt: new Date(now).toISOString(), reviewedVersion: candidateVersion(t) } });
+          }
+        }
         const discussions = await recentDiscussions(context.resources, "Topic", now);
         for (const thread of discussions) {
           const ref = thread.metadata.owner!;
           const t = topics.get(ref.uid) ?? await context.resources.get<TopicSpec, TopicStatus>(ref);
           if (!t?.status.move || t.metadata.uid !== ref.uid) continue;
-          const since = t.status.move.since;
-          const pressure = commentPressure(thread.status.items.filter(c => !since || c.at >= since), t.status.weaveReview?.at, "move", now);
+          const { since, reviewedAt } = t.status.move;
+          const feedback = thread.status.items.filter(c => (!since || c.at >= since)
+            && !(c.author.kind === "agent" && c.author.role === WEAVE_TYPE.kind));
+          const pressure = commentPressure(feedback, reviewedAt, "move", now);
           if (pressure) {
             topics.set(ref.uid, t);
             pressures.set(ref.uid, pressure);
@@ -92,7 +102,7 @@ export function registerWeave(context: PluginContext) {
           const reviewed = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
             limit: policy.batchSize, matchIndex: { name: "weaveReviewed", value: "root" } });
           pending.push(...reviewed.items.filter(t => !separationCoolingDown(t)
-            && Date.parse(t.status.weaveReview!.at) + policy.reviewIntervalMs <= now));
+            && Date.parse(t.status.move!.reviewedAt!) + policy.reviewIntervalMs <= now));
         }
       }
       if (pending.length) target = undefined;
@@ -107,15 +117,15 @@ export function registerWeave(context: PluginContext) {
       const batch = pending.slice(0, policy.batchSize);
       const summaries = new Map(await Promise.all(batch.map(async t => [t.metadata.uid, await readSummary(context.resources, t)] as const)));
       const duplicates = new Set<string>();
-      // Historical roots may still share a name. Count only this batch's names in one index query.
-      if (roots.metadata.continue && batch.length) {
+      // Historical domains may still share a name. Count only this batch's names in one index query.
+      if (domains.metadata.continue && batch.length) {
         const values = [...new Set(batch.map(topicName))];
         const counts = await context.resources.countByIndex(TOPIC_TYPE, { namespace: initial.metadata.namespace, name: "weaveRootName", values });
         for (const name of values) if ((counts[name] ?? 0) > 1) duplicates.add(name);
       } else {
         const seen = new Set<string>();
-        for (const root of roots.items) {
-          const name = topicName(root);
+        for (const domain of domains.items) {
+          const name = topicName(domain);
           if (seen.has(name)) duplicates.add(name);
           seen.add(name);
         }
@@ -123,23 +133,26 @@ export function registerWeave(context: PluginContext) {
       const paths = new Map(await Promise.all(batch.filter(t => !isDomainTopic(t)).map(async t => [t.metadata.uid, await topicPath(context, t)] as const)));
       const page = candidatePage(batch, policy.batchSize, t => summaries.get(t.metadata.uid), duplicates, paths);
       const at = new Date().toISOString();
-      const owner = await patchStatus(context.resources, initial, { nextAt: new Date(Date.now() + policy.intervalMs).toISOString(),
+      // Extra domain scans must not keep pushing the regular placement scan into the future.
+      const nextAt = remaining > 0 ? initial.status.nextAt! : new Date(now + policy.intervalMs).toISOString();
+      const owner = await patchStatus(context.resources, initial, { nextAt,
         ...(shouldRun ? { lastRunAt: at, review } : {}) });
       if (shouldRun) {
         if (target) context.logger.info("Weave selected Topic for placement review", { attributes: {
           topicUid: target.metadata.uid, priority: candidate!.priority, since: candidate!.since, commentCount: candidate!.comments?.count ?? 0 } });
         const fresh = await releasePreviousSession(context, execution, owner);
         const instruction = review.kind === "placement"
-          ? "Read the supplied Topic with read_node and consider its comments. Review the current placement of that Topic. Compare suitable existing parents in /topics using its current responsibilities and any placement evidence. Move only this Topic when a better parent fits. Otherwise confirm that it should stay."
+          ? "Read the selected Topic and its comments with read_node. Compare its current responsibilities with related Topics in /topics, including peers under Gate. Keep it, move it across domains, promote it to a domain, or group it with related Topics from other domains under a new common domain. Confirm an unchanged placement with keep_domain."
           : "The number of domains exceeds the soft target. Compare existing domain Topics in /topics and group domains with durable shared responsibilities. Compare relevant domains outside this batch. Confirm independent domains that should stay.";
         const completed = await runInput(context, execution, fresh, "weave",
           { customType: "aide.topic-directory", details: { scope: review.kind, topicUids: page.items.map(t => t.uid) },
-            content: instruction + "\n" + JSON.stringify({ review: review.kind, rootCount: roots.items.length, rootCountExact: !roots.metadata.continue,
-              maxRoots: policy.maxRoots, ...(target && { priority: candidate!.priority, since: candidate!.since, comments: candidate!.comments }), pendingCount: pending.length, candidates: page.items }) });
+            content: instruction + "\n" + JSON.stringify({ review: review.kind, domainCount: domains.items.length, domainCountExact: !domains.metadata.continue,
+              maxDomains: policy.maxDomains, ...(target && { priority: candidate!.priority, since: candidate!.since, comments: candidate!.comments }), pendingCount: pending.length, candidates: page.items }) });
         if (!completed) context.logger.warn("Weave batch interrupted; unreviewed candidates remain pending", {
           attributes: { offered: page.items.length } });
       }
-      return { requeueAfterMs: target && aboveTarget ? pressureInterval : policy.intervalMs };
+      const untilScan = Math.max(1, Date.parse(nextAt) - Date.now());
+      return { requeueAfterMs: target && aboveTarget ? Math.min(pressureInterval, untilScan) : untilScan };
     },
   });
 }

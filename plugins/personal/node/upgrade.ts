@@ -67,7 +67,8 @@ export function stageNodeAdvice(storage: ResourceStorage) {
   return storage.transaction(() => {
     const rows = storage.db.prepare(`SELECT key,data FROM resources WHERE scope='personal'
       AND kind IN ('aide.dev/Topic','aide.dev/Person','aide.dev/Note','aide.dev/Task','aide.dev/Routine','aide.dev/Ongoing')
-      AND (json_type(data,'$.object.status.placements') IS NOT NULL OR json_type(data,'$.object.status.move.request') IS NOT NULL
+      AND (json_type(data,'$.object.status.weaveReview') IS NOT NULL
+        OR json_type(data,'$.object.status.placements') IS NOT NULL OR json_type(data,'$.object.status.move.request') IS NOT NULL
         OR json_type(data,'$.object.status.move.requestAt') IS NOT NULL OR json_type(data,'$.object.status.pendingSummary') IS NOT NULL
         OR json_type(data,'$.object.status.maintenanceChecks.placement_review') IS NOT NULL)`).all();
     if (!rows.length) return 0;
@@ -81,6 +82,16 @@ export function stageNodeAdvice(storage: ResourceStorage) {
       const stored = JSON.parse(String(row.data));
       const { metadata, status, kind } = stored.object;
       const uid = metadata.uid;
+      const review = status.weaveReview;
+      if (kind === "Topic" && review && status.move) {
+        if (review.at >= status.move.since) {
+          status.move.reviewedAt = review.at;
+          status.move.reviewedVersion = review.version;
+        }
+        if (review.reason && review.reason !== status.move.reason)
+          stage({ kind, uid, at: review.at, key: "weave:" + review.version, text: review.reason });
+      }
+      delete status.weaveReview;
       const pending = status.pendingSummary;
       if (kind === "Person" && pending) for (const note of pending.notes) {
         stage({ kind, uid, at: pending.since, key: "summary:" + note.noteId + ":" + note.version,
