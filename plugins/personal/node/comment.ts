@@ -59,9 +59,13 @@ export function commentFields(resources: Reader, uid: string, offset = 0) {
   return comments.length ? { comments } : {};
 }
 
+export function commentId(uid: string, author: Comment["author"], key: string) {
+  return digest([uid, author, key]);
+}
+
 export function appendComment(resources: PluginResourceStore, owner: ResourceOwnerReference, key: string,
   draft: Omit<Comment, "id" | "at">, at = new Date().toISOString()) {
-  const id = digest([owner.uid, draft.author, key]);
+  const id = commentId(owner.uid, draft.author, key);
   const item = CommentSchema.parse({ ...draft, id, at });
   return resources.storage.transaction(() => {
     const live = resources.find(owner, owner.name, owner.namespace);

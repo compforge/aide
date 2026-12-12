@@ -125,7 +125,7 @@ export async function replay(snapshot: Snapshot, options: ReplayOptions,
       const weave = await resources.get<Record<string, never>, WeaveStatus>({ ...WEAVE_TYPE, name: "global", namespace: "v1" });
       const quiet = done && !topics.some(t => aide.topics.resource(t.id)?.status.execution)
         && (!options.weave || (weave && !weave.status.execution && (domains.length <= policy.maxDomains || domains.every(t => t.status.move?.reviewedVersion === candidateVersion(t)))));
-      const fingerprint = JSON.stringify([topics, inputs.map(i => i.status), domains.map(t => t.status.move?.reviewedAt), weave?.status.execution]);
+      const fingerprint = JSON.stringify([topics, inputs.map(i => i.status), domains.map(t => t.status.move?.reviewedVersion), weave?.status.execution]);
       if (!quiet || fingerprint !== last) stableSince = clock.now();
       if (quiet && clock.now() - stableSince >= settleMs) return;
       last = fingerprint;

@@ -27,7 +27,7 @@ export function weaveSession(scope: ExecutionScope, config: PiConfig, store: Sto
     const tools: ToolDefinition[] = [
       commentTool(store, active, "weave"),
     ...directoryTools(store, "weave", () => { active(); }),
-      { name: "keep_domain", label: "Keep current Topic placement", description: "Confirm a reviewed candidate should remain under its current parent. Supply its activation reviewVersion. An optional reason is shared as a move comment. Omit routine confirmations and private evidence.",
+      { name: "keep_domain", label: "Keep current Topic placement", description: "Confirm a reviewed candidate should remain under its current parent. Supply its activation reviewVersion. This records a shared move comment. Give a concise reason when useful and omit private evidence.",
         parameters: keepParameters,
         async execute(_id, raw) { const args = raw as Static<typeof keepParameters>;
           return result(keepDomain(store.resources, active, args.uid, args.reviewVersion, args.reason)); } },

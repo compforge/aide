@@ -1387,7 +1387,7 @@ for (const related of [true, false]) {
     const nested = await client.replace(child, child.spec, { ...child.status, move: { parentRef: resourceRef(peer) } });
     await patchSummary(client, nested, { summary: related ? "Model loading and first request latency" : "Company formation and incorporation filings" });
     const current = aide.topics.resource("peer")!;
-    await client.patchStatus(current, { move: { ...current.status.move!, reviewedVersion: candidateVersion(current), reviewedAt: new Date().toISOString() } });
+    await client.patchStatus(current, { move: { ...current.status.move!, reviewedVersion: candidateVersion(current) } });
     await aide.start(); await aide.settled();
     assert.equal(aide.topics.resource("candidate")!.status.move!.parentRef.uid, related ? peer.metadata.uid : candidate.status.move!.parentRef.uid);
     assert.equal(fixture.requests.length, related ? 6 : 4);

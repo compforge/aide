@@ -1,10 +1,10 @@
-import { commentPressure, recentDiscussions, type CommentPressure } from "../node/comment.ts";
+import { commentPressure, readCommentFields, recentDiscussions, type CommentPressure } from "../node/comment.ts";
 import { fsNameSegment } from "@compforge/aide-plugin";
 import { isDomainTopic } from "../topic/boundary.ts";
 import { readSummary } from "../note/summary.ts";
 import { attachment } from "../node/move.ts";
 import { patchStatus } from "../status.ts";
-import { candidateVersion, candidatePage, placementReviewDueAt, selectPlacement } from "./candidates.ts";
+import { candidateVersion, candidatePage, lastPlacementReview, placementReviewDueAt, selectPlacement } from "./candidates.ts";
 import type { PluginContext, ReconcileContext } from "@compforge/aide-plugin";
 import { WEAVE_TYPE, WEAVE_NAME, type WeaveResource } from "./model.ts";
 import { weavePolicy, separationCoolingDown } from "./config.ts";
@@ -43,6 +43,9 @@ async function topicPath(context: PluginContext, topic: TopicResource) {
 export function registerWeave(context: PluginContext) {
   const policy = weavePolicy(context.instance.config.weave);
   if (!policy.enabled) return;
+  // Review comments live outside the Topic index. Rotate bounded live pages so recently
+  // reviewed old edges cannot hide later ones. Restarting at the first page is safe.
+  let placementCursor = "", domainCursor = "";
   context.controllers.register<Record<string, never>, WeaveResource["status"]>({
     resourceType: WEAVE_TYPE, maxConcurrency: 1, watches: [{ resourceType: TOPIC_TYPE, handler: { create: async () => request(), delete: async () => request(),
       update: async ({ oldObject, newObject }) => {
@@ -65,33 +68,42 @@ export function registerWeave(context: PluginContext) {
       // Placement checks use the regular slot. Domain pressure can also use an earlier wake.
       const topics = new Map<string, TopicResource>();
       const pressures = new Map<string, CommentPressure>();
+      const reviews = new Map<string, string>();
       if (!(remaining > 0)) {
         const due = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: policy.batchSize,
-          matchIndex: { name: "weavePlacementDue", value: "topic" } });
+          matchIndex: { name: "weavePlacementDue", value: "topic" }, consistency: "live", continue: placementCursor });
+        placementCursor = due.metadata.continue;
         for (const t of due.items) {
+          if (Date.parse(placementReviewDueAt(t)!) > now) {
+            placementCursor = "";
+            break;
+          }
           if (!t.spec.default) topics.set(t.metadata.uid, t);
-          // Default is pinned to Gate. Its placement can be confirmed without exposing it to the agent.
-          else if (isDomainTopic(t) && Date.parse(placementReviewDueAt(t)!) <= now) {
-            await patchStatus(context.resources, t, { move: { ...attachment(t.status.move!),
-              reviewedAt: new Date(now).toISOString(), reviewedVersion: candidateVersion(t) } });
+          else if (isDomainTopic(t)) {
+            // Default's fixed parent only needs a deterministic check per version.
+            await patchStatus(context.resources, t, { move: { ...attachment(t.status.move!), reviewedVersion: candidateVersion(t) } });
           }
         }
         const discussions = await recentDiscussions(context.resources, "Topic", now);
+        const recent = new Map(discussions.map(thread => [thread.metadata.owner!.uid, thread.status.items]));
         for (const thread of discussions) {
           const ref = thread.metadata.owner!;
-          const t = topics.get(ref.uid) ?? await context.resources.get<TopicSpec, TopicStatus>(ref);
-          if (!t?.status.move || t.metadata.uid !== ref.uid) continue;
-          const { since, reviewedAt } = t.status.move;
-          const feedback = thread.status.items.filter(c => (!since || c.at >= since)
+          if (topics.has(ref.uid)) continue;
+          const t = await context.resources.get<TopicSpec, TopicStatus>(ref);
+          if (t?.status.move && !t.spec.default && t.metadata.uid === ref.uid) topics.set(ref.uid, t);
+        }
+        for (const [uid, t] of topics) {
+          const items = recent.get(uid) ?? (await readCommentFields(context.resources, uid)).comments ?? [];
+          const lastReview = lastPlacementReview(t, items, now);
+          if (lastReview) reviews.set(uid, lastReview);
+          const since = t.status.move!.since;
+          const feedback = items.filter(c => (!since || c.at >= since)
             && !(c.author.kind === "agent" && c.author.role === WEAVE_TYPE.kind));
-          const pressure = commentPressure(feedback, reviewedAt, "move", now);
-          if (pressure) {
-            topics.set(ref.uid, t);
-            pressures.set(ref.uid, pressure);
-          }
+          const pressure = commentPressure(feedback, lastReview, "move", now);
+          if (pressure) pressures.set(uid, pressure);
         }
       }
-      const candidate = selectPlacement([...topics.values()], now, policy.reviewIntervalMs, pressures);
+      const candidate = selectPlacement([...topics.values()], now, policy.reviewIntervalMs, pressures, reviews);
       let target = candidate && candidate.priority !== "low" ? candidate.topic : undefined;
       const pending: TopicResource[] = [];
       if (aboveTarget && (!target || initial.status.review?.kind === "placement")) {
@@ -100,9 +112,16 @@ export function registerWeave(context: PluginContext) {
         pending.push(...candidates.items.filter(t => !separationCoolingDown(t)));
         if (pending.length < policy.batchSize) {
           const reviewed = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
-            limit: policy.batchSize, matchIndex: { name: "weaveReviewed", value: "root" } });
-          pending.push(...reviewed.items.filter(t => !separationCoolingDown(t)
-            && Date.parse(t.status.move!.reviewedAt!) + policy.reviewIntervalMs <= now));
+            limit: policy.batchSize, matchIndex: { name: "weaveReviewed", value: "root" },
+            consistency: "live", continue: domainCursor });
+          domainCursor = reviewed.metadata.continue;
+          for (const t of reviewed.items) {
+            if (separationCoolingDown(t)) continue;
+            const uid = t.metadata.uid;
+            const last = topics.has(uid) ? reviews.get(uid)
+              : lastPlacementReview(t, (await readCommentFields(context.resources, uid)).comments ?? [], now);
+            if (!last || Date.parse(last) + policy.reviewIntervalMs <= now) pending.push(t);
+          }
         }
       }
       if (pending.length) target = undefined;

@@ -11,7 +11,6 @@ export interface TopicSpec { maxNotes?: number; address?: import("../address/mod
   people?: import("../person/model.ts").PersonRefs; topicKey?: string; parentRef?: ResourceRef & { uid: string } }
 export interface TopicStatus extends ResourceContext {
   move?: import("../node/move.ts").Move & {
-    reviewedAt?: string;
     reviewedVersion?: string;
     reviewedContentVersion?: string;
   };

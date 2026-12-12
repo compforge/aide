@@ -67,11 +67,11 @@ function validateDefault(resource: Readonly<TopicResource>, context: ResourceVal
 }
 export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
   fs: { directories: topicDirectories, catalog: "topics", mountRoot: true, open: r => new TopicNode(r) },
-  type: TOPIC_TYPE, statusForWrite: moveStatusForWrite, indexVersion: 18,
+  type: TOPIC_TYPE, statusForWrite: moveStatusForWrite, indexVersion: 19,
   schema: { spec: z.object({ maxNotes: z.number().int().min(1).max(999).optional(), id: z.string(), address: AddressRefSchema.optional(), name: z.string().optional(), default: z.boolean().optional(),
     people: PersonRefsSchema(1000).optional(), review: TopicReviewSchema.optional(), topicKey: z.string().min(1).max(500).optional(), parentRef: ResourceRefSchema.optional() }).strict(),
     status: z.object({ move: MoveSchema.extend({
-      reviewedAt: z.iso.datetime().optional(), reviewedVersion: z.string().optional(), reviewedContentVersion: z.string().optional(),
+      reviewedVersion: z.string().optional(), reviewedContentVersion: z.string().optional(),
     }).optional(), conditions: ConditionsSchema, organization: OrganizationSchema.optional(), receipts: z.array(z.object({ key: z.string(), responseId: z.string() }).strict()).default([]),
       organizeSince: z.iso.datetime().optional(), organizedAt: z.iso.datetime().optional(), weaveSince: z.iso.datetime().optional(),
       weaveRevision: z.number().int().nonnegative().optional(),
@@ -134,13 +134,14 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
     notePressure: r => !r.metadata.deletionTimestamp && r.status.notePressure
       ? [{ value: r.status.notePressure.rootUid, order: r.status.notePressure.nextAt }] : [],
     weavePlacementDue: r => {
+      if (r.spec.default && r.status.move?.reviewedVersion === candidateVersion(r)) return [];
       const at = placementReviewDueAt(r);
       return at ? [{ value: "topic", order: at + "/" + r.metadata.uid }] : [];
     },
     weavePending: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default && r.status.move?.reviewedVersion !== candidateVersion(r)
-      ? [{ value: "root", order: r.status.move?.reviewedAt ?? "" }] : [],
+      ? [{ value: "root", order: r.status.move?.reviewedVersion ? r.status.move.since ?? "" : "" }] : [],
     weaveReviewed: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default && r.status.move?.reviewedVersion === candidateVersion(r)
-      ? [{ value: "root", order: r.status.move.reviewedAt! }] : [],
+      ? [{ value: "root", order: r.status.move.since ?? "" }] : [],
   },
   retention: { releasedAt: r => !isRootTopic(r) && !r.spec.default && !r.status.execution && !r.status.agent?.sessionId
     ? r.status.lastInputAt ?? r.metadata.creationTimestamp : undefined,
