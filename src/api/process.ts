@@ -45,7 +45,7 @@ process.on("SIGINT", stop);
 async function start({ config, snapshot }: Extract<ToWeb, { type: "start" }>) {
   const aide = openQueries(config, log, {
     defaultAddress: () => snapshot.defaultAddress,
-    invocations: () => snapshot.active,
+    invocations: () => snapshot.invocations,
     approvals: () => snapshot.approvals,
     health: () => performance.now() - lastHeartbeat < 5000 ? snapshot.health
       : { status: "unavailable", unavailablePlugins: snapshot.health.unavailablePlugins },

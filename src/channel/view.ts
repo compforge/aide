@@ -45,6 +45,15 @@ interface TopicMeta extends ModelMeta {
 export type TopicView = UIModel<TopicBlock, TopicMeta>;
 
 type Invocation = ReturnType<ChannelService["invocations"]>[number];
+
+export function invocationPhase(item: Pick<Invocation, "result" | "phase">): Invocation["phase"] {
+  return item.result?.stopReason && item.result.stopReason !== "end_turn" ? "failed" : item.phase;
+}
+
+function inFlight(phase?: string) {
+  return phase === "queued" || phase === "running" || phase === "uncertain";
+}
+
 export interface Dialogue extends Pick<ChannelService, "topics" | "inputDefinition"> {
   invocations(): readonly Pick<Invocation, "executionId" | "invocationId" | "phase" | "topicId" | "inputIds" |
     "resourceRef" | "harnessName" | "result" | "failure">[];
@@ -69,7 +78,7 @@ export function topicView(aide: Dialogue, topicId: string, before?: string, sele
   const memberIds = new Set(members.map(t => t.spec.id)), memberUids = new Set(members.map(t => t.metadata.uid));
   const active = !before && !selection.message && (!selection.executionId || selection.executionId === resource.status.execution?.id) ? resource.status.execution : undefined;
   const allInvocations = aide.invocations();
-  const liveExecutions = new Set(!before ? allInvocations.filter(item => item.phase === "running")
+  const liveExecutions = new Set(!before ? allInvocations.filter(item => inFlight(item.phase))
     .map(item => item.executionId) : []);
   if (active) liveExecutions.add(active.id);
   const page = topicHistory(aide.topics, resource, members, before, { ...selection, liveExecutions });
@@ -83,7 +92,7 @@ export function topicView(aide: Dialogue, topicId: string, before?: string, sele
     ...page.inputs.flatMap(i => [i.status.assess?.completedBy?.executionId, i.status.assess?.executionId].filter((id): id is string => !!id))]);
   const history = allInvocations.filter(item => (!selection.executionId || item.executionId === selection.executionId) && (!selection.summaries || liveExecutions.has(item.executionId)) &&
     (item.inputIds?.some(id => inputIds.has(id)) || executionIds.has(item.executionId)
-    || (!before && !selection.message && memberIds.has(item.topicId ?? "") && (item.executionId === active?.id || item.phase === "running" || !item.inputIds?.length))));
+    || (!before && !selection.message && memberIds.has(item.topicId ?? "") && (liveExecutions.has(item.executionId) || !item.inputIds?.length))));
   const state = selection.process === false || !aide.runtime ? emptyHarnessState() : aide.runtime.executions.view(history.map(item => item.invocationId));
   const queued = before ? 0 : page.queued;
   const turnInputs = new Map([...state.harnessInputs.values()].map((input) => [input.invocationId, input]));
@@ -98,10 +107,9 @@ export function topicView(aide: Dialogue, topicId: string, before?: string, sele
   });
   const relatedTurns = new Set(invocations.map((item) => item.invocationId));
   // Group presentation by persisted Chief activation, never by message order or similar text.
-  const invocationPhase = (item: typeof invocations[number]) => item.result?.stopReason && item.result.stopReason !== "end_turn" ? "failed" : item.phase;
   const runPhases = new Map<string, string>();
   for (const item of invocations) if (runPhases.get(item.executionId) !== "running") runPhases.set(item.executionId, invocationPhase(item));
-  if (active) runPhases.set(active.id, "running");
+  if (active && !inFlight(runPhases.get(active.id))) runPhases.set(active.id, "running");
   const messageRuns = new Map<string, string>();
   for (const message of messages) if (message.executionId) messageRuns.set(message.id, message.executionId);
   const inputExecutions = new Map(invocations.flatMap((i) => (i.inputIds ?? []).map((id) => [id, i.executionId] as const)));
@@ -180,12 +188,14 @@ export function topicView(aide: Dialogue, topicId: string, before?: string, sele
   const children = new Map([...executions.values()].map((execution) => [execution.header.id, execution.blocks]));
   const blocks = roots.sort((a, b) => (a.at ?? "").localeCompare(b.at ?? ""))
     .flatMap((block) => [block, ...children.get(block.id) ?? []]);
-  const live = [...executions.values()].some((execution) => execution.header.status === "running");
-  const error = !before && !active && !live ? resource.status.lastError : undefined;
+  const current = active?.id ?? invocations.find(i => i.phase === "running")?.executionId
+    ?? invocations.find(i => inFlight(i.phase))?.executionId;
+  const error = !before && !current ? resource.status.lastError : undefined;
   return {
     version: PROTOCOL_VERSION, biz: "aide.topic", blocks,
-    meta: { topic_id: topicId, topic_uid: resource.metadata.uid, before: page.before, activity: active || queued || live || error ? {
-      id: active?.id ?? invocations.find(i => i.phase === "running")?.executionId ?? `queued:${topicId}`, phase: active || live ? "running" : error ? "failed" : "queued", queued, ...(error ? { error } : {}),
+    meta: { topic_id: topicId, topic_uid: resource.metadata.uid, before: page.before, activity: current || queued || error ? {
+      id: current ?? `queued:${topicId}`, phase: current ? runPhases.get(current)! : error ? "failed" : "queued",
+      queued, ...(error ? { error } : {}),
     } : null },
   };
 }
