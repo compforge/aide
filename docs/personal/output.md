@@ -1,12 +1,48 @@
 # Output：持久输出与独立投递
 
-披露权限与实际投递见 [披露边界](disclosure.md)：材料使用 sensitivity/visibility，人物使用 clearance；Output 由 Reconciler 检查后投递。
-
 ## 整体定位
 
 Aide 基于已有的近期、长期 Note 与最新 Input 判断是否需要沟通；更新 Note 可以静默完成，私下答复 Me 不以先持久化 Note 为前提，对外正文须引用可分类的 Note。Aide 会把多条观察合成一条通知，也会围绕同一个请求先报告进展，再交付结果。Input 表达收到的事实，Output 表达已经决定执行的投递，两者没有一对一约束。主动提醒可以没有 Input，`inputIds` 仅在需要追溯时保存相关输入，不承担消费回执或回复义务。
 
+[披露边界](disclosure.md) 说明投递前如何检查引用的 Note、接收者和实际目标。[Channel](../channel/README.md) 或相应 Connector 负责把允许发送的内容送到目标。
+
 Output 可以用 `spec.work` 关联所谈事项的 UID。Task 和 Routine 的 Agent 发言时自动关联自己的 Work。Chief 可以用 `say(workId=…)` 报告相关工作，用 `ask_me({ workId, text })` 就开放的 Ongoing 私下询问 Me。询问带有 `purpose=question`，发送者、相关事项和最终投递结果可分别查询。
+
+## 产出 Agent 的职责
+
+### 统一沟通工具
+
+`say` 成功返回 `{ outputId, accepted: true }`，只确认内容已持久化接纳，不表示已送达。Agent 记录已创建输出即可，不负责查询送达或投递重试；Output Reconciler 维护持久投递状态，界面与诊断按需查看。不因 pending 重建消息。Chief 用工具调用 ID 去重；同一调用的重试返回原 Output，主动沟通的不同调用可以为同一批材料创建多个 Output；明确 respondToInputId 的答复按原始消息去重，见 [Address](address.md)。Task / Routine 的 report 原子提交业务进展与 Input 办理回执，say 独立创建 Output；两个工具不是同一笔事务。投递失败不会重新运行 Harness 或外部动作，输出存在也不证明 report 已成功。
+
+Chief、Task、Routine 共用 say 和 list_addresses / read_address。Aide 始终是发送者；to={me:true} 联系被服务者，target=AddressRef 选择已知场合。Agent 根据已有委托判断主动联系权限；工具验证活跃执行、输入归属、身份与目的地，Channel 使用自己的机器人身份发送。知道某人的身份、能读取其消息，不构成主动联系授权。
+
+list_addresses 可按 Person UID 查找相关场合，read_address 提供其认识、禁言和已知参与者。Agent 不传平台 endpoint 或 Channel 配置名。to 与 target / receivers 互斥；respondToInputId 与 to 互斥，可与 target 一起指定答复及场合。
+
+Lark Input 引用聊天 Address，replyToMessageId 单独记录原消息 ID。回复时使用 SDK message.reply 和 reply_in_thread，Output 持久保存该位置；不会仅因同属一个 Topic 就在群主流发出话题答复。
+
+### 地址与收件处
+
+Input 的 `source?: AddressRef` 表达事情发生、可以联络的位置；`sender` 引用 Person，`sessionId` 表达话题共性，三者独立。Lark Source 可以记录观察消息所在群的地址，这本身不要求回复。
+
+Topic 的 `spec.address?: AddressRef` 只在创建时从首个 Channel Input 初始化。Source 创建的会话不自动拥有默认地址；后续追加或路由到系统 Default 均不覆盖地址，也不为无地址会话补值。
+
+`say` 的目标选择：
+
+1. `respondToInputId` 接受 Channel Input 和 Source 的原始群内 @Me 消息，默认回复 source，并将它加入 inputIds；没有显式 receivers 时以 Input.sender 为收件人。普通 Source 观察不自动成为代答入口。
+2. `target` 明确选择场合；可与 respondToInputId 同时提供，例如将群内问题的敏感答复改到合适的私有地址。
+3. 两者都未提供时，关联 Input（未指定时为当前调用关联的材料）中的 immediate Channel 输入具有同一个有效地址，则按规则回复该地址，包括原群。不能唯一确定时，由当前 Agent 判断相关 Address 并通过 target 指定；Agent 也无法确定、仍省略地址时，通过默认 Address 联系 Me。Topic.address 不作为通知的隐式目标。Source 的 attention 即使为 immediate，也不使观察地址成为隐式回复目标。
+
+根据外部观察主动沟通时，Agent 仍须独立判断授权，并选择已知的通知目标；指定 target 只是明确目的地，不自动产生授权。助理身份和代理边界见 [Personal](README.md#助理身份与授权)。
+
+`Output.receivers` 是可选的 Person 资源引用列表，与 Input.sender 使用相同引用结构。它记录内容说给谁，target 记录送到哪里：可以在同一个群回复多人，也可以把多处信息整理后向另一个地址的负责人汇报。显式 receivers 覆盖直接回复的默认值，空列表表示不指定个人；仅关联 inputIds 不推导收件人。显式收件人不改变投递数量、不添加群内 @。默认通知固定接收人为 Me，由应用结合所选 Channel 解析其平台身份；其他收件人可以通过 to 与 channelId 解析私聊位置，或明确提供 target。
+
+Output 创建时校验原 Address 的精确身份；投递时检查对应 Channel 是否可用。Connector 观察身份不等于机器人发送身份，不能直接替换 appId 来猜一个可达地址。
+
+地址选择遵循“明确规则 → Agent 判断 → 默认联系 Me”的顺序。多个 immediate 地址冲突或缺失时，不从其中猜一个群；Agent 可以明确选择，无法确定则默认联系 Me。显式指定的无效 target 或缺少 source 的 respondToInputId 仍返回错误，不悄悄改投其他地址。可以为多个 Input 合并生成一个 Output，也可以不关联 Input 而主动通知。Chief 提示词保留当前 Input 地址与 Topic 的来源地址供明确选路；默认通知按 Channel 配置发送，不将 Topic 的来源地址当成默认出口。
+
+Work 的 say 与 Chief 使用同一目的地规则；所属 Topic 只提供业务归属。缺少可用地址时返回错误，不创建无目标 Output；业务 report 与沟通独立，是否已完成应分别核对。
+
+Output 的 `status` 由 Reconciler 维护，记录 pending / sending、尝试次数与最终 delivered；failed / uncertain 为终止或待核对状态，不自动重投。Web 在披露检查完成并准备实际正文后记录 delivered，不表示用户已经阅读。执行成功、业务目标完成、通知创建与外部送达各有独立证据。
 
 ## 流式生成与投递
 
@@ -99,51 +135,6 @@ Personal 声明 OutputPrinter，由 Host 加载，`describe` 返回 Stream 引�
 
 验证场景见 `tests/address.test.ts`、`tests/output.test.ts`、`tests/topic-delete.test.ts` 与 Lark / Web 的投递、进展测试。
 
-## Web 查询
-
-`/outputs` 提供跨 Topic 的列表与详情，按创建时间倒序分页，可按正文或 ID、Topic、接收人、Address、披露结果、投递状态与创建时间范围筛选。接收人与地址匹配原定意图或实际投递，列表与详情分别标注。导航按 Inputs、Topics、Persons、Addresses、Outputs 排列，体现从输入到输出的流程。
-
-详情分别展示生成正文、原定发送、披露检查和实际投递；拒绝原内容外发与转告 Me 的通知送达可以同时成立。等待原因与预计重试仅在 pending / sending 展示，当前状态不被拼成完整重试历史；送达不表示已读。创建 Output 之前的失败需从执行记录追查。
-
-生成 Session 仅按 Output.createdBy 中的原生身份读取，不接受用户指定路径或任意 Session。关联对象按精确 UID 解析；删除或同名重建后保留原引用并标明不可用。结构化条件先按数据库过滤分页；正文搜索对候选邮件做内容投影再分页，复用缓存。查询不刷新回收访问时间。列表与详情自动刷新，隐藏页面暂停轮询请求；回收后的记录不再可查。
-
-## 产出 Agent 的职责
-
-### 统一沟通工具
-
-`say` 成功返回 `{ outputId, accepted: true }`，只确认内容已持久化接纳，不表示已送达。Agent 记录已创建输出即可，不负责查询送达或投递重试；Output Reconciler 维护持久投递状态，界面与诊断按需查看。不因 pending 重建消息。Chief 用工具调用 ID 去重；同一调用的重试返回原 Output，主动沟通的不同调用可以为同一批材料创建多个 Output；明确 respondToInputId 的答复按原始消息去重，见 [Address](address.md)。Task / Routine 的 report 原子提交业务进展与 Input 办理回执，say 独立创建 Output；两个工具不是同一笔事务。投递失败不会重新运行 Harness 或外部动作，输出存在也不证明 report 已成功。
-
-Chief、Task、Routine 共用 say 和 list_addresses / read_address。Aide 始终是发送者；to={me:true} 联系被服务者，target=AddressRef 选择已知场合。Agent 根据已有委托判断主动联系权限；工具验证活跃执行、输入归属、身份与目的地，Channel 使用自己的机器人身份发送。知道某人的身份、能读取其消息，不构成主动联系授权。
-
-list_addresses 可按 Person UID 查找相关场合，read_address 提供其认识、禁言和已知参与者。Agent 不传平台 endpoint 或 Channel 配置名。to 与 target / receivers 互斥；respondToInputId 与 to 互斥，可与 target 一起指定答复及场合。
-
-Lark Input 引用聊天 Address，replyToMessageId 单独记录原消息 ID。回复时使用 SDK message.reply 和 reply_in_thread，Output 持久保存该位置；不会仅因同属一个 Topic 就在群主流发出话题答复。
-
-### 地址与收件处
-
-Input 的 `source?: AddressRef` 表达事情发生、可以联络的位置；`sender` 引用 Person，`sessionId` 表达话题共性，三者独立。Lark Source 可以记录观察消息所在群的地址，这本身不要求回复。
-
-Topic 的 `spec.address?: AddressRef` 只在创建时从首个 Channel Input 初始化。Source 创建的会话不自动拥有默认地址；后续追加或路由到系统 Default 均不覆盖地址，也不为无地址会话补值。
-
-`say` 的目标选择：
-
-1. `respondToInputId` 接受 Channel Input 和 Source 的原始群内 @Me 消息，默认回复 source，并将它加入 inputIds；没有显式 receivers 时以 Input.sender 为收件人。普通 Source 观察不自动成为代答入口。
-2. `target` 明确选择场合；可与 respondToInputId 同时提供，例如将群内问题的敏感答复改到合适的私有地址。
-3. 两者都未提供时，关联 Input（未指定时为当前调用关联的材料）中的 immediate Channel 输入具有同一个有效地址，则按规则回复该地址，包括原群。不能唯一确定时，由当前 Agent 判断相关 Address 并通过 target 指定；Agent 也无法确定、仍省略地址时，通过默认 Address 联系 Me。Topic.address 不作为通知的隐式目标。Source 的 attention 即使为 immediate，也不使观察地址成为隐式回复目标。
-
-根据外部观察主动沟通时，Agent 仍须独立判断授权，并选择已知的通知目标；指定 target 只是明确目的地，不自动产生授权。助理身份和代理边界见 [Personal](README.md#助理身份与授权)。
-
-`Output.receivers` 是可选的 Person 资源引用列表，与 Input.sender 使用相同引用结构。它记录内容说给谁，target 记录送到哪里：可以在同一个群回复多人，也可以把多处信息整理后向另一个地址的负责人汇报。显式 receivers 覆盖直接回复的默认值，空列表表示不指定个人；仅关联 inputIds 不推导收件人。显式收件人不改变投递数量、不添加群内 @。默认通知固定接收人为 Me，由应用结合所选 Channel 解析其平台身份；其他收件人可以通过 to 与 channelId 解析私聊位置，或明确提供 target。
-
-Output 创建时校验原 Address 的精确身份；投递时检查对应 Channel 是否可用。Connector 观察身份不等于机器人发送身份，不能直接替换 appId 来猜一个可达地址。
-
-地址选择遵循“明确规则 → Agent 判断 → 默认联系 Me”的顺序。多个 immediate 地址冲突或缺失时，不从其中猜一个群；Agent 可以明确选择，无法确定则默认联系 Me。显式指定的无效 target 或缺少 source 的 respondToInputId 仍返回错误，不悄悄改投其他地址。可以为多个 Input 合并生成一个 Output，也可以不关联 Input 而主动通知。Chief 提示词保留当前 Input 地址与 Topic 的来源地址供明确选路；默认通知按 Channel 配置发送，不将 Topic 的来源地址当成默认出口。
-
-Work 的 say 与 Chief 使用同一目的地规则；所属 Topic 只提供业务归属。缺少可用地址时返回错误，不创建无目标 Output；业务 report 与沟通独立，是否已完成应分别核对。
-
-Output 的 `status` 由 Reconciler 维护，记录 pending / sending、尝试次数与最终 delivered；failed / uncertain 为终止或待核对状态，不自动重投。Web 在披露检查完成并准备实际正文后记录 delivered，不表示用户已经阅读。执行成功、业务目标完成、通知创建与外部送达各有独立证据。
-
-
 ## 投递频控
 
 Output 创建不受投递频率限制。Person 的 `spec.delivery` 可配置 `window: { duration: "1h", maxMessages: 10 }` 和 `minInterval: "1m"`；二者独立可选，缺省不限制。时长使用正整数与 ms/s/m/h/d，最长 2147483647ms；窗口最大条数为 1..1000，保证单次统计查询有界。人物页面的“投递”页签可以编辑，修改通过 Person 的正常版本校验保存。
@@ -159,3 +150,11 @@ Host 对实际接收者同时取得执行权，覆盖最终复核、发送与结
 Output 回收在事务内根据当前 Person 策略重查：有效窗口或最小间隔内的成功记录受保护，过期后可按原容量策略回收。启用或扩大频控只使用仍保留的历史，不能恢复此前已回收的投递记录。Person 合并仍保留历史引用原 UID，不改写过去的实际接收者，合并前不同 UID 的历史不自动合并统计。
 
 人物频控独立于下游服务的访问限制、鉴权和投递幂等性；外部频控策略与数值属于各自 Channel / Connector。Channel / Connector 不另建 Person 计数或生命周期；重试仍由同一个 Output 协调。验证见 `tests/output-frequency.test.ts`。
+
+## Web 查询
+
+`/outputs` 提供跨 Topic 的列表与详情，按创建时间倒序分页，可按正文或 ID、Topic、接收人、Address、披露结果、投递状态与创建时间范围筛选。接收人与地址匹配原定意图或实际投递，列表与详情分别标注。导航按 Inputs、Topics、Persons、Addresses、Outputs 排列，体现从输入到输出的流程。
+
+详情分别展示生成正文、原定发送、披露检查和实际投递；拒绝原内容外发与转告 Me 的通知送达可以同时成立。等待原因与预计重试仅在 pending / sending 展示，当前状态不被拼成完整重试历史；送达不表示已读。创建 Output 之前的失败需从执行记录追查。
+
+生成 Session 仅按 Output.createdBy 中的原生身份读取，不接受用户指定路径或任意 Session。关联对象按精确 UID 解析；删除或同名重建后保留原引用并标明不可用。结构化条件先按数据库过滤分页；正文搜索对候选邮件做内容投影再分页，复用缓存。查询不刷新回收访问时间。列表与详情自动刷新，隐藏页面暂停轮询请求；回收后的记录不再可查。

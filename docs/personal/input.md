@@ -1,10 +1,10 @@
 # Input：事实与处理痕迹
 
-披露权限与实际投递见 [披露边界](disclosure.md)：Input 可携带 producer 给出的 sensitivity/visibility，Chief 据此形成 Note 分类，人物使用 clearance；Output 由 Reconciler 检查后投递。
-
 ## 整体定位
 
 Input 保存收到的内容及来源证据，各组件在同一资源上留下自己的处理进展。它使一条信息从接收到路由、研判和办理的过程可追溯。值得持续保留的事项认识由 [Note](note.md) 整合，再按其价值提炼长期认识或调整主题结构；原始内容仍由 Input 保存。认知沉淀与行动的关系见 [Personal](README.md#从-input-到认识与成果)。
+
+来源可携带 `sensitivity` 和 `visibility`，供 Chief 对材料定级时参考。后续引用与投递见[披露边界](disclosure.md)。
 
 `status.initialTopic` 记录第一次挂载的 Topic，移交时保持原值。Gate 单聊在入口即记录 Gate，普通来源在首次确定目标时记录该 Topic。旧记录优先采用首次路由回执中的 Topic，缺少回执时采用可恢复的当前归属。
 
@@ -56,6 +56,32 @@ Chief 可从这些证据维护 Note 的相关人物；Topic 的近期人物继�
 | NeedsAttention | 投递或办理存在需核对的执行异常 |
 
 处理回执构造函数将这些条件与事实一起提交，通用规则见 [Conditions](../plugin/resource.md#conditions-契约)。
+
+## 挂载、分派与执行
+
+Input v1alpha6 使用 AddressRef 保存来源位置，并将内容归属和处理分派分开，投递检查使用 Note 的最终分类，Input 分类提供来源依据。Input 通过 sender 表示发言人，通过 source 表示场合；已确认的单一接收者记录在可选的 receiver 中。
+
+1. 挂载：明确定位或 Route 分类写入 status.topic（topic1），保留首次 route 回执。
+2. 分派：沿 topic1 的 parent 链找到负责接单的 Topic，写入 status.assess.topic（topic2）。Route 完成后立即尝试确定性分派；独立 Input Reconcile 恢复中断、处理后续归属变化，不调用模型；直接交给 Routine 的订阅事件没有 assess 阶段，不因此额外触发 Chief。
+3. 执行：唤醒 topic2，按分派索引有界选择待办；事务领取 executionId 后才向 Chief 投递，完成后保留 completedAt/result。
+
+`status.topic` 是归属事实，沿 parent 链计算负责接单的 Topic 的成本为 O(h)。未领取 Input 的 `assess.topic` 是最终一致的负责人缓存，也是负责接单的 Topic 查询待办的索引键。Input Reconcile 在缓存为空或与当前负责人不同时修正；领取事务沿真实祖先链校验，拒绝过期负责人并持久化缓存失效，随后重新分派。
+
+每个 Topic 的接收 Reconcile 在固定周期及启动时检查祖先 UID 和 move.since 的指纹，发现变化后持久化 `assignmentRefresh`，通过 live 分页每轮最多检查 40 条直属未领取 Input，清空与当前 Chief 不符的负责人后保存游标。指纹包含每次挂靠的开始时间，连续移走又移回也会重新检查；中途再发生结构变化就按新指纹重开刷新。每个后代独立检查当前祖先链，不在 Watch 中执行子树扫描或一次性广播。当前挂靠的 UID 和开始时间是持久化的变化事实，漏掉通知也会由周期检查发现。
+
+刷新进度使用 Topic CAS，失败页面可以重复；已领取和已完成 Input 排除在刷新集合之外。缓存清空触发 Input Watch，Topic 每轮也按直属 unassigned 索引修复最多 40 条缺失缓存，覆盖通知丢失。普通材料移动将挂载变化与未领取缓存失效一起提交；这样在 live 游标之前移入的待办也可通过 unassigned 索引恢复。分派收敛的及时性受 Topic 协调周期和待办规模影响。
+
+`executionId / completedAt` 是处理事实。领取后保留实际接纳 Topic，结构变化不改写其负责人或执行记录，旧执行按原 executionId 收尾；新的负责 Topic 不再自动领取。结果未知保留接纳身份，明确拒绝投递才可撤回该次领取。已处理材料下沉不重新研判，现有树内材料移动仍要求在途研判先完成。
+
+验证：tests/input-assignment.test.ts 覆盖分派恢复、祖先改挂领域 与移回、分批刷新中断恢复、缓存失效 Watch 与周期补偿、事务拒绝过期分派、旧执行收尾、直属容量和无树扫描的待办查询。
+
+### 输入事件身份
+
+`spec.inputKey?: string` 是 producer 提供的不透明事件键，与话题关联 `topicKey` 和资源身份 `metadata.uid` 分开。提供时必须在 Personal 全局接纳范围内唯一，同一事件重试或经不同入口发现时必须稳定一致。InputStore 只按完整字符串比较，并派生稳定资源名，不解析平台字段；未提供时沿用资源名、owner 与内容的既有幂等检查。
+
+同一条 Lark 消息通过 Channel、不同 app 的 MessageSource 或多个观察账号被发现时，只接纳一个 Input。两个入口共用 Lark 接入层的字符串 key 生成函数，消息身份使用平台 `chatId + messageId`，不包含入口、appId、观察人或正文；同样的正文在不同发送中仍是不同 Input。Channel 和 Source 共用此身份及持久去重回执，入站在资源事务中接纳，重启和容量回收后的重投沿用原回执窗口。
+
+Channel 是直接请求的接纳入口。若 Source 先发现消息，后到的 Channel 在原 Input 上接纳其直接请求事实，更新正文、人物、Immediate、来源 Address 与回复坐标；保持 Input UID、创建时间、既有 Topic 归属和所有处理回执。该单向接纳是 Input 内容不可变约束的唯一消息入口例外，之后的 Source 观察和 Channel 重投均不改写事实，不重新触发已经领取或完成的处理。接纳更正不自动补发已产生的 Output，也不重放外部动作。讨论批次包含新的消息事实，不能用锚点原消息把它当作重复请求吞掉。
 
 ## 处理组件的协作
 
@@ -160,41 +186,6 @@ Output 只在其 inputIds 显式包含当前 Input 时关联，不按相邻顺�
 
 现有 Input status 并非逐次追加的审计日志；重复执行可能只保留最近的 startedAt / executionId 和异常信息。界面展示路由尝试次数与计划重试时间，异常没有独立时间戳时明确显示时间未记录，不能伪装成完整历史。重启后仍可读取保留的回执与 Output，Input 被容量回收后详情返回不存在。
 
-## 验证
-
-`tests/route.test.ts` 覆盖原子分派与重试；`tests/input-assessment.test.ts` 覆盖投递、办理交接和释放；`tests/work-context.test.ts` 覆盖精确确认与事务回滚；`tests/topic-intake.test.ts` 覆盖接收与重投。
-
-`tests/input-browse.test.ts` 覆盖筛选后分页、来源选项、稳定排序、消费回执终态、独立 Work 消费者、已删除目标、明确 Output 关联及 HTTP 页面与查询。
-
-[状态测试](../../tests/status.test.ts)覆盖条件转换、版本冲突与事务回滚。
-
-## 挂载、分派与执行
-
-Input v1alpha6 使用 AddressRef 保存来源位置，并将内容归属和处理分派分开，投递检查使用 Note 的最终分类，Input 分类提供来源依据。Input 通过 sender 表示发言人，通过 source 表示场合；已确认的单一接收者记录在可选的 receiver 中。
-
-1. 挂载：明确定位或 Route 分类写入 status.topic（topic1），保留首次 route 回执。
-2. 分派：沿 topic1 的 parent 链找到负责接单的 Topic，写入 status.assess.topic（topic2）。Route 完成后立即尝试确定性分派；独立 Input Reconcile 恢复中断、处理后续归属变化，不调用模型；直接交给 Routine 的订阅事件没有 assess 阶段，不因此额外触发 Chief。
-3. 执行：唤醒 topic2，按分派索引有界选择待办；事务领取 executionId 后才向 Chief 投递，完成后保留 completedAt/result。
-
-`status.topic` 是归属事实，沿 parent 链计算负责接单的 Topic 的成本为 O(h)。未领取 Input 的 `assess.topic` 是最终一致的负责人缓存，也是负责接单的 Topic 查询待办的索引键。Input Reconcile 在缓存为空或与当前负责人不同时修正；领取事务沿真实祖先链校验，拒绝过期负责人并持久化缓存失效，随后重新分派。
-
-每个 Topic 的接收 Reconcile 在固定周期及启动时检查祖先 UID 和 move.since 的指纹，发现变化后持久化 `assignmentRefresh`，通过 live 分页每轮最多检查 40 条直属未领取 Input，清空与当前 Chief 不符的负责人后保存游标。指纹包含每次挂靠的开始时间，连续移走又移回也会重新检查；中途再发生结构变化就按新指纹重开刷新。每个后代独立检查当前祖先链，不在 Watch 中执行子树扫描或一次性广播。当前挂靠的 UID 和开始时间是持久化的变化事实，漏掉通知也会由周期检查发现。
-
-刷新进度使用 Topic CAS，失败页面可以重复；已领取和已完成 Input 排除在刷新集合之外。缓存清空触发 Input Watch，Topic 每轮也按直属 unassigned 索引修复最多 40 条缺失缓存，覆盖通知丢失。普通材料移动将挂载变化与未领取缓存失效一起提交；这样在 live 游标之前移入的待办也可通过 unassigned 索引恢复。分派收敛的及时性受 Topic 协调周期和待办规模影响。
-
-`executionId / completedAt` 是处理事实。领取后保留实际接纳 Topic，结构变化不改写其负责人或执行记录，旧执行按原 executionId 收尾；新的负责 Topic 不再自动领取。结果未知保留接纳身份，明确拒绝投递才可撤回该次领取。已处理材料下沉不重新研判，现有树内材料移动仍要求在途研判先完成。
-
-验证：tests/input-assignment.test.ts 覆盖分派恢复、祖先改挂领域 与移回、分批刷新中断恢复、缓存失效 Watch 与周期补偿、事务拒绝过期分派、旧执行收尾、直属容量和无树扫描的待办查询。
-
-### 输入事件身份
-
-`spec.inputKey?: string` 是 producer 提供的不透明事件键，与话题关联 `topicKey` 和资源身份 `metadata.uid` 分开。提供时必须在 Personal 全局接纳范围内唯一，同一事件重试或经不同入口发现时必须稳定一致。InputStore 只按完整字符串比较，并派生稳定资源名，不解析平台字段；未提供时沿用资源名、owner 与内容的既有幂等检查。
-
-同一条 Lark 消息通过 Channel、不同 app 的 MessageSource 或多个观察账号被发现时，只接纳一个 Input。两个入口共用 Lark 接入层的字符串 key 生成函数，消息身份使用平台 `chatId + messageId`，不包含入口、appId、观察人或正文；同样的正文在不同发送中仍是不同 Input。Channel 和 Source 共用此身份及持久去重回执，入站在资源事务中接纳，重启和容量回收后的重投沿用原回执窗口。
-
-Channel 是直接请求的接纳入口。若 Source 先发现消息，后到的 Channel 在原 Input 上接纳其直接请求事实，更新正文、人物、Immediate、来源 Address 与回复坐标；保持 Input UID、创建时间、既有 Topic 归属和所有处理回执。该单向接纳是 Input 内容不可变约束的唯一消息入口例外，之后的 Source 观察和 Channel 重投均不改写事实，不重新触发已经领取或完成的处理。接纳更正不自动补发已产生的 Output，也不重放外部动作。讨论批次包含新的消息事实，不能用锚点原消息把它当作重复请求吞掉。
-
-
 ## 保留与回收
 
 创建时间使用 `metadata.creationTimestamp`。每个处理阶段保存 `completedAt`，错误同时保存 `lastError/errorAt`；仍需重试或核对的 Route/Work 记录 `retryable: true`。新的尝试清理旧错误状态，失败不伪装成成功。
@@ -217,3 +208,11 @@ Batch 未终结或成员未回填时，由 canEvict 阻止删除与回收；Secr
 Web 的 Ongoing 和 Output 共用评论入口。评论以 `origin: "comment"`、`originId: "web"` 接纳成 Input，`originRef` 保存被评论对象的精确 UID，`source` 指向 Me 的私有 Web 收件处。提交键用来对同一对象的重试去重。详情按对象 UID 展示仍保留的评论，并链接到 Input 的处理回执。
 
 Ongoing 评论沿用工作材料的办理流程。Chief 的下次跟进会读到新评论，已关闭的 Ongoing 可查看历史。Output 评论带提交时的原正文并交给所属 Topic 的 Chief，原 Topic 回收后由 Gate 接收。Chief 将评论当作 Me 的反馈，按内容纠正理解、调整 Work 或记录长期偏好。
+
+## 验证
+
+`tests/route.test.ts` 覆盖原子分派与重试；`tests/input-assessment.test.ts` 覆盖投递、办理交接和释放；`tests/work-context.test.ts` 覆盖精确确认与事务回滚；`tests/topic-intake.test.ts` 覆盖接收与重投。
+
+`tests/input-browse.test.ts` 覆盖筛选后分页、来源选项、稳定排序、消费回执终态、独立 Work 消费者、已删除目标、明确 Output 关联及 HTTP 页面与查询。
+
+[状态测试](../../tests/status.test.ts)覆盖条件转换、版本冲突与事务回滚。

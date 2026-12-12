@@ -1,10 +1,10 @@
 # Note
 
-披露权限与实际投递见 [披露边界](disclosure.md)：材料使用 sensitivity/visibility，人物使用 clearance；Output 由 Reconciler 检查后投递。
-
 普通 Note 保存值得留存的事实性知识（semantic）或可复用的方法与步骤（procedural）。同一知识的新证据可以修订原 Note，保留来源、适用范围和不确定性。每篇 Note 使用统一的 sensitivity 与 visibility；披露范围不同的知识分开保存。Chief 和 Work Agent 使用 upsert_note 写入普通 Note，subject 关联主题或工作，people 关联涉及的人物。summaryOf 标识对象摘要。
 
 Note 为主题与人物的长期认识、主题组织提供依据，提炼主线见 [Personal](README.md#从-input-到认识与成果)。summary 选择长期有效的内容，recent 按更新时间查询 Note；近期展示窗口与 Note 的独立生命周期分别管理。
+
+Note 的分类约束它可以向谁披露。引用如何影响实际投递，见[披露边界](disclosure.md)。
 
 ## 梳理与提炼
 
@@ -23,6 +23,38 @@ Chief 处理 `aide:curate` 时，对照相关 Input、Work 和其他 Note 核对
 梳理回执表明 Chief 已核对这篇 Note 的当前内容。事项仍在进行时即可提炼已有依据的知识。需要持续跟进的责任及其收尾结论由 [Ongoing](work.md#ongoing) 保存。Chief 核对事项结论及其适用范围后，按需将稳定认识提炼到对象摘要。若新证据表明已有 Summary 中的判断失实或适用范围过宽，Chief 在该对象的 aide:summary 复核中修正。
 
 提炼 Topic、Person 或 Work 的摘要时，引用「我」应注明原作者。区分当事人的原话、助理的推断与建议，以及后来得到的确认。出处无法核实时保留未知。用户采纳建议只更新采纳事实和适用范围。[助理身份与授权](README.md#助理身份与授权)
+
+## 作为 summary 的 Note
+
+summary 与普通事项使用同一种 Note 载体，共用正文、关联、内容版本、分类与 maxChars 软预算；差别在于认识的视角、内容层级与上下文使用方式。普通 Note 保存有依据的事实或可复用的方法；summary Note 从特定对象的视角提炼跨事项、长期有效的认识：Topic 面向主题与领域，Person 面向人物，Address 面向沟通场合。summary Note 面向常驻上下文，提供紧凑、稳定的对象认识，具体加载范围由当前任务和上下文预算决定；普通 Note 通过名称目录发现，使用 read_note 按稳定 ID 获取正文及其依据。
+
+每次维护摘要都要重新衡量已有认识和新增材料。换一个情境，关于这个对象的哪些认识仍值得默认读到？这个范围由摘要所属的对象决定。摘要让没跟过原事项的读者也能理解眼前的情况，知道哪些经验可以沿用、哪些信息值得追问，以及什么变化会影响原有判断。长期偏好、持续职责和反复出现的做法，都应写清证据支持的适用范围。具体经过留在可回查的普通 Note。
+
+Person 摘要侧重对人的认识，Topic 摘要侧重对事的认识，按领域和主题组织。同一件事可以为两者提供证据，归属取决于提炼出的结论在解释什么。
+
+例如，Me 在一次架构评审中明确说，自己习惯先读方案再讨论。评审还确认了订单服务必须按请求 ID 去重，因为客户端超时后会重试。前一条描述 Me 的协作习惯，换个项目做架构评审时仍有用。后一条解释订单服务的约束，换一位负责人也要考虑，应写入订单服务的 Topic 摘要。具体评审经过留在普通 Note 中。
+
+| 对象 | 复核要回答的问题 |
+| --- | --- |
+| Topic | 新事项与这个主题有什么关系？哪些范围、约束和既有决策仍能帮助理解它，哪些情况可能已经改变？子主题里的细节只有能解释整个主题时才提炼到父摘要。 |
+| Person | 换一个领域与这个人（含 Me）协作，哪些职责、本人表达的观点、偏好或协作方式仍值得预先了解？保留信息来源，一次分工的证据只支持那次分工。 |
+| Address | 下次来到这个沟通场合，哪些用途、受众和沟通惯例有助于判断是否适合在这里谈、该怎么谈？已观察到的参与者只说明部分受众，实际披露仍按材料和投递规则判断。 |
+| Task | 后续继续推进同一目标时，哪些已确认的发现、约束和结论仍会影响工作？ |
+| Routine | 下次履行同一职责时，哪些规律、适用条件和例外仍值得沿用或核实？ |
+
+每份 summary Note 专属于 summaryOf 指向的一个对象，与 subject 一致；现有模型支持 Topic、Task、Routine、Person 和 Address。普通事项 Note 不设置 summaryOf，通过 subject、people、addresses 在相关对象的视图中展示同一份记录；这种相关性展示不改变 summary 的专属归属。对象不再保存内联 summary 字段，正文统一保存在 Note.spec.text。
+
+summaryOf 按对象 UID 建立索引。Topic、Person 和 Address 可以暂存多份摘要，各篇地位相同。读取对象时按创建时间、UID 稳定排序，以空行连接为一份正文。每篇仍可按 Note ID 单独读取、引用和归位。首次为对象写摘要时创建 Note，内部名称按对象 UID 和上次退役摘要的 UID 生成，使同一轮创建可重试，每轮新摘要有独立 ID。之后修改正文或 people 均保持 Note UID；清空正文也保留身份。
+
+Chief 在 aide:summary 中用 upsert_note 维护所选 Topic、Person 或 Address 的摘要，Task 和 Routine 各自维护本工作摘要。工具支持 people，省略保留已有关联，[] 明确清空。读取对象的 summaryNotes，以具体一篇的 id 和 version 更新。首次写入提供 summaryOf 对象引用和正文。摘要与对象内容指纹在同一事务提交。只改 people 也改变内容版本，避免元数据变化绕过并发与依赖检查。用户仅修订正文时保留 people；Person 合并双方正文与 people，并保留历史人物引用，不猜测或重写来源。
+
+读取对象时，summaryNotes 按正文顺序列出各篇的 id、uid、version 和关联。多篇时，start、end 标出该篇在完整正文中的 UTF-16 半开区间。只有单篇时才提供 summaryNote、summaryUid。自动上下文最多预览 8 个人物关联并标明省略数量；read_note 可按完整 Note ID 或 UID 读取内容与关联，也可用普通 Note 的 `note-` 加至少 8 位十六进制字符作前缀。前缀唯一匹配时返回完整 ID，零条或多条匹配时提示通过 list_notes 查找完整 ID。Note 正文与分类可独立编辑，省略字段保留原值；摘要 Note 通过同一更新入口保持依赖指纹一致。upsert_note 的回执提供 noteId、uid、version：noteId 用于继续编辑，uid/version 可直接用于 say.notes 或 cite_output，调用方无需推断 UID。Stream.status.references 记录实际使用的 Note UID、读取版本和接纳时校验的正文指纹；summary Note 与普通 Note 使用相同的 sensitivity、visibility 和披露检查。
+
+recent 展示排除 summaryOf 非空的 Note，摘要通过独立位置展示；list_notes 仍可查到它。Note Reconcile 对摘要只修复对象上的派生内容指纹。
+
+**活跃摘要在其对象仍存在时受容量保护。** retention.canEvict 在实际淘汰事务内按 UID 检查对象是否存在，包括已标记删除但尚未移除的对象；直接删除这份 Note 同样被拒绝。对象实际移除后，Note 成为普通容量候选，无需先清空 summaryOf；同名重建的新对象不会保护指向旧 UID 的 Note。没有独立摘要 TTL，也不按名称直接删除 Note。关联不构成反向保留引用，不阻止对象本身回收。
+
+本模型使用新的资源 API 版本，不兼容旧的内联 summary 数据，不提供自动迁移或双写。
 
 ## 模型与查询
 
@@ -59,38 +91,6 @@ subject、people 和 addresses 均有索引；recentSubject / recentPeople / rec
 Prompt 中的 summary 提供紧凑背景，普通 Note 目录只包含 id、name、nameMissing、nature、updatedAt 和 version。目录独立于正文预览预算，选取最新 40 条并按稳定 ID 排序，最多 8000 个 JSON 字符；提供总数（已知时）、truncated 与 list_notes 查询条件。异步有界读取无法确定总数时明确截断，不把当前页数量当作总量。Topic、Person、Address 和 Work 按各自关联查询；退休 Note 和 summary 不进入普通目录。Agent 根据名称判断相关性，再以 read_note 读取完整内容。Chief、Gate 和 Work 复用只读 Note 检索；读取证据不授予修改其它资源的权限，写入继续校验当前执行和 subject 归属。
 
 目录随每次模型调用重新生成，新增、改名、内容更新、移动和退休都反映到下一次请求。当前背景 part 直接替换，历史消息保留。目录变化可能降低 prefix cache 复用；以信息准确性和任务效果为先，结合缓存使用、token 与延迟衡量成本。
-
-## 作为 summary 的 Note
-
-summary 与普通事项使用同一种 Note 载体，共用正文、关联、内容版本、分类与 maxChars 软预算；差别在于认识的视角、内容层级与上下文使用方式。普通 Note 保存有依据的事实或可复用的方法；summary Note 从特定对象的视角提炼跨事项、长期有效的认识：Topic 面向主题与领域，Person 面向人物，Address 面向沟通场合。summary Note 面向常驻上下文，提供紧凑、稳定的对象认识，具体加载范围由当前任务和上下文预算决定；普通 Note 通过名称目录发现，使用 read_note 按稳定 ID 获取正文及其依据。
-
-每次维护摘要都要重新衡量已有认识和新增材料。换一个情境，关于这个对象的哪些认识仍值得默认读到？这个范围由摘要所属的对象决定。摘要让没跟过原事项的读者也能理解眼前的情况，知道哪些经验可以沿用、哪些信息值得追问，以及什么变化会影响原有判断。长期偏好、持续职责和反复出现的做法，都应写清证据支持的适用范围。具体经过留在可回查的普通 Note。
-
-Person 摘要侧重对人的认识，Topic 摘要侧重对事的认识，按领域和主题组织。同一件事可以为两者提供证据，归属取决于提炼出的结论在解释什么。
-
-例如，Me 在一次架构评审中明确说，自己习惯先读方案再讨论。评审还确认了订单服务必须按请求 ID 去重，因为客户端超时后会重试。前一条描述 Me 的协作习惯，换个项目做架构评审时仍有用。后一条解释订单服务的约束，换一位负责人也要考虑，应写入订单服务的 Topic 摘要。具体评审经过留在普通 Note 中。
-
-| 对象 | 复核要回答的问题 |
-| --- | --- |
-| Topic | 新事项与这个主题有什么关系？哪些范围、约束和既有决策仍能帮助理解它，哪些情况可能已经改变？子主题里的细节只有能解释整个主题时才提炼到父摘要。 |
-| Person | 换一个领域与这个人（含 Me）协作，哪些职责、本人表达的观点、偏好或协作方式仍值得预先了解？保留信息来源，一次分工的证据只支持那次分工。 |
-| Address | 下次来到这个沟通场合，哪些用途、受众和沟通惯例有助于判断是否适合在这里谈、该怎么谈？已观察到的参与者只说明部分受众，实际披露仍按材料和投递规则判断。 |
-| Task | 后续继续推进同一目标时，哪些已确认的发现、约束和结论仍会影响工作？ |
-| Routine | 下次履行同一职责时，哪些规律、适用条件和例外仍值得沿用或核实？ |
-
-每份 summary Note 专属于 summaryOf 指向的一个对象，与 subject 一致；现有模型支持 Topic、Task、Routine、Person 和 Address。普通事项 Note 不设置 summaryOf，通过 subject、people、addresses 在相关对象的视图中展示同一份记录；这种相关性展示不改变 summary 的专属归属。对象不再保存内联 summary 字段，正文统一保存在 Note.spec.text。
-
-summaryOf 按对象 UID 建立索引。Topic、Person 和 Address 可以暂存多份摘要，各篇地位相同。读取对象时按创建时间、UID 稳定排序，以空行连接为一份正文。每篇仍可按 Note ID 单独读取、引用和归位。首次为对象写摘要时创建 Note，内部名称按对象 UID 和上次退役摘要的 UID 生成，使同一轮创建可重试，每轮新摘要有独立 ID。之后修改正文或 people 均保持 Note UID；清空正文也保留身份。
-
-Chief 在 aide:summary 中用 upsert_note 维护所选 Topic、Person 或 Address 的摘要，Task 和 Routine 各自维护本工作摘要。工具支持 people，省略保留已有关联，[] 明确清空。读取对象的 summaryNotes，以具体一篇的 id 和 version 更新。首次写入提供 summaryOf 对象引用和正文。摘要与对象内容指纹在同一事务提交。只改 people 也改变内容版本，避免元数据变化绕过并发与依赖检查。用户仅修订正文时保留 people；Person 合并双方正文与 people，并保留历史人物引用，不猜测或重写来源。
-
-读取对象时，summaryNotes 按正文顺序列出各篇的 id、uid、version 和关联。多篇时，start、end 标出该篇在完整正文中的 UTF-16 半开区间。只有单篇时才提供 summaryNote、summaryUid。自动上下文最多预览 8 个人物关联并标明省略数量；read_note 可按完整 Note ID 或 UID 读取内容与关联，也可用普通 Note 的 `note-` 加至少 8 位十六进制字符作前缀。前缀唯一匹配时返回完整 ID，零条或多条匹配时提示通过 list_notes 查找完整 ID。Note 正文与分类可独立编辑，省略字段保留原值；摘要 Note 通过同一更新入口保持依赖指纹一致。upsert_note 的回执提供 noteId、uid、version：noteId 用于继续编辑，uid/version 可直接用于 say.notes 或 cite_output，调用方无需推断 UID。Stream.status.references 记录实际使用的 Note UID、读取版本和接纳时校验的正文指纹；summary Note 与普通 Note 使用相同的 sensitivity、visibility 和披露检查。
-
-recent 展示排除 summaryOf 非空的 Note，摘要通过独立位置展示；list_notes 仍可查到它。Note Reconcile 对摘要只修复对象上的派生内容指纹。
-
-**活跃摘要在其对象仍存在时受容量保护。** retention.canEvict 在实际淘汰事务内按 UID 检查对象是否存在，包括已标记删除但尚未移除的对象；直接删除这份 Note 同样被拒绝。对象实际移除后，Note 成为普通容量候选，无需先清空 summaryOf；同名重建的新对象不会保护指向旧 UID 的 Note。没有独立摘要 TTL，也不按名称直接删除 Note。关联不构成反向保留引用，不阻止对象本身回收。
-
-本模型使用新的资源 API 版本，不兼容旧的内联 summary 数据，不提供自动迁移或双写。
 
 ## 工具与并发
 

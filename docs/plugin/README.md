@@ -2,6 +2,14 @@
 
 Plugin 是领域模型与业务判断的所有者。Package 声明纯资源定义，activate 注册 Controller、Source、Watch 与 Hook；一份启用配置形成一个 PluginInstance，由 Host 装配独立 Runner。
 
+| 运行环节 | 职责边界 |
+| --- | --- |
+| 持久化 | [Resource](resource.md) 保存目标、状态和回执。[Stream](stream.md) 保存有序追加的正文和引用。 |
+| 唤醒与协调 | Source、Watch 和定时计划触发协调。Controller 读取当前资源，判断是否还有工作要做。 |
+| 外部操作与执行 | Host 提供 [Connector](../connector/README.md) 和 [Harness](../harness/README.md)。插件选择操作并根据回执更新业务状态。 |
+
+[Personal](../personal/README.md#资源状态与组件协作) 说明这些机制如何支撑具体业务。
+
 ## Host 与 Runner
 
 Host 持有 Resource 存储、Connector 和可选 Harness 执行能力；Runner 运行插件回调、观察、队列、重试和 Reconcile。双方通过协议通信，不相互导入实现。PluginContext 将资源、Connector 和 verb 操作转为宿主请求。

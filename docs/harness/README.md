@@ -4,6 +4,8 @@ Harness 向 Aide 提供 Agent 执行能力。宿主通过统一接口提交输�
 
 [Pi](pi.md) 提供通用 SDK 适配；Codex、Claude 和 DSH 通过各自原生协议接入。Personal 的 [Route](../personal/route.md)、[Chief](../personal/chief.md)、[Task](../personal/work.md#task) 和 [Routine](../personal/work.md#routine) 使用独立配置身份，复用 PiAdapter 并注入领域工具。
 
+恢复时需要分别核对两类状态。[World](../personal/world.md) 根据当前职责装配知识和工具，Harness 恢复原生会话。[业务回执](../personal/input.md#路由投递与办理)记录实际接纳和办理结果。两类记录的关联见 [Observation](../observation.md)。
+
 ## Agent 的使用方式与持续职责
 
 上游使用 Agent 时，需要分别决定业务结果由什么承载，以及 Agent 的生命周期围绕什么组织。这形成三种可以叠加的使用方式：

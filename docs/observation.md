@@ -2,6 +2,12 @@
 
 一个 Input 的处理过程对应一个 JobView；一个原生 agent loop Session 对应一个 SessionView。两种视角都采用 agent-ledger Observation 模型，可以交给 trajectory skill 分析失败原因、冗余开销和上下文组织。
 
+| 排查目标 | 先查什么 |
+| --- | --- |
+| 消息是否已处理 | 从 [Input](personal/input.md#路由投递与办理) 的 UID 找到 JobView，核对路由、接纳和完成回执 |
+| Agent 为什么这样判断 | 沿执行引用进入 SessionView，检查上下文、模型调用和工具结果。原始请求的可见范围取决于[补录配置](configuration.md#observation) |
+| 用户是否收到回复 | 核对关联 [Output](personal/output.md#投递与恢复) 的实际目标与投递回执。静默办理也可以完成 Input |
+
 ## 业务证据与执行证据
 
 Job ID 是 Input UID，来源为 `aide.input`。Input.status 的 route、assess、handle 保存当前处理回执，接纳时记录 `agent` 原生引用；完成处理的工具记录 `completedBy`，包含 harness、sessionId、executionId、toolCallId。接纳执行与确认执行分开：后一次执行可以核对前一次中断后留下的效果。

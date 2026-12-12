@@ -2,6 +2,8 @@
 
 资源所有者定义目标与释放条件，Host 统一校验、持久化、查询和执行容量策略。
 
+[Plugin](README.md#resource-与协调) 的 Controller 通过资源变化协作。定义新资源时先确定[写入责任](#specstatus-与写入责任)和[释放条件](#resource-容量与释放)。多个组件更新同一资源时，按[更新操作与并发](#更新操作与并发)处理版本冲突。
+
 ## 定义与校验
 
 Resource 用类型、namespace、name 和 uid 表达身份，spec 保存目标，status 保存插件的业务进展。 `ResourceDefinition` 统一声明 type、spec/status schema、可选 validator、printer、indexes 和 retention。Host 在恢复资源、启动 Controller 前加载声明；未知类型不能写入。进程内插件通过 resources 提供声明，独立 Runner 的 PackageEntry 通过 resourcesUrl 指向默认导出定义数组的纯模块，Host 与 Runner 分别加载同一声明模块。声明模块不导入 Runner 或 Host 实现，不执行 I/O。

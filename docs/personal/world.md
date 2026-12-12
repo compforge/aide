@@ -1,12 +1,12 @@
 # World · Aide 0.3.0
 
-**Agent = Model + Harness + World**。Model 提供推理能力，Harness 负责运行一次推理、调用工具和恢复会话，World 决定这一轮面对什么事、能看见什么、能改变什么。
+**Agent = Model + Harness + World**。Model 提供推理能力，[Harness](../harness/README.md) 负责运行一次推理、调用工具和恢复会话，World 决定这一轮面对什么事、能看见什么、能改变什么。
 
 这个名字来自《楚门的世界》。楚门每天走进同一座小镇，昨天发生的事改变了他今天对邻居的理解，身边的人和地方也决定了他可以向谁求证。Aide 借用的是这个视角。一个刚启动的 agent 进入某个 Topic，读到以往留下的认识，看见还在等回复的人和未完成的 Work，也拿到这个位置允许使用的工具。换一个 agent 接班，这些事实仍然成立。
 
 ## 从哪里进入这个世界
 
-所有 Topic 形成一棵树。Gate 是唯一的 root Topic，处理它的 Chief 称为 root Chief。每个直属孩子都是 domain Topic，处理它的 Chief 称为 domain Chief。各 domain Topic 可继续细分。Input、Note 和 Work 挂在对应位置。0.3.0 为控制唤醒成本，只让 Gate 和 domain 独立接收 Topic 层的工作，更深的 Topic 由所属 domain 的 Chief 承接。这是当前调度策略，树深和知识归属不受两层限制。
+[所有 Topic 形成一棵树](topic.md#材料归属与处理责任)。Gate 是唯一的 root Topic，处理它的 Chief 称为 root Chief。每个直属孩子都是 domain Topic，处理它的 Chief 称为 domain Chief。各 domain Topic 可继续细分。Input、Note 和 Work 挂在对应位置。0.3.0 为控制唤醒成本，只让 Gate 和 domain 独立接收 Topic 层的工作，更深的 Topic 由所属 domain 的 Chief 承接。这是当前调度策略，树深和知识归属不受两层限制。
 
 | 组成 | 进入后能得到什么 | 持久位置 |
 | --- | --- | --- |

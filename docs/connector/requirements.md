@@ -1,6 +1,6 @@
 # 需求平台：需求、评论与人物
 
-Aide 持续观察指定负责人名下的工作项和讨论，把变化交给 Chief；Chief 可以忽略、直接答复，或交给 Task / Routine 跟进。答复使用独立 Output，Host 把它投递为指定工作项的评论。观察事实、理解人物和实际发送分别有自己的记录。
+Aide 持续观察指定负责人名下的工作项和讨论，把变化交给 Chief；Chief 可以忽略、直接答复，或交给 Task / Routine 跟进。[Input](../personal/input.md) 保存观察事实，[Person](../personal/person.md) 关联人物。答复由独立的 [Output](../personal/output.md) 记录，Host 把它投递为指定工作项的评论。
 
 ## 配置
 

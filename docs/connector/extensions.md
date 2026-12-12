@@ -1,10 +1,10 @@
 # 外部 Connector 扩展
 
-Connector kind 是用于发现Connector的字符串，领域 interface 定义操作，外部包提供实现，Host 将配置装配为Connector。调用方按 Kind 发现Connector，使用类型化客户端；新增 Kind 不修改 Host/Runner 的 operation 列表。Connector 当前由配置和注册表管理，是否持久化为 Resource 独立演进。
+[Connector](README.md) 的 kind 用于发现服务，领域接口定义操作，外部包提供实现。Host 按配置装配实例，调用方按 kind 查找并使用类型化客户端。新增 kind 沿用 Host 和 Runner 的通用调用协议。Connector 当前由配置和注册表管理，是否持久化为 Resource 独立演进。
 
 ## 边界
 
-`packages/connector` 提供引用、描述、包定义与客户端契约，各领域入口导出 kind 字符串及操作类型；`src/host/connector` 实现加载、注册、调用与关闭。内置 Connector 与外部包使用同一个注册表，Plugin 回调、Reconcile 与 verb 共享相同Connector。Source 继续在 Plugin 中声明业务资源、观察和 Input 交接，不单独发布 Source SDK。
+`packages/connector` 提供引用、描述、包定义与客户端契约，各领域入口导出 kind 字符串及操作类型；`src/host/connector` 实现加载、注册、调用与关闭。内置 Connector 与外部包使用同一个注册表，Plugin 回调、Reconcile 与 verb 共享相同的 Connector。Source 继续在 Plugin 中声明业务资源、观察和 Input 交接，不单独发布 Source SDK。
 
 包入口只在 Host 加载，拥有私有配置及环境访问。Runner 获得不含凭证的描述和方法结果。外部模块是显式安装的受信任代码；进程职责边界不构成运行不可信代码的安全沙箱。
 
@@ -81,10 +81,6 @@ Host 向 handler 传入 call.signal，Connector关闭或期限到达时取消。
 
 普通成功调用（包括 identity）记为 DEBUG；总耗时达到 5 秒的成功调用记为 WARN；失败（含期限超时和队列满）记为 ERROR，主动取消记为 DEBUG。调用日志记录 kind、name、method、timeoutMs，以及包含排队的 elapsedMs、queueMs 和 executionMs；失败还保留 queued/running 阶段、活动与等待数量、取消/超时标记及错误 cause 链。日志不记录调用参数或返回结果，提供方负责安全提取错误信息。
 
-## 验证
-
-connector-registry 测试覆盖字符串 kind 发现、方法表校验、引用绑定、共享容量、排队过期与关闭；connector-packages 测试覆盖本地/npm 包装配、非法 kind/handlers 诊断、配置与凭证隔离、失败清理及回滚，以及真实 Runner 中的新 Kind 和外部 Forge→Source→Input→Chief 链路。测试使用外部实现替身，不证明具体内部平台 API 的可用性。
-
 ## 内嵌安装与 Host 投递
 
 发行版可导入 `startAide({ connectorRegistration })`，提供内存中的 ConnectorPackage；
@@ -127,3 +123,7 @@ throw new DeliveryError({
 现有外部 Connector 必须显式采用此契约才能区分拒绝与未知结果；Host 不猜测 CLI 的非零退出原因。
 
 DeliveryError 的 retryable 由 kind 推导：permanent 为 false，其余为 true；code 未指定时使用 delivery_retryable / delivery_permanent / delivery_unknown。业务上是否实际重放仍取决于 kind 和幂等契约，不能仅按 retryable 布尔值处理非幂等写入。飞书 230013 映射为 permanent、code=permission_denied、biz_code="230013"，立即停止自动投递。
+
+## 验证
+
+connector-registry 测试覆盖字符串 kind 发现、方法表校验、引用绑定、共享容量、排队过期与关闭；connector-packages 测试覆盖本地/npm 包装配、非法 kind/handlers 诊断、配置与凭证隔离、失败清理及回滚，以及真实 Runner 中的新 Kind 和外部 Forge→Source→Input→Chief 链路。测试使用外部实现替身，不证明具体内部平台 API 的可用性。

@@ -2,7 +2,7 @@
 
 ## 整体定位
 
-Route 为 Input 寻找一个相关 Topic。明确规则由 Reconcile 执行，其余提交给持续运行的 Route Agent；找不到相关话题才使用 Default。Default 不接受额外的无条件副本，也不承担基础设施故障兜底。
+Route 为 Input 寻找一个相关 Topic。明确规则由 Reconcile 执行，其余提交给持续运行的 Route Agent；找不到合适领域时，Gate 单聊请求可由根承接，其余输入进入 [Default](topic.md#默认主题)。Default 不接受额外的无条件副本，也不承担基础设施故障兜底。
 
 ```text
 Channel / Source → Input
@@ -17,6 +17,8 @@ Channel / Source → Input
                          ├─ 投递至 Chief 上下文 → 投递回执
                          └─ 按需 upsert_work → Task / Routine / Ongoing
 ```
+
+[Topic tree](topic.md#材料归属与处理责任) 决定挂载点对应的负责人。[Secretary](secretary.md) 再为负责的 Chief 选择下一件待办。挂载点和负责人如何分别记录，见 [Input](input.md#挂载分派与执行)。
 
 ## CRD
 

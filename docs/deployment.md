@@ -2,6 +2,8 @@
 
 Aide 以单个服务实例管理自己的状态目录。配置模型、CLI 和工作目录后，可在本机运行或部署到自己的 Linux 服务器。
 
+参数的来源和生效时机见[配置](configuration.md)。服务启动后可按[真实 Channel 验证](e2e.md)检查业务链路。单条请求的处理记录见 [Observation](observation.md)。
+
 ## 配置
 
 可用环境变量：
@@ -34,7 +36,7 @@ AIDE_HOME 是应用状态根目录，默认 ~/.aide。当前主要数据按所�
 | runtime.log | 插件与调度诊断 |
 | harness-runtime.log、harness-native.jsonl | 有界执行及协议诊断，不参与会话恢复 |
 
-Harness 自己保存原生历史；Pi 及基于 Pi 的领域 Agent 默认使用 ~/.pi/agent/sessions/。Personal 在资源 status.agent 保存 harness / sessionId，恢复时经 Harness 重新打开原生会话。配置原生目录的方式见 [Pi](harness/pi.md) 与 [Chief 记忆](personal/chief.md#存储与配置)。
+Harness 自己保存原生历史；Pi 及基于 Pi 的领域 Agent 默认使用 ~/.pi/agent/sessions/。Personal 在资源 status.agent 保存 harness / sessionId，恢复时经 Harness 重新打开原生会话。配置原生目录的方式见 [Pi](harness/pi.md) 与 [Chief 记忆](personal/chief.md#上下文与记忆)。
 
 备份时先停止服务，再保存应用状态、配置和所需原生会话；也可用 SQLite 在线备份获取数据库一致快照。只备份资源数据库能保留业务状态，但不足以恢复 Harness 原生上下文。凭证由运行用户和相应 CLI 管理，按各自方式备份。
 

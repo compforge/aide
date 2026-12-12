@@ -1,6 +1,14 @@
 # Address：沟通场合
 
-Address 是 Personal 的独立资源，表示一个群聊、私聊、Web 收件处或外部系统位置。Person 回答“谁”，Topic 回答“什么事”，Address 回答“在哪说”；Channel / Connector 提供实际发送能力。群聊可以承载多个 Topic，一个 Topic 也可以涉及多个场合。
+Address 是 Personal 的独立资源，表示一个群聊、私聊、Web 收件处或外部系统位置。[Person](person.md) 回答“谁”，[Topic](topic.md) 回答“什么事”，Address 回答“在哪说”；Channel / Connector 提供实际发送能力。群聊可以承载多个 Topic，一个 Topic 也可以涉及多个场合。
+
+## 对场合的认识
+
+Address 的长期认识是 `Note.summaryOf = AddressRef` 的普通摘要 Note，保存场合用途、角色、交流习惯以及仍待确认的信息。它具有 Note 的 people、sensitivity、visibility，可被 Output 引用；Address 存在时不参与普通 Note 配额回收。
+
+近期事项通过 `Note.addresses` 的 UID 集合关联同一场合，按更新时间分页查询。事项仍保留原 Topic / Work subject；同一 Note 可以同时出现在多个场合中，无需复制正文。场合认识不自动授予发送权限。
+
+Chief、Task、Routine 通过 list_addresses / read_address 了解场合，通过 upsert_note 的 addresses 关联各自近期事项。Address 的共享长期认识由 Chief 通过 upsert_note 更新；Task / Routine 只修改自身内容。Agent 工具不提供解除禁言能力。
 
 ## 字段与发现
 
@@ -23,14 +31,6 @@ Reconcile 分批迁移 Topic 当前地址和 Note 场合关联，更新显式 de
 当前引用排空后，给重复 Address 请求标准删除；Controller 随后完成实际删除。重启按 mergeSources 继续，人物联系地址由身份查询自然得到，无需改写 Person。历史 Input 和已完成 Output 保留原 UID，允许成为悬空历史引用，不自动重定向。
 
 Schema 严格使用 locators；旧 endpoint / aliases 字段不读取、不迁移。
-
-## 对场合的认识
-
-Address 的长期认识是 `Note.summaryOf = AddressRef` 的普通摘要 Note，保存场合用途、角色、交流习惯以及仍待确认的信息。它具有 Note 的 people、sensitivity、visibility，可被 Output 引用；Address 存在时不参与普通 Note 配额回收。
-
-近期事项通过 `Note.addresses` 的 UID 集合关联同一场合，按更新时间分页查询。事项仍保留原 Topic / Work subject；同一 Note 可以同时出现在多个场合中，无需复制正文。场合认识不自动授予发送权限。
-
-Chief、Task、Routine 通过 list_addresses / read_address 了解场合，通过 upsert_note 的 addresses 关联各自近期事项。Address 的共享长期认识由 Chief 通过 upsert_note 更新；Task / Routine 只修改自身内容。Agent 工具不提供解除禁言能力。
 
 ## 答复与投递
 

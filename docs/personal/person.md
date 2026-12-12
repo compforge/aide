@@ -1,10 +1,20 @@
 # Person：身份与认识
 
-披露权限与实际投递见 [披露边界](disclosure.md)：材料使用 sensitivity/visibility，人物使用 clearance；Output 由 Reconciler 检查后投递。
-
 ## 整体定位
 
 Person 保存人物身份和认识，供各 Topic 共享；Me 是基于已配置身份的本人标记，与执行凭证独立。人物的判断和认识更新发生在 Chief 的正常轮次，不启动 Person Agent。
+
+[Address](address.md) 记录沟通发生在哪里。Person 的 `clearance` 表示此人可接收的最高密级，实际投递还要检查目标场合，见[披露边界](disclosure.md)。
+
+## Chief 协作
+
+### 认识与用户修正
+
+Person 不保存 summary 字段；按 Note.summaryOf 索引查找人物摘要，读取视图的 summaryText 提供长期认识正文；recent 通过独立 Note 的 people 索引查询。Chief 通过 upsert_note 修订 summary，通过统一 upsert_note 的 people 关联人物；共用[有界认识契约](README.md#有界认识与近期依据)。用户在 Web Persons 编辑合并展示的摘要正文，updatedBy 保留用户来源，普通事项 Note 原样保留；后续只改事项 Note 也不改变 summary 的修订来源和时间。Chief 必须读取最新版本并尊重用户明确修正，不能用旧上下文中的推断覆盖它。身份补全、仅编辑身份和启动更新均保留现有认识。Chief 按 read_person.summaryNotes 中具体一篇的 ID 和版本更新已有摘要，内容冲突后重读合并；身份资料的整体编辑继续校验资源版本。
+
+summary 和 recent 查询视图只是人物资料的一部分，不代表完整的长期 profile。职责、关系、经历等资料可以按其自身语义继续组织；近期窗口的裁剪不授权删除长期资料。
+
+人物工具沿用 Work 的接入方式：模型工具调用 Personal 服务，再经 ResourceClient 更新 CRD，无需新增 Core verb 或人物输入队列。读取、补充、合并、纠错在正常 Chief 轮次内发生，Topic summary 维护主题认识，Person summary 维护人物认识；同一 Note 可为两者提供依据。详见 [Chief](chief.md#人物认知)。
 
 ## CRD
 
@@ -76,16 +86,6 @@ Persons 详情按 `spec.name` 精确查询其他同名人物，候选独立分�
 Address.people 表示当前已知参与者，按旧人物 UID 索引逐批替换为 B；每批与 B 的版本校验原子提交，失败回滚后由 Reconciler 重试。迁移通过移除旧引用推进，不持有跨写入失效的分页游标。重启后继续读取待迁移集合；B 再次合并时，将未完成来源一并交接给新人物。迁移期间失效参与者仍不能授权对外发送；新观察不能重新加入已删除的人物引用。
 
 Input.sender / Output.receivers 是允许悬空的历史引用，不保证 Person 存在。合并不改写历史 Input/Output，也不将 A 的引用重定向到 B。读取缺失人物时保留消息正文和已有来源证据；引用带 UID 时必须校验，避免把重建的同名资源认作旧人物。后续输入按已转移的外部身份匹配 B。
-
-## Chief 协作
-
-### 认识与用户修正
-
-Person 不保存 summary 字段；按 Note.summaryOf 索引查找人物摘要，读取视图的 summaryText 提供长期认识正文；recent 通过独立 Note 的 people 索引查询。Chief 通过 upsert_note 修订 summary，通过统一 upsert_note 的 people 关联人物；共用[有界认识契约](README.md#有界认识与近期依据)。用户在 Web Persons 编辑合并展示的摘要正文，updatedBy 保留用户来源，普通事项 Note 原样保留；后续只改事项 Note 也不改变 summary 的修订来源和时间。Chief 必须读取最新版本并尊重用户明确修正，不能用旧上下文中的推断覆盖它。身份补全、仅编辑身份和启动更新均保留现有认识。Chief 按 read_person.summaryNotes 中具体一篇的 ID 和版本更新已有摘要，内容冲突后重读合并；身份资料的整体编辑继续校验资源版本。
-
-summary 和 recent 查询视图只是人物资料的一部分，不代表完整的长期 profile。职责、关系、经历等资料可以按其自身语义继续组织；近期窗口的裁剪不授权删除长期资料。
-
-人物工具沿用 Work 的接入方式：模型工具调用 Personal 服务，再经 ResourceClient 更新 CRD，无需新增 Core verb 或人物输入队列。读取、补充、合并、纠错在正常 Chief 轮次内发生，Topic summary 维护主题认识，Person summary 维护人物认识；同一 Note 可为两者提供依据。详见 [Chief](chief.md#人物认知)。
 
 ## 验证
 
