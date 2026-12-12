@@ -1,12 +1,11 @@
-import { externalActivity } from "../topic/activity.ts";
+import { commentFields } from "../node/comment.ts";
 import { OUTPUT_TYPE, type OutputSpec, type OutputStatus } from "../output/model.ts";
 import { ongoingView, ONGOING_TYPE, type OngoingSpec, type OngoingStatus } from "../ongoing/model.ts";
-import { commentDraft, commentInputId, type CommentContact, type CommentTarget } from "../input/comment.ts";
 import { ResourceAlreadyExists } from "@compforge/aide-plugin";
 import { NOTE_TYPE, type NoteSpec, type NoteStatus } from "../note/model.ts";
 import { noteRoot } from "../note/reconcile.ts";
 import { upsertOngoing } from "../ongoing/service.ts";
-import { readProcessingOwner, readTopicInScope } from "../topic/scope.ts";
+import { readTopicInScope } from "../topic/scope.ts";
 import { isRootTopic } from "../topic/boundary.ts";
 import { commitStatus } from "../status.ts";
 import { isDeepStrictEqual } from "node:util";
@@ -28,10 +27,6 @@ export const WorkDefinitionSchema = z.object({
   kind: z.enum(["task", "routine"]), title: z.string().trim().min(1),
   instruction: z.string().trim().min(1), trigger: TriggerSchema.nullable(),
 }).strict();
-export class OngoingInputUnavailable extends Error {
-  constructor(readonly reason: "missing" | "closed") { super(reason); }
-}
-
 export type WorkDefinition = z.infer<typeof WorkDefinitionSchema>;
 type OngoingDefinition = { kind: "ongoing"; topicUid?: string; title: string; progress?: string; question?: string; checkAt?: string };
 const decisionText = z.string().trim().min(1).max(32000);
@@ -89,11 +84,14 @@ export class WorkService {
 
   async readItem(id: string) {
     const matter = this.store.resources.find<OngoingSpec, OngoingStatus>(ONGOING_TYPE, id);
-    if (!matter) return this.read(id);
+    if (!matter) {
+      const work = this.read(id);
+      return { ...work, ...commentFields(this.store.resources, work.uid!) };
+    }
     const actor = this.store.topics.resource(this.topicId);
     if (!actor || matter.metadata.deletionTimestamp || !await readTopicInScope(this.store.client, actor, matter.status.move!.parentRef.uid))
       throw new Error("Ongoing is unavailable in this Topic");
-    return { ...ongoingView(matter),
+    return { ...ongoingView(matter), ...commentFields(this.store.resources, matter.metadata.uid),
       inputs: this.store.resources.page(INPUT_TYPE, { matchIndex: { name: "handle", value: matter.metadata.uid }, limit: 32 }).items.map(i => i.metadata.name),
       outputs: this.store.resources.page<OutputSpec, OutputStatus>(OUTPUT_TYPE, { matchIndex: { name: "work", value: matter.metadata.uid }, limit: 32 })
         .items.map(o => ({ outputId: o.metadata.name, purpose: o.spec.purpose, phase: o.status.phase, deliveredAt: o.status.deliveredAt })) };
@@ -174,30 +172,19 @@ export class WorkService {
     return this.read(work.id);
   }
 
-  async appendOngoingComment(target: CommentTarget, text: string, contact: CommentContact, key: string) {
-    const { inputId } = await this.appendInput(target.id, { text }, {}, key, { target, contact });
-    return { inputId };
-  }
-
   /** @spec Each Work receives an original Input once. Concurrent appends retain each recipient's receipt.
    * @link docs/personal/input.md#投递与办理
    */
-  async appendInput(id: string, material: z.input<typeof appendMaterial>, raw: z.input<typeof WorkInputRequestSchema> = {}, key: string = randomUUID(),
-    comment?: { target: CommentTarget; contact: CommentContact }) {
+  async appendInput(id: string, material: z.input<typeof appendMaterial>, raw: z.input<typeof WorkInputRequestSchema> = {}, key: string = randomUUID()) {
     const request = WorkInputRequestSchema.parse(raw);
     const actor = this.store.topics.resource(this.topicId);
     if (!actor) throw new Error("Work Topic is unavailable");
     const { id: suppliedId, text } = appendMaterial.parse(material);
-    const inputId = suppliedId ?? (comment ? commentInputId(comment.target, key) : digest([actor.metadata.uid, "chief-input", key]));
+    const inputId = suppliedId ?? digest([actor.metadata.uid, "chief-input", key]);
     const at = new Date().toISOString();
-    const ref = resourceRef(actor);
     for (let attempt = 0; ; attempt++) {
       const matter = this.store.resources.find<OngoingSpec, OngoingStatus>(ONGOING_TYPE, id);
-      if (comment && (!matter || matter.metadata.uid !== comment.target.uid || matter.metadata.deletionTimestamp || matter.status.move!.parentRef.uid !== actor.metadata.uid))
-        throw new OngoingInputUnavailable("missing");
-      const draft = text === undefined ? undefined : comment
-        ? commentDraft(actor, resourceRef(matter!), text, comment.contact, at)
-        : chiefDecision(actor, text, at);
+      const draft = text === undefined ? undefined : chiefDecision(actor, text, at);
       if (matter && (matter.metadata.deletionTimestamp || !this.scope().includes(matter.status.move!.parentRef.uid))) throw new Error("Ongoing is outside this Topic");
       const work = matter ? ongoingView(matter) : this.read(id);
       const ongoing = work.kind === "ongoing";
@@ -218,17 +205,14 @@ export class WorkService {
         return { ...work, inputId };
       }
       if (ongoing && (work.closure || !["answer", "context"].includes(request.action))) {
-        if (comment) throw new OngoingInputUnavailable("closed");
         throw new Error("Only open Ongoing accepts material or answers");
       }
       const handle = { ...input?.status.handle, [target.metadata.uid]: { resource: resourceRef(target), assignedAt: at, request } };
       try {
-        const root = comment && !input ? await readProcessingOwner(this.store.client, ref) : undefined;
         const [, saved] = await commitStatus(this.store.client, [
           { operation: "patchStatus", resource: target, patch: ongoing ? {} : { idleSince: null, agentStoppedAt: null } },
           input ? { operation: "patchStatus", resource: input, patch: { handle } }
             : { operation: "create", type: INPUT_TYPE, name: inputId, spec: draft!.spec, status: { ...draft!.status, handle } },
-          ...(root ? [{ operation: "patchStatus" as const, resource: root, patch: externalActivity(root, at) }] : []),
         ]);
         // Admission can return another caller’s identical Input. Append to that version if it has other recipients.
         if (!input && !isDeepStrictEqual((saved?.status as InputStatus)?.handle?.[target.metadata.uid]?.request, request)) {

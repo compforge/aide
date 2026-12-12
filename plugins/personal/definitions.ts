@@ -1,3 +1,4 @@
+import { CommentsDefinition } from "./node/comment.ts";
 import { OngoingDefinition } from "./ongoing/definition.ts";
 import { BatchDefinition } from "./batch/definition.ts";
 import { NoteDefinition } from "./note/definition.ts";
@@ -16,4 +17,4 @@ import { RequirementSourceDefinition } from "./source/requirement/definition.ts"
 import { AddressDefinition } from "./address/definition.ts";
 import { StreamDefinition } from "../../src/host/stream/definition.ts";
 
-export default [OngoingDefinition, BatchDefinition, StreamDefinition, AddressDefinition, NoteDefinition, RepositorySourceDefinition, PullRequestSourceDefinition, WeaveDefinition, RouteDefinition, InputDefinition, OutputDefinition, TopicDefinition, TaskDefinition, RoutineDefinition, EnvironmentSourceDefinition, MessageSourceDefinition, RequirementSourceDefinition];
+export default [CommentsDefinition, OngoingDefinition, BatchDefinition, StreamDefinition, AddressDefinition, NoteDefinition, RepositorySourceDefinition, PullRequestSourceDefinition, WeaveDefinition, RouteDefinition, InputDefinition, OutputDefinition, TopicDefinition, TaskDefinition, RoutineDefinition, EnvironmentSourceDefinition, MessageSourceDefinition, RequirementSourceDefinition];

@@ -1,9 +1,7 @@
-import { ONGOING_TYPE, type OngoingSpec, type OngoingStatus } from "../plugins/personal/ongoing/model.ts";
-import { appendOutputComment } from "../plugins/personal/output/comment.ts";
-import type { CommentTarget } from "../plugins/personal/input/comment.ts";
-import { OngoingInputUnavailable } from "../plugins/personal/work/service.ts";
+import { appendComment, type CommentTarget, type Comment } from "../plugins/personal/node/comment.ts";
+import { commentTarget } from "../plugins/personal/node/targets.ts";
 import { upgradeOutputPreviews } from "../plugins/personal/output/upgrade.ts";
-import { upgradeNodeMoves } from "../plugins/personal/node/upgrade.ts";
+import { importNodeAdvice, stageNodeAdvice, upgradeNodeMoves } from "../plugins/personal/node/upgrade.ts";
 import { upgradeOngoingChecks } from "../plugins/personal/ongoing/upgrade.ts";
 import { TopicSessionPolicy, type AgentSessionMode } from "../plugins/personal/execution/session.ts";
 import { isMe } from "../plugins/personal/person/model.ts";
@@ -269,22 +267,14 @@ export class Aide {
 
   work(topicId: string) { return this.personal.work(topicId); }
 
-  async comment(target: CommentTarget, text: string, key: string) {
+  async comment(target: CommentTarget, text: string, key: string, purpose?: Comment["purpose"]) {
+    const owner = commentTarget(this.topics.resources, target);
+    if (!owner) return;
     const me = await this.persons.findIdentity(LOCAL_ME);
-    const sender = me && personRef(me);
-    const source = addressRef(this.addresses.observe(webAddress("gate"), sender ? [sender] : [], { type: "web" }));
-    const contact = { source, sender };
-    let result;
-    if (target.kind === "Output") {
-      result = appendOutputComment(this.topics, target, text, key, contact);
-    } else {
-      const matter = this.topics.resources.find<OngoingSpec, OngoingStatus>(ONGOING_TYPE, target.id);
-      const topic = matter && this.topics.byRef(matter.status.move!.parentRef);
-      if (!matter || matter.metadata.uid !== target.uid || matter.metadata.deletionTimestamp || !topic || topic.metadata.deletionTimestamp)
-        throw new OngoingInputUnavailable("missing");
-      result = await this.work(topic.spec.id).appendOngoingComment(target, text, contact, key);
-    }
-    if (result) this.log.info({ targetKind: target.kind, targetUid: target.uid, inputId: result.inputId }, "Comment accepted");
+    const result = appendComment(this.topics.resources, owner, key, {
+      text, ...(purpose && { purpose }), author: { kind: "person", ...(me && { uid: me.metadata.uid }) },
+    });
+    if (result) this.log.info({ targetKind: target.kind, targetUid: target.uid, ...result }, "Node comment appended");
     return result;
   }
 
@@ -383,9 +373,12 @@ export class Aide {
     return this.starting ??= Promise.resolve().then(async () => {
       const moves = upgradeNodeMoves(this.inputs.storage);
       if (moves) this.log.info({ moves }, "Current node placements upgraded");
+      const staged = stageNodeAdvice(this.inputs.storage);
       const upgraded = upgradeOngoingChecks(this.inputs.storage);
       if (upgraded) this.log.info({ upgraded }, "Ongoing appointments upgraded");
       await this.inputs.storage.prepare({ signal: this.startupAbort.signal, log: entry => this.log[entry.level]({ ...entry.attributes, err: entry.error }, entry.message) });
+      const imported = importNodeAdvice(this.topics.resources);
+      if (staged || imported) this.log.info({ staged, imported }, "Legacy node suggestions upgraded");
       const previews = await upgradeOutputPreviews(this.outputStore, this.startupAbort.signal);
       if (previews) this.log.info({ outputs: previews }, "Output filesystem previews prepared");
       await this.initializePeople();

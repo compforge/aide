@@ -18,8 +18,8 @@ export interface TopicStatus extends ResourceContext {
   conditions?: import("../conditions.ts").Condition[];
   organization?: import("./ref.ts").Organization;
   lastInputAt?: string;
-  placements?: Record<string, import("./ref.ts").Placement>;
   organizeSince?: string;
+  organizedAt?: string;
   /** The first outstanding structure change and its acknowledgement survive Input retention. */
   weaveSince?: string;
   weaveRevision?: number;
@@ -28,7 +28,7 @@ export interface TopicStatus extends ResourceContext {
   agent?: import("@compforge/aide-plugin").AgentStatus & { promptTokens?: number; stowSince?: string; stowInputId?: string };
   chiefWorkload?: import("./workload.ts").ChiefWorkload;
   /** Secretary retains request identity and no-progress backoff independently of Input retention. */
-  maintenanceChecks?: Partial<Record<"aide:curate" | "aide:organize" | "material_distribution" | "placement_review", { checkedAt: string; fingerprint: string; attempts: number }>>;
+  maintenanceChecks?: Partial<Record<"aide:curate" | "aide:organize" | "material_distribution", { checkedAt: string; fingerprint: string; attempts: number }>>;
   yieldToInput?: boolean;
   summaryCheckAt?: string;
   reviewCheckedAt?: string | null;

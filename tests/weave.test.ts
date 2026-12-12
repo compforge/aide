@@ -1,3 +1,4 @@
+import { appendComment, commentsFor } from "../plugins/personal/node/comment.ts";
 import { NodeDirectory } from "../plugins/personal/node/directory.ts";
 import { topicTools } from "../plugins/personal/chief/agent/topic-tools.ts";
 import { reclamationVersion } from "../plugins/personal/topic/retention.ts";
@@ -548,7 +549,7 @@ test("Weave does not list the full Topic catalog before or after a review", asyn
   } } };
   await reconcile(execution, await f.weave());
   assert.deepEqual(Object.fromEntries(pages.map(p => [p.index, p.count])),
-    { weaveRoot: 21, weavePlacementDue: 12, weavePlacementRequest: 0, weavePending: 40 });
+    { weaveRoot: 21, weavePlacementDue: 12, weavePending: 40 });
   assert.equal(Object.keys(f.reviewed()).length, 0, "finishing the batch alone does not acknowledge candidates");
 });
 
@@ -599,63 +600,47 @@ test("placement candidates age into priority tiers and ties preserve the oldest 
   const topic = await f.aide.topics.ensure("candidate");
   const hour = 3600000, now = Date.now();
   const at = (hours: number) => new Date(now - hours * hour).toISOString();
-  function candidate(uid: string, attached: number, requested?: number): TopicResource {
+  function candidate(uid: string, attached: number): TopicResource {
     return { ...topic, metadata: { ...topic.metadata, uid }, status: { ...topic.status, move: {
-      ...topic.status.move!, since: at(attached), ...(requested === undefined ? {} : { request: "Compare responsibilities", requestAt: at(requested) }) } } };
+      ...topic.status.move!, since: at(attached) } } };
   }
-  const low = candidate("low", 2), old = candidate("old", 4), young = candidate("young", 0, 0);
+  const low = candidate("low", 2), old = candidate("old", 4), young = candidate("young", 0);
+  const pressure = (age: number) => ({ count: 1, matching: 1, since: at(age), latest: at(age) });
   assert.equal(placementCandidate(candidate("early", 1), now, hour), undefined);
   assert.equal(placementCandidate(low, now, hour)?.priority, "low");
   assert.equal(placementCandidate(candidate("waiting", 3), now, hour)?.priority, "normal");
   assert.equal(placementCandidate(old, now, hour)?.priority, "high");
-  assert.equal(placementCandidate(young, now, hour)?.priority, "normal");
-  assert.equal(placementCandidate(candidate("requested", 0, 1), now, hour)?.priority, "high");
-  assert.equal(placementCandidate(candidate("both", 3, 0), now, hour)?.since, at(1));
+  assert.equal(placementCandidate(young, now, hour, pressure(0))?.priority, "normal");
+  assert.equal(placementCandidate(candidate("requested", 1), now, hour, pressure(1))?.priority, "high");
+  assert.equal(placementCandidate(candidate("both", 3), now, hour, pressure(0))?.since, at(1));
   assert.equal(selectPlacement([low, young, old], now, hour)?.topic.metadata.uid, "old");
-  assert.equal(selectPlacement([candidate("b", 0, 0), candidate("a", 0, 0)], now, hour)?.topic.metadata.uid, "a");
-  assert.equal(selectPlacement([young], now, hour, new Map([["young", ["child"]]]))?.priority, "normal");
-  assert.equal(selectPlacement([young], now, hour, new Map([["young", ["a", "b"]]]))?.priority, "high");
+  assert.equal(selectPlacement([candidate("b", 3), candidate("a", 3)], now, hour)?.topic.metadata.uid, "a");
+  assert.equal(selectPlacement([young], now, hour, new Map([["young", { ...pressure(0), count: 3 }]]))?.priority, "high");
 });
 
-test("a placement decision consumes only its snapshot and keeps the current edge age", async t => {
+test("a placement decision leaves the shared discussion and current edge age intact", async t => {
   const f = fixture(t);
   await f.initialize();
   const topic = await f.aide.topics.ensure("candidate");
   const at = new Date().toISOString();
-  const first = await f.resources.patchStatus(topic, { move: { ...topic.status.move!, request: "First finding", requestAt: at } });
-  const duplicate = await f.resources.patchStatus(first, { move: { ...first.status.move!, requestAt: new Date(Date.parse(at) + 1).toISOString() } });
-  assert.equal(duplicate.status.move!.requestAt, at);
-  const owner = await f.resources.patchStatus(await f.weave(), { review: { kind: "placement", topicUid: topic.metadata.uid, candidateVersion: candidateVersion(first) } });
-  const second = await f.resources.patchStatus(duplicate, { move: { ...duplicate.status.move!, request: "Another finding" } });
-  await assert.rejects(keepDomain(f.resources, owner, topic.metadata.uid, candidateVersion(first), "Stayed"), /changed/);
-  assert.equal(f.refresh(topic).status.move!.request, "Another finding");
-  const next = await f.resources.patchStatus(owner, { review: { kind: "placement", topicUid: topic.metadata.uid, candidateVersion: candidateVersion(second) } });
-  await keepDomain(f.resources, next, topic.metadata.uid, candidateVersion(second), "The present domain owns this work");
+  const owner = await f.resources.patchStatus(await f.weave(), { review: { kind: "placement", topicUid: topic.metadata.uid, candidateVersion: candidateVersion(topic) } });
+  appendComment(f.aide.topics.resources, resourceRef(topic), "one", { author: { kind: "person" }, text: "First finding", purpose: "move" }, at);
+  assert.equal(candidateVersion(f.refresh(topic)), candidateVersion(topic));
+  await keepDomain(f.resources, owner, topic.metadata.uid, candidateVersion(topic), "The present domain owns this work");
   const fresh = f.refresh(topic);
-  assert.equal(fresh.status.move!.request, undefined);
-  assert.equal(fresh.status.move!.requestAt, undefined);
+  assert.equal(commentsFor(f.aide.topics.resources, topic.metadata.uid).length, 1);
   assert.equal(fresh.status.move!.since, topic.status.move!.since);
   assert.equal(fresh.status.weaveReview!.version, candidateVersion(fresh));
 });
 
-test("a shared requested destination promotes the subtree and domain pressure still gets the next turn", async t => {
+test("recent move comments raise urgency during the normal scan and domain pressure still gets the next turn", async t => {
   const f = fixture(t); await f.initialize();
   const branch = await f.aide.topics.ensure("branch");
   await f.aide.topics.ensure("peer");
-  const mark = async (topic: TopicResource, target: string, age: number) => {
-    const uid = topic.metadata.uid, reason = "Compare " + topic.spec.id;
-    return f.resources.patchStatus(topic, {
-      move: { ...topic.status.move!, request: reason, requestAt: new Date(Date.now() - age).toISOString() },
-      placements: { [uid]: { kind: "Topic", uid, id: topic.spec.id, reason, ownerUid: topic.status.move!.parentRef.uid,
-        fingerprint: uid, evidenceId: uid, target } },
-    });
-  };
-  const children = [];
-  for (const id of ["a", "b", "c"]) {
-    const child = await createChildTopic(f.resources, branch, { name: id, reason: "Part of this branch" }, id);
-    children.push(await mark(child, id === "c" ? "elsewhere" : "shared", 20000));
-  }
-  await mark(branch, "shared", 1000);
+  const now = Date.now();
+  for (let i = 0; i < 3; i++) appendComment(f.aide.topics.resources, resourceRef(branch), String(i),
+    { text: "Compare responsibilities " + i, author: { kind: "person" }, purpose: "move" }, new Date(now + i).toISOString());
+  await new Promise(resolve => setTimeout(resolve, 5));
   let reconcile!: (execution: any, owner: any) => Promise<unknown>;
   registerWeave({ ...f.context, instance: { config: { weave: { maxRoots: 1 } } },
     controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
@@ -673,8 +658,7 @@ test("a shared requested destination promotes the subtree and domain pressure st
   assert.equal(first.review, "placement");
   assert.equal(first.priority, "high");
   assert.deepEqual(first.candidates.map((c: {uid: string}) => c.uid), [branch.metadata.uid]);
-  assert.deepEqual(first.supportingChildren.sort(), children.slice(0, 2).map(child => child.metadata.uid).sort());
-  assert.ok(children.every(child => f.refresh(child).status.move!.request));
+  assert.equal(first.comments.count, 3);
   await f.resources.patchStatus(await f.weave(), { nextAt: "2000-01-01T00:00:00.000Z" });
   await reconcile(execution, await f.weave());
   assert.equal(batches[1].review, "domains");

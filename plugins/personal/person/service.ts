@@ -1,3 +1,4 @@
+import { readCommentFields } from "../node/comment.ts";
 import { readNoteDirectory, type NoteVisibility } from "../note/directory.ts";
 import { identityContactLocator } from "../../../src/channel/address.ts";
 import { ADDRESS_TYPE, addressRef, locatorKey, type AddressSpec, type AddressStatus } from "../address/model.ts";
@@ -37,9 +38,9 @@ export class Persons {
     const person = await this.profile(id, uid);
     return readNoteDirectory(this.resources, person.metadata.uid, "people", visible);
   }
-  async readProfile(id: string, uid?: string) {
+  async readProfile(id: string, uid?: string, includeComments = false) {
     const person = await this.profile(id, uid);
-    return { ...await summaryView(this.resources, person), contacts: await this.contacts(person), isMe: isMe(person.spec, this.marks) };
+    return { ...await summaryView(this.resources, person), ...(includeComments && await readCommentFields(this.resources, person.metadata.uid)), contacts: await this.contacts(person), isMe: isMe(person.spec, this.marks) };
   }
   async read(id: string, uid?: string) {
     const profile = await this.readProfile(id, uid);

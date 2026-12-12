@@ -1,3 +1,4 @@
+import { readCommentFields } from "../node/comment.ts";
 import type { InputOrigin } from "../input/model.ts";
 import { AddressRefsSchema, addressRefs } from "../address/model.ts";
 import { SensitivitySchema, VisibilitySchema } from "../disclosure.ts";
@@ -96,7 +97,7 @@ export async function upsertNote(resources: ResourceClient, actor: Resource<unkn
 export async function readNote(resources: ResourceClient, noteId: string, visible?: (note: NoteResource) => boolean) {
   const resource = await resources.get<NoteSpec, NoteStatus>({ ...NOTE_TYPE, namespace: "v1", name: noteId })
     ?? (await resources.page<NoteSpec, NoteStatus>(NOTE_TYPE, { namespace: "v1", limit: 1, matchIndex: { name: "uid", value: noteId } })).items[0];
-  if (resource && !resource.metadata.deletionTimestamp && (!visible || visible(resource))) return noteView(resource);
+  if (resource && !resource.metadata.deletionTimestamp && (!visible || visible(resource))) return { ...noteView(resource), ...await readCommentFields(resources, resource.metadata.uid) };
 
   if (!resource && /^note-[0-9a-f]{0,7}$/.test(noteId))
     throw new Error("A Note ID prefix requires at least 8 hex digits after note-. Use list_notes to find the full Note ID.");
@@ -107,7 +108,7 @@ export async function readNote(resources: ResourceClient, noteId: string, visibl
     });
     const matches = candidates.filter(note => !note.metadata.deletionTimestamp && note.metadata.name.startsWith(noteId) && (!visible || visible(note)));
     if (matches.length > 1) throw new Error(`Ambiguous Note ID prefix: ${noteId}. Use list_notes to find the full Note ID.`);
-    if (matches[0]) return noteView(matches[0]);
+    if (matches[0]) return { ...noteView(matches[0]), ...await readCommentFields(resources, matches[0].metadata.uid) };
     throw new Error(`No Note matches ID prefix: ${noteId}. Use list_notes to find the full Note ID.`);
   }
   throw new Error(`Note no longer exists: ${noteId}`);

@@ -9,6 +9,7 @@ const pageSize = 20;
 export interface FSEntry { ref: ResourceOwnerReference; name: string; parent: string; entryType: "file" | "directory"; resourceVersion: string }
 interface FSAccess {
   view?: string;
+  includeComments?: boolean;
   project?(resource: Resource<unknown, unknown>): {
     read(): { content: unknown; version: string };
     searchText?(): string;
@@ -91,6 +92,11 @@ export class ResourceFilesystem {
     const rows = this.storage.db.prepare(`SELECT i.value FROM resource_indexes i JOIN resources r ON r.key=i.source
       WHERE r.scope=? AND r.uid=? AND i.name='aide.fs.link'`).all(this.scope, entry.ref.uid);
     return rows.map(row => String(row.value).slice(1));
+  }
+
+  visibleEntry(uid: string) {
+    const entry = this.entry(uid);
+    return entry && this.visible(entry) && (this.access.readable?.(entry) ?? true) ? entry : undefined;
   }
 
   private visible(entry: FSEntry) { return this.access.visible?.(entry, this) ?? true; }
@@ -387,7 +393,8 @@ export class ResourceFilesystem {
       const value = projection ? projection.content : node.read(this.context);
       const text = typeof value === "string" ? value : JSON.stringify(value);
       if (text === undefined) throw new Error("FS read must return text or a JSON value");
-      return { ...(projection ? { contentVersion: projection.version } : {}), ref: entry.ref, ...this.parentEdge(entry, node), name: entry.name, resourceVersion: resource.metadata.resourceVersion,
+      const comments = this.access.includeComments && offset === 0 && node.comments?.(this.context);
+      return { ...(comments && comments.length ? { comments } : {}), ...(projection ? { contentVersion: projection.version } : {}), ref: entry.ref, ...this.parentEdge(entry, node), name: entry.name, resourceVersion: resource.metadata.resourceVersion,
         text: text.slice(offset, offset + 8000), nextOffset: offset + 8000 < text.length ? offset + 8000 : null };
     });
   }

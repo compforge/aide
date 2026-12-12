@@ -16,6 +16,6 @@ export interface WebService extends ChannelService {
   setTopicReview(topicId: string, enabled: boolean): Promise<import("../../plugins/personal/topic/review.ts").TopicReview>;
   works(topicId?: string): readonly { id: string; topicId: string; revision: number; kind: "task" | "routine" }[];
   event(input: Omit<Incoming, "channelId" | "source"> & { name: string }): Promise<number>;
-  comment(target: import("../../plugins/personal/input/comment.ts").CommentTarget, text: string, key: string): Promise<{ inputId: string } | undefined>;
+  comment(target: import("../../plugins/personal/node/comment.ts").CommentTarget, text: string, key: string, purpose?: "move" | "summary"): Promise<{ commentId: string } | undefined>;
   work(topicId: string): Pick<import("../../plugins/personal/work/service.ts").WorkService, "delete" | "listItems">;
 }

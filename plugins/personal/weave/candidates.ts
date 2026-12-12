@@ -1,3 +1,4 @@
+import { concentrated, type CommentPressure } from "../node/comment.ts";
 import { separationCoolingDown } from "./config.ts";
 import { createHash } from "node:crypto";
 import { fsNameSegment } from "@compforge/aide-plugin";
@@ -29,48 +30,30 @@ export interface PlacementCandidate {
   topic: TopicResource;
   priority: "low" | "normal" | "high";
   since: string;
-  supportingChildren?: string[];
+  comments?: CommentPressure;
 }
 
-/** A request and an old attachment can nominate the same subtree. Waiting survives promotion.
- * @link docs/personal/weave.md#扫描与触发
+/** Scheduled scans combine attachment age with recent advice. A move starts a new edge.
+ * @link docs/personal/comment.md#复核紧急度
  * @case tests/weave.test.ts
  */
-export function placementCandidate(topic: TopicResource, now: number, interval: number): PlacementCandidate | undefined {
+export function placementCandidate(topic: TopicResource, now: number, interval: number, comments?: CommentPressure): PlacementCandidate | undefined {
   if (topic.metadata.deletionTimestamp || topic.spec.default || !topic.status.move || separationCoolingDown(topic, now)) return;
-  const move = topic.status.move;
-  const requested = move.request && move.requestAt;
   const periodic = placementReviewDueAt(topic);
-  const eligible = [requested, periodic].filter((at): at is string => !!at && Date.parse(at) <= now).sort();
-  const since = eligible[0];
+  const since = [comments?.since, periodic].filter((at): at is string => !!at && Date.parse(at) <= now).sort()[0];
   if (!since) return;
   const age = now - Date.parse(since);
-  const explicit = !!requested && Date.parse(requested) <= now;
-  const high = age >= (explicit ? interval : 2 * interval);
-  return { topic, since, priority: high ? "high" : explicit || age >= interval ? "normal" : "low" };
-}
-
-export function requestedTarget(topic: TopicResource) {
-  const finding = topic.status.placements?.[topic.metadata.uid];
-  if (!topic.metadata.deletionTimestamp && topic.status.move?.request && finding?.kind === "Topic"
-      && finding.reason === topic.status.move.request && !finding.dispatchedAt) return finding.target;
+  const explicit = !!comments?.matching;
+  const high = age >= (explicit ? interval : 2 * interval) || !!comments && concentrated(comments, now, interval);
+  return { topic, since, comments, priority: high ? "high" : explicit || age >= interval ? "normal" : "low" };
 }
 
 export function selectPlacement(topics: readonly TopicResource[], now: number, interval: number,
-  supportingChildren: ReadonlyMap<string, string[]> = new Map()) {
-  const candidates = topics.flatMap(topic => {
-    const candidate = placementCandidate(topic, now, interval);
-    if (!candidate) return [];
-    const children = supportingChildren.get(topic.metadata.uid);
-    if (children && children.length >= 2) {
-      candidate.priority = "high";
-      candidate.supportingChildren = children;
-    }
-    return [candidate];
-  });
+  pressures: ReadonlyMap<string, CommentPressure> = new Map()) {
+  const candidates = topics.map(topic => placementCandidate(topic, now, interval, pressures.get(topic.metadata.uid))).filter(c => !!c);
   const rank = { high: 0, normal: 1, low: 2 };
   return candidates.sort((a, b) => rank[a.priority] - rank[b.priority] || a.since.localeCompare(b.since)
-    || a.topic.metadata.uid.localeCompare(b.topic.metadata.uid))[0];
+    || (b.comments?.count ?? 0) - (a.comments?.count ?? 0) || a.topic.metadata.uid.localeCompare(b.topic.metadata.uid))[0];
 }
 
 /** @why Review receipts depend on the candidate-view contract as well as Topic understanding.
@@ -78,9 +61,10 @@ export function selectPlacement(topics: readonly TopicResource[], now: number, i
  * @case tests/weave.test.ts
  */
 const REVIEW_CONTRACT = "topic-fs-v4";
+// Keep the empty slots in the v4 digest so existing reviews of unchanged Topics stay valid.
 export function candidateVersion(topic: TopicResource) {
   return createHash("sha256").update(JSON.stringify([REVIEW_CONTRACT, topic.spec.name, summaryVersion(topic), topic.status.organization,
-    [topic.status.move?.parentRef.uid, topic.status.move?.since, topic.status.move?.reason, topic.status.move?.request, topic.status.move?.requestAt], topic.status.placements?.[topic.metadata.uid]?.fingerprint])).digest("hex");
+    [topic.status.move?.parentRef.uid, topic.status.move?.since, topic.status.move?.reason, null, null], null])).digest("hex");
 }
 /** @spec Discovery pages expose no grouping version; read_node supplies the reviewed Note-inclusive version.
  * @case tests/weave.test.ts
@@ -92,7 +76,7 @@ export function candidatePage(topics: readonly TopicResource[], limit: number, s
   return topicPage(topics, topic => {
     const content = summary(topic);
     return { ...domainEntry(topic, duplicates.has(topicName(topic)), paths.get(topic.metadata.uid)), reviewVersion: candidateVersion(topic), summary: content?.summary.slice(0, 1200) ?? "",
-      move: topic.status.move, placementReview: topic.status.placements?.[topic.metadata.uid], summaryUid: content?.summaryUid, summaryNote: previewNoteReference(content?.summaryNote), summaryNotes: previewSummaryParts(content?.summaryNotes, 1200),
+      move: topic.status.move, summaryUid: content?.summaryUid, summaryNote: previewNoteReference(content?.summaryNote), summaryNotes: previewSummaryParts(content?.summaryNotes, 1200),
       lastInputAt: topic.status.lastInputAt, organization: topic.status.organization };
   }, 0, limit);
 }

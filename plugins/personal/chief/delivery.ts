@@ -50,6 +50,15 @@ export async function recordDelivery(resources: ResourceClient, owner: TopicReso
             }
           }
         }
+        if (input.spec.origin === "aide:organize" && input.spec.observation?.trigger === "capacity" && input.spec.originRef) {
+          const ref = input.spec.originRef;
+          if (ref.uid === topic.metadata.uid) status.organizedAt = at;
+          else {
+            const target = await resources.get(ref);
+            if (target && target.metadata.uid === ref.uid && !target.metadata.deletionTimestamp)
+              writes.push({ operation: "patchStatus", resource: target, patch: { organizedAt: at } });
+          }
+        }
         if (input.spec.origin === "aide:followup") {
           const observation = input.spec.observation;
           if (typeof observation?.ongoingId === "string") {
@@ -57,7 +66,7 @@ export async function recordDelivery(resources: ResourceClient, owner: TopicReso
               ...ONGOING_TYPE, namespace: input.metadata.namespace, name: observation.ongoingId });
             const nextCheckAt = matter && nextCheckAfterDelivery(matter, input, at);
             if (matter && nextCheckAt) writes.push({ operation: "patchStatus", resource: matter,
-              patch: { followupInputId: undefined, nextCheckAt } });
+              patch: { followupInputId: undefined, nextCheckAt, lastCheckAt: at } });
           }
         }
         if (input.spec.origin === "aide:summary") {

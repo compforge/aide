@@ -1,8 +1,9 @@
+import { commentPressure, recentDiscussions, type CommentPressure } from "../node/comment.ts";
 import { fsNameSegment } from "@compforge/aide-plugin";
 import { isDomainTopic } from "../topic/boundary.ts";
 import { readSummary } from "../note/summary.ts";
 import { patchStatus } from "../status.ts";
-import { candidateVersion, candidatePage, placementCandidate, requestedTarget, selectPlacement } from "./candidates.ts";
+import { candidateVersion, candidatePage, selectPlacement } from "./candidates.ts";
 import type { PluginContext, ReconcileContext } from "@compforge/aide-plugin";
 import { WEAVE_TYPE, WEAVE_NAME, type WeaveResource } from "./model.ts";
 import { weavePolicy, separationCoolingDown } from "./config.ts";
@@ -61,19 +62,26 @@ export function registerWeave(context: PluginContext) {
       if (remaining > 0 && (!aboveTarget || cooldown > 0)) return { requeueAfterMs: aboveTarget ? Math.min(remaining, cooldown) : remaining };
 
       // Placement checks use the regular slot. Domain pressure can also use an earlier wake.
-      const pages = remaining > 0 ? [] : await Promise.all(["weavePlacementDue", "weavePlacementRequest"].map(name =>
-        context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: policy.batchSize, matchIndex: { name, value: "topic" } })));
-      const topics = new Map(pages.flatMap(page => page.items.map(topic => [topic.metadata.uid, topic] as const)));
-      const support = new Map<string, string[]>();
-      await Promise.all([...topics.values()].map(async topic => {
-        const target = requestedTarget(topic);
-        if (!target || Date.parse(topic.status.move!.requestAt!) > now || !placementCandidate(topic, now, policy.reviewIntervalMs)) return;
-        const children = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: policy.batchSize,
-          matchIndex: { name: "weaveChildRequestTarget", value: JSON.stringify([topic.metadata.uid, target]) } });
-        const eligible = children.items.filter(child => Date.parse(child.status.move!.requestAt!) <= now && !separationCoolingDown(child, now));
-        if (eligible.length >= 2) support.set(topic.metadata.uid, eligible.map(child => child.metadata.uid));
-      }));
-      const candidate = selectPlacement([...topics.values()], now, policy.reviewIntervalMs, support);
+      const topics = new Map<string, TopicResource>();
+      const pressures = new Map<string, CommentPressure>();
+      if (!(remaining > 0)) {
+        const due = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: policy.batchSize,
+          matchIndex: { name: "weavePlacementDue", value: "topic" } });
+        for (const t of due.items) topics.set(t.metadata.uid, t);
+        const discussions = await recentDiscussions(context.resources, "Topic", now);
+        for (const thread of discussions) {
+          const ref = thread.metadata.owner!;
+          const t = topics.get(ref.uid) ?? await context.resources.get<TopicSpec, TopicStatus>(ref);
+          if (!t?.status.move || t.metadata.uid !== ref.uid) continue;
+          const since = t.status.move.since;
+          const pressure = commentPressure(thread.status.items.filter(c => !since || c.at >= since), t.status.weaveReview?.at, "move", now);
+          if (pressure) {
+            topics.set(ref.uid, t);
+            pressures.set(ref.uid, pressure);
+          }
+        }
+      }
+      const candidate = selectPlacement([...topics.values()], now, policy.reviewIntervalMs, pressures);
       let target = candidate && candidate.priority !== "low" ? candidate.topic : undefined;
       const pending: TopicResource[] = [];
       if (aboveTarget && (!target || initial.status.review?.kind === "placement")) {
@@ -119,15 +127,15 @@ export function registerWeave(context: PluginContext) {
         ...(shouldRun ? { lastRunAt: at, review } : {}) });
       if (shouldRun) {
         if (target) context.logger.info("Weave selected Topic for placement review", { attributes: {
-          topicUid: target.metadata.uid, priority: candidate!.priority, since: candidate!.since, requested: !!target.status.move?.request } });
+          topicUid: target.metadata.uid, priority: candidate!.priority, since: candidate!.since, commentCount: candidate!.comments?.count ?? 0 } });
         const fresh = await releasePreviousSession(context, execution, owner);
         const instruction = review.kind === "placement"
-          ? "Review the current placement of the single supplied Topic. Compare suitable existing parents in /topics using its current responsibilities and any placement evidence. Move only this Topic when a better parent fits. Otherwise confirm that it should stay."
+          ? "Read the supplied Topic with read_node and consider its comments. Review the current placement of that Topic. Compare suitable existing parents in /topics using its current responsibilities and any placement evidence. Move only this Topic when a better parent fits. Otherwise confirm that it should stay."
           : "The number of domains exceeds the soft target. Compare existing domain Topics in /topics and group domains with durable shared responsibilities. Compare relevant domains outside this batch. Confirm independent domains that should stay.";
         const completed = await runInput(context, execution, fresh, "weave",
           { customType: "aide.topic-directory", details: { scope: review.kind, topicUids: page.items.map(t => t.uid) },
             content: instruction + "\n" + JSON.stringify({ review: review.kind, rootCount: roots.items.length, rootCountExact: !roots.metadata.continue,
-              maxRoots: policy.maxRoots, ...(target && { priority: candidate!.priority, since: candidate!.since, supportingChildren: candidate!.supportingChildren }), pendingCount: pending.length, candidates: page.items }) });
+              maxRoots: policy.maxRoots, ...(target && { priority: candidate!.priority, since: candidate!.since, comments: candidate!.comments }), pendingCount: pending.length, candidates: page.items }) });
         if (!completed) context.logger.warn("Weave batch interrupted; unreviewed candidates remain pending", {
           attributes: { offered: page.items.length } });
       }

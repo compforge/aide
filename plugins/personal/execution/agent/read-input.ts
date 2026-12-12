@@ -1,3 +1,4 @@
+import { commentFields } from "../../node/comment.ts";
 import { isGateInput } from "../../input/conversation.ts";
 import { recentInvitations } from "../../input/invitations.ts";
 import { chiefInputs } from "../../chief/inputs.ts";
@@ -32,7 +33,7 @@ export function readRouteInput(store: Store, executionId: string, id: string | u
     throw new Error("Input has not been admitted to this Route execution");
   const gate = isGateInput(input.spec) && input.status.initialTopic && store.topics.byRef(input.status.initialTopic);
   return { ...(gate && { recentInvitations: recentInvitations(store, gate) }), inputId: id, batch: batchForInput(store.resources, input), attention: inputAttention(input.spec),
-    status: input.status.route, ...evidencePage([input], offset) };
+    status: input.status.route, uid: input.metadata.uid, ...commentFields(store.resources, input.metadata.uid, offset), ...evidencePage([input], offset) };
 }
 
 export function readChiefInput(store: Store, topic: TopicResource, id: string | undefined, offset: number, maxChars: number) {
@@ -55,5 +56,5 @@ export function readChiefInput(store: Store, topic: TopicResource, id: string | 
   }
   const input = store.topics.inputStore.get(id);
   if (!input || !attached(input)) throw new Error("Input is not attached to this resource");
-  return { inputId: id, attention: inputAttention(input.spec), status: input.status.assess, ...evidencePage([input], offset, !!input.status.batchId) };
+  return { inputId: id, attention: inputAttention(input.spec), status: input.status.assess, uid: input.metadata.uid, ...commentFields(store.resources, input.metadata.uid, offset), ...evidencePage([input], offset, !!input.status.batchId) };
 }

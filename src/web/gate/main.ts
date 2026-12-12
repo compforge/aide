@@ -1,3 +1,4 @@
+import { commentButton } from "../shared/comments.ts";
 import "./style.css";
 import { mountMentions } from "./mentions.ts";
 import { mountGateList } from "./list.ts";
@@ -72,6 +73,7 @@ async function evidence() {
     const note = await request<Note>("/gate/note?id=" + encodeURIComponent(noteId!), { signal });
     if (signal.aborted) return;
     updateMarkdown(body, note.text); body.prepend(element("h3", (note.nameMissing ? "[未命名] " : "") + (note.name ?? "未命名笔记"))); renderNoteClassification(body, note);
+    body.append(commentButton("Note", note, note.name ?? "笔记"));
   } catch (error) { if (!signal.aborted) body.textContent = errorMessage(error); }
 }
 function start() {

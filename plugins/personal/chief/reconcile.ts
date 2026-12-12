@@ -13,7 +13,6 @@ import { chiefPreviews } from "./inputs.ts";
 import { finalizeExecution, runInput } from "../execution/loop.ts";
 import { selectChiefIntake } from "../secretary/intake.ts";
 import { submitTopicPending } from "./intake.ts";
-import { personSummaryWatch } from "../secretary/summary.ts";
 import { topicPolicy, type TopicPolicy } from "../topic/config.ts";
 
 const instructions = `Handle the activated Input using only the tools available for its origin. Keep the current task separate from background evidence and earlier unfinished tasks.
@@ -76,6 +75,6 @@ export function registerChief(context: PluginContext): void {
   const policy = topicPolicy(context.instance.config.topic);
   context.controllers.register({ resourceType: TOPIC_TYPE, maxConcurrency: 1, watches: [batchWatch(true), notePressureWatch(context), topicWatch(context), materialWatch(), assignmentWatch("assess", "Topic")],
     reconcile: (execution, c: Readonly<TopicResource>) => reconcileChiefIntake(context, execution, c) });
-  context.controllers.register({ name: "agent", resourceType: TOPIC_TYPE, maxConcurrency: 4, watches: [personSummaryWatch(context), ongoingWatch(context), ongoingMaterialWatch(context), batchWatch(), notePressureWatch(context), topicWatch(context), materialWatch(), assignmentWatch("assess", "Topic")],
+  context.controllers.register({ name: "agent", resourceType: TOPIC_TYPE, maxConcurrency: 4, watches: [ongoingWatch(context), ongoingMaterialWatch(context), batchWatch(), notePressureWatch(context), topicWatch(context), materialWatch(), assignmentWatch("assess", "Topic")],
     reconcile: (execution, c: Readonly<TopicResource>) => reconcileChief(context, execution, c, policy) });
 }

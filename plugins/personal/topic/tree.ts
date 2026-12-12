@@ -70,7 +70,7 @@ export const knowledgeVersion = (topic: TopicResource, notes: readonly import(".
 
 export function understandingVersion(topic: TopicResource, notes: readonly import("../note/model.ts").Note[] = []) {
   const knowledge = knowledgeVersion(topic, notes);
-  return digest([knowledge, topic.status.move?.parentRef.uid, topic.status.move, topic.status.placements?.[topic.metadata.uid]?.fingerprint]);
+  return digest([knowledge, topic.status.move?.parentRef.uid, topic.status.move]);
 }
 
 /** @spec Source identity is reusable; Topic identity is new after expiry. Uniqueness is checked in the storage transaction.

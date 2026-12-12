@@ -6,7 +6,7 @@ export { browseTopicNotes } from "../../plugins/personal/topic/notes.ts";
 /** @spec Summary and recent Notes are independent indexed reads; neither projects dialogue or execution history. */
 export function topicSummary(store: TopicStore, id: string) {
   const topic = store.resource(id);
-  return topic ? ownerSummary(store.resources, topic) : { summary: "", summaryNotes: [], summaryNote: undefined };
+  return topic ? { ...ownerSummary(store.resources, topic), uid: topic.metadata.uid } : { uid: undefined, summary: "", summaryNotes: [], summaryNote: undefined };
 }
 export function topicRecent(store: TopicStore, id: string) {
   const topic = store.resource(id);

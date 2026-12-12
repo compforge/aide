@@ -20,6 +20,12 @@
 
 Activation 表达本次唤醒的原因。Input 投递携带 deliveryId、成员身份、origin 和可选 batchId。Task 或 Routine 的 timer 携带原定 dueAt。运行中的新消息在被原生 session 接纳时切换当前材料与工具。World 每次推理前读取当前 Knowledge，权属和工具范围由执行层校验。
 
+### 按路径和按对象读取
+
+`read_node({path})` 按 [Aide FS](../plugin/resource.md#resource-fs) 路径打开一个资源，适合从目录逐层发现对象。它返回当前角色可见的正文、资源引用和版本。Weave 用 `ls_nodes` 找到 Topic 的路径，再用 `read_node` 核实摘要和挂靠依据。需要调整归属时，`group_topics` 使用这次读取的 `ref.uid` 和 `contentVersion` 校验判断依据是否仍然有效。
+
+已知对象 ID 或 UID 时，Chief 可以用 `read_topic`、`read_note`、`read_work` 等专用工具获取业务详情。两种读法都在资源正文首页附上当前节点的[近期评论](comment.md#评论随正文返回)。`stat_node` 只查看目录项和元信息。读取、评论和修改分别按当前角色的权限校验。
+
 ## 一条请求的去向
 
 Me 在 Gate 说「把仓库下载到 devbox」。接收时 `status.initialTopic` 和 `status.topic` 都指向 Gate。Route 若选中开发环境 domain，便把同一条 Input 的 `status.topic` 改挂到该 domain。Chief 用自己的工具执行，在原对话返回路径和 commit。Gate 由 `initialTopic` 找回这条消息，由 Output 回执得知用户是否收到结果。收到领域答复或追问后，Gate 让领域继续说。超时或交付异常时，由 Gate 在原处交代状态。

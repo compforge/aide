@@ -1,4 +1,4 @@
-import { moveStatusForWrite, onlyMoveRequestChanged } from "../node/move.ts";
+import { moveStatusForWrite } from "../node/move.ts";
 import { OngoingNode } from "../node/model.ts";
 import type { ResourceDefinition, ResourceValidationContext } from "@compforge/aide-plugin";
 import { equalResourceValue } from "../../../src/resource/value.ts";
@@ -29,7 +29,6 @@ export const OngoingDefinition: ResourceDefinition<OngoingSpec, OngoingStatus> =
     update(before, after, context) {
       // A version precondition protects related Input and Output writes without a new business decision.
       if (equalResourceValue(before.spec, after.spec) && equalResourceValue(before.status, after.status)) return;
-      if (!after.metadata.deletionTimestamp && !after.status.closure && onlyMoveRequestChanged(before, after)) return;
       // Delivery and its next default appointment share the same transaction, including crash recovery.
       if (before.status.followupInputId && !after.status.followupInputId && !before.status.closure) {
         const receipt = context.page<InputSpec, InputStatus>(INPUT_TYPE, { limit: 1,
@@ -37,7 +36,7 @@ export const OngoingDefinition: ResourceDefinition<OngoingSpec, OngoingStatus> =
         const deliveredAt = receipt?.status.assess?.completedAt;
         const nextCheckAt = receipt ? deliveredAt && nextCheckAfterDelivery(before, receipt, deliveredAt) : nextCheckAfterRetention(before);
         if (nextCheckAt && equalResourceValue(before.spec, after.spec) && equalResourceValue({ ...after.status, followupInputId: undefined },
-          { ...before.status, followupInputId: undefined, nextCheckAt })) return;
+          { ...before.status, followupInputId: undefined, nextCheckAt, ...(deliveredAt && { lastCheckAt: deliveredAt }) })) return;
       }
       const id = followupInputId(before);
       if (after.status.followupInputId && before.status.followupInputId !== after.status.followupInputId) {

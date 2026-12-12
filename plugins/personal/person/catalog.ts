@@ -1,3 +1,4 @@
+import { CommentsDefinition } from "../node/comment.ts";
 import { PersonContacts } from "./contacts.ts";
 import { AddressDefinition } from "../address/definition.ts";
 import { NoteDefinition } from "../note/definition.ts";
@@ -10,7 +11,7 @@ import type { Me } from "./model.ts";
 import { Persons } from "./service.ts";
 
 export function openPersonCatalog(home: string, marks: Me, log: Logger, changed: () => void, larkApps: readonly string[] = []) {
-  ResourceStorage.open(home).register("personal", [PersonDefinition, NoteDefinition, AddressDefinition]);
+  ResourceStorage.open(home).register("personal", [PersonDefinition, NoteDefinition, AddressDefinition, CommentsDefinition]);
   const store = new PluginResourceStore({ home, pluginInstanceId: "personal" });
   const client = createResourceClient(store, (change) => {
     if (change.resource.kind !== "Person") return;

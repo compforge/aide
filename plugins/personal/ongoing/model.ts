@@ -16,7 +16,7 @@ export const OngoingStatusSchema = z.object({
   move: MoveSchema.optional(), organization: OrganizationSchema.optional(), updatedAt: z.iso.datetime(), progress: z.string().trim().min(1).max(4000).optional(),
   closure: z.object({ at: z.iso.datetime(), outcome: z.string().trim().min(1).max(2000) }).strict().optional(),
   writer: z.object({ resource: ResourceRefSchema, executionId: z.string().min(1) }).strict(),
-  nextCheckAt: z.iso.datetime().optional(), followupInputId: z.string().optional(),
+  lastCheckAt: z.iso.datetime().optional(), nextCheckAt: z.iso.datetime().optional(), followupInputId: z.string().optional(),
 }).strict();
 export type OngoingSpec = z.infer<typeof OngoingSpecSchema>;
 export type OngoingStatus = z.infer<typeof OngoingStatusSchema>;

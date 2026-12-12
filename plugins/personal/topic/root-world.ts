@@ -1,4 +1,4 @@
-import { directoryTools } from "../node/tools.ts";
+import { commentTool, directoryTools } from "../node/tools.ts";
 import { citationInstructions, citationList, citations, legacyNotes } from "../output/citation.ts";
 import { resourceWorld } from "../execution/world.ts";
 import type { TopicResource } from "./model.ts";
@@ -36,6 +36,7 @@ export function rootWorld(topic: TopicResource, sessionId: string | undefined, c
   persons: Persons | undefined, mail: Pick<MailSender, "cite">) {
   const work = new WorkService(store, topic.spec.id, log);
   const tools: ToolDefinition[] = [
+    commentTool(store, current, "gate"),
     ...directoryTools(store, "gate", current),
     ...gateReadTools(store, current),
     tool({ name: "update_summary", label: "Update Gate summary", description: "Merge a verified operating lesson into Gate's resident summary. Supply the summaryVersion from current context.",

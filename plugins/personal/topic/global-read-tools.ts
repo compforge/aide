@@ -1,3 +1,4 @@
+import { commentFields } from "../node/comment.ts";
 import { readTopicMaterialCounts } from "./material-counts.ts";
 import { snapshotResult, noteResult } from "../messages.ts";
 import { ONGOING_TYPE, ongoingView, type OngoingSpec, type OngoingStatus } from "../ongoing/model.ts";
@@ -41,7 +42,7 @@ export function gateReadTools(store: Store, active: () => unknown): ToolDefiniti
       parameters: Type.Object({ uid: text, offset }),
       async execute(_id, { uid, offset = 0 }) {
         const value = topic(uid);
-        return snapshotResult({ kind: "topic", uid, version: value.metadata.resourceVersion }, { uid, url: topicURL(value.spec.id), ...pageText({ ...value.spec, ...await readTopicMaterialCounts(store.client, value),
+        return snapshotResult({ kind: "topic", uid, version: value.metadata.resourceVersion }, { ...commentFields(store.resources, uid, offset), uid, url: topicURL(value.spec.id), ...pageText({ ...value.spec, ...await readTopicMaterialCounts(store.client, value),
           ...ownerSummary(store.resources, value),
           notes: noteDirectory(store.resources.storage, uid), lastInputAt: value.status.lastInputAt }, offset) });
       } }),
@@ -65,7 +66,7 @@ export function gateReadTools(store: Store, active: () => unknown): ToolDefiniti
       async execute(_id, { inputId, offset = 0 }) {
         const input = store.topics.inputStore.get(inputId);
         if (!input || input.metadata.deletionTimestamp) throw new Error("Input is unavailable");
-        return result({ inputId, batch: batchForInput(store.resources, input), ...pageText(inputPrinter.describe(input), offset) });
+        return result({ ...commentFields(store.resources, input.metadata.uid, offset), inputId, uid: input.metadata.uid, batch: batchForInput(store.resources, input), ...pageText(inputPrinter.describe(input), offset) });
       } }),
     tool({ name: "list_work", label: "Find Work", description: "Page Task, Routine or Ongoing across Topics by kind. Filter by topic UID or text; includeClosed also returns concluded Ongoing matters. Each call scans at most 20 records; follow continue even on an empty match page. Search relevant kinds before requesting work. Reading never resumes work.",
       parameters: Type.Object({ kind: workKindField, includeClosed: Type.Optional(Type.Boolean()), topicUid: Type.Optional(text), q: Type.Optional(Type.String({ maxLength: 500 })), continue: Type.Optional(text) }),
@@ -91,11 +92,11 @@ export function gateReadTools(store: Store, active: () => unknown): ToolDefiniti
       parameters: Type.Object({ id: text, offset }),
       async execute(_id, { id, offset = 0 }) {
         const matter = store.resources.find<OngoingSpec, OngoingStatus>(ONGOING_TYPE, id);
-        if (matter && !matter.metadata.deletionTimestamp) return snapshotResult({ kind: "ongoing", uid: matter.metadata.uid, version: matter.metadata.resourceVersion }, { id, citation: ongoingView(matter).citation, ...pageText(ongoingView(matter), offset) });
+        if (matter && !matter.metadata.deletionTimestamp) return snapshotResult({ kind: "ongoing", uid: matter.metadata.uid, version: matter.metadata.resourceVersion }, { ...commentFields(store.resources, matter.metadata.uid, offset), id, citation: ongoingView(matter).citation, ...pageText(ongoingView(matter), offset) });
         const work = DELEGATED_WORK_TYPES.map(type => store.resources.find<WorkSpec, WorkAgentStatus>(type, id)).find(Boolean);
         if (!work || work.metadata.deletionTimestamp) throw new Error("Work is unavailable");
         const value = store.toWork(work);
-        return snapshotResult({ kind: value.kind, uid: work.metadata.uid, version: value.revision }, { id, citation: value.citation, url: topicURL(value.topicId), ...pageText(value, offset) });
+        return snapshotResult({ kind: value.kind, uid: work.metadata.uid, version: value.revision }, { ...commentFields(store.resources, work.metadata.uid, offset), id, citation: value.citation, url: topicURL(value.topicId), ...pageText(value, offset) });
       } }),
   ];
   return tools.map(t => ({ ...t, execute: (...args: Parameters<typeof t.execute>) => { active(); return t.execute(...args); } }));

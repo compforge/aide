@@ -1,4 +1,4 @@
-import { moveStatusForWrite, onlyMoveRequestChanged } from "../node/move.ts";
+import { moveStatusForWrite } from "../node/move.ts";
 import { NoteNode } from "../node/model.ts";
 import { summaryName, type SummaryResource } from "./summary.ts";
 import { domainTopics } from "../topic/scope.ts";
@@ -198,7 +198,6 @@ export const NoteDefinition: ResourceDefinition<NoteSpec, NoteStatus> = {
       if (before.spec.text !== after.spec.text || !equalResourceValue(before.spec.people, after.spec.people) || before.status.updatedAt !== after.status.updatedAt)
         throw new Error("Move Note separately from content edits");
     }
-    if (!after.metadata.deletionTimestamp && !after.status.retired && onlyMoveRequestChanged(before, after)) return;
     validate(after, context);
   }, delete: (note, context) => {
     if (note.spec.summaryOf && !note.status.retired && context.get(note.spec.summaryOf, note.spec.summaryOf.uid))

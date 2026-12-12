@@ -1,3 +1,5 @@
+import { commentTool } from "../../node/tools.ts";
+import { commentFields } from "../../node/comment.ts";
 import { delegatedCitation } from "../../work/citation.ts";
 import { snapshotResult } from "../../messages.ts";
 import { noteDirectory } from "../../note/directory.ts";
@@ -42,14 +44,15 @@ export function routineSession(scope: ExecutionScope, config: PiConfig, store: S
     const verbs = () => { const routine = current(); return plugins.executionVerbs(routine.status.execution!.id, { topicId: store.topicId(routine.status.move!.parentRef), routineId: routine.metadata.name }); };
     const tools: ToolDefinition[] = [
       ...addressReadTools(new Addresses(store.resources.storage.home), current, ref => store.topics.outputStore.deliveryCapability(ref)),
+      commentTool(store, current, "routine"),
       ...workContextTools("routine", plugins.resourceClient("personal"), current, log),
       tool({ name: "list_work", label: "List related work", description: "Page through this Topic's Task, Routine and Ongoing summaries; does not delegate or resume work.",
         parameters: Type.Object({ offset: Type.Optional(Type.Integer({ minimum: 0 })) }),
         async execute(_id, { offset = 0 }) { return result(contextPage(relatedWork(store, store.topicId(current().status.move!.parentRef)), offset)); } }),
       tool({ name: "read_routine", label: "Read routine", description: "Read this Routine's objective, state, latest handling report, long-lived summary and Note directory. Use read_note for complete bodies.", parameters: Type.Object({}),
-        async execute() { const r = current(); return snapshotResult({ kind: "routine", uid: r.metadata.uid, version: contentVersion(r) }, { ...r, citation: delegatedCitation(r), summaryText: summaryText(store.resources, r), summaryNote: summaryReference(store.resources, r), version: contentVersion(r), notes: noteDirectory(store.resources.storage, r.metadata.uid) }); } }),
+        async execute() { const r = current(); return snapshotResult({ kind: "routine", uid: r.metadata.uid, version: contentVersion(r) }, { ...r, ...commentFields(store.resources, r.metadata.uid), citation: delegatedCitation(r), summaryText: summaryText(store.resources, r), summaryNote: summaryReference(store.resources, r), version: contentVersion(r), notes: noteDirectory(store.resources.storage, r.metadata.uid) }); } }),
       tool({ name: "read_topic", label: "Read topic", description: "Read the owning Topic as context, not additional authority.", parameters: Type.Object({}),
-        async execute() { const c = store.topics.resource(store.topicId(current().status.move!.parentRef)); return c ? snapshotResult({ kind: "topic", uid: c.metadata.uid }, { ...c.spec, ...ownerSummary(store.resources, c), notes: noteDirectory(store.resources.storage, c.metadata.uid) }) : result(null); } }),
+        async execute() { const c = store.topics.resource(store.topicId(current().status.move!.parentRef)); return c ? snapshotResult({ kind: "topic", uid: c.metadata.uid }, { ...c.spec, uid: c.metadata.uid, ...commentFields(store.resources, c.metadata.uid), ...ownerSummary(store.resources, c), notes: noteDirectory(store.resources.storage, c.metadata.uid) }) : result(null); } }),
       tool({ name: "read_input", label: "Read input", description: "List pending assigned inputs, or page through one assigned input. Failed attempts need effect inspection.",
         parameters: Type.Object({ inputId: Type.Optional(Type.String()), offset: Type.Optional(Type.Integer({ minimum: 0 })) }),
         async execute(_id, { inputId, offset = 0 }) {
@@ -58,7 +61,7 @@ export function routineSession(scope: ExecutionScope, config: PiConfig, store: S
           const input = storeInputs.get(inputId);
           if (!input?.status.handle?.[routine.metadata.uid]) throw new Error("Input is not assigned to this Routine");
           const text = inputPrinter.describe(input);
-          return result({ inputId, handling: input.status.handle[routine.metadata.uid], text: text.slice(offset, offset + 8000), nextOffset: offset + 8000 < text.length ? offset + 8000 : null });
+          return result({ inputId, uid: input.metadata.uid, ...commentFields(store.resources, input.metadata.uid, offset), handling: input.status.handle[routine.metadata.uid], text: text.slice(offset, offset + 8000), nextOffset: offset + 8000 < text.length ? offset + 8000 : null });
         } }),
       sayTool((id, input) => say(verbs(), { ...input, idempotencyKey: id })),
       reportWorkTool(plugins.resourceClient("personal"), current, log),

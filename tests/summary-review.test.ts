@@ -166,27 +166,18 @@ test("Each participating Chief can review Me, with a single global quarter-hour 
   assert.equal(f.aide.topics.resource("gate")!.status.summaryCheckAt, new Date(due).toISOString());
 });
 
-test("Curated excerpts for the same person stay with each Note's domain", async t => {
+test("Shared Person comments give no domain a new right to handle the Person", async t => {
   const f = await secretaryFixture(t);
   const me = await fixtureMe(f.aide);
-  const roots = [f.root(), await f.aide.topics.ensure("peer")];
-  const since = new Date().toISOString();
-  const notes = [];
-  for (const root of roots) {
-    const id = root.spec.id;
-    const actor = await f.resources.patchStatus(root, { execution: { id, startedAt: since } });
-    const entry = await upsertTopicNote(f.resources, actor, id, { text: id, nature: "semantic", visibility: "root", people: [me] }, id);
-    notes.push({ noteId: entry.noteId, version: entry.version, start: 0, length: id.length });
-    await f.resources.patchStatus(actor, { execution: null, lastInputAt: "2001-01-01T00:00:00.000Z" });
-  }
-  await f.resources.patchStatus(await f.aide.persons.read(me.name), { pendingSummary: { since, notes } });
-  for (const root of roots) {
-    const request = (await selectChiefIntake(f.context, root, f.policy)).intake?.inputs[0];
-    assert.equal(request?.spec.observation?.trigger, "curated_person");
-    const evidence = request!.spec.observation?.evidence as { quote: string }[];
-    assert.deepEqual(evidence.map(e => e.quote), [root.spec.id]);
-  }
-  assert.equal((await f.aide.persons.read(me.name)).status.pendingSummary, undefined);
+  const root = f.root();
+  const gate = f.aide.topics.resource("gate")!;
+  const due = (Math.floor(Date.now() / interval) + 1) * interval;
+  await f.aide.comment({ kind: "Person", id: me.name, uid: me.uid }, "Consider my preferences", "one", "summary");
+  assert.equal((await selectChiefIntake(f.context, root, f.policy)).intake, undefined);
+  assert.equal((await summaryCandidate(f.context, gate, due, root)).candidate, undefined);
+  assert.equal(f.aide.topics.inputStore.list().length, 0);
+  await f.input("participation", InputAttention.Normal, "source", "fixture", { sender: me });
+  assert.ok((await summaryCandidate(f.context, gate, due, f.root())).candidate);
 });
 
 test("An unrelated Chief cannot claim another domain's Topic or a shared Summary without participation", async t => {

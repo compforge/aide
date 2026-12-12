@@ -6,7 +6,6 @@ Weave 将不同来源、不同领域但存在有价值联系的 Topic 组织到�
 
 [域内整理](topic.md#归属调整与责任交接)决定材料和子主题放在哪里。Weave 跨领域调整父子关系后，沿用原有来源标识的新 Input 仍绑定原 Topic，由共同的 domain Chief 处理。已有 Work、Note 和 Output 保留各自的归属与来源。[Personal 主流程](README.md#对象与主流程)
 
-例如，同一个群一月负责业务一，二月起持续承接业务二。原领域 Chief 在 Curate 时对照近期 Input、session 和既有认识，提请 Organize 检查整个群 Topic。确认职责已转移后，Organize 将原 Topic 提为独立 Topic；经过冷却期，Weave 读取拆出理由和当前证据，挂入业务二所在的 domain。后续群消息沿用同一个 Topic，由新领域 Chief 承接。一次临时讨论只需判断相应材料的归属。
 
 ### 两个目标
 
@@ -63,11 +62,14 @@ Weave Agent 判断关联价值，Controller 负责有界候选、扫描覆盖和
 
 ### 扫描与触发
 
+
 Reconcile 默认每 5 分钟检查一次。超过 `maxRoots`（默认 20）时，Weave 对现有 domain Topic 合并同类项。它优先读取未复核的 domain，每轮最多展示 12 个候选，只能调整 domain Topic。压力唤醒间隔至少为 `min(30000, intervalMs)`。
 
-每轮从两个有序索引各取至多 `batchSize` 个 Topic。当前挂靠满两小时进入 Low，有到期的 `move.request` 进入 Normal。同一个 Topic 的 `since` 取已生效信号中最早的时间。每等待一个 `reviewIntervalMs`（默认一小时）升一档，最高 High。父 Topic 和至少两个直接子 Topic 的待处理建议都指向同一目标时，父 Topic 升到 High，子 Topic 的建议分别保留。
+每轮检查最多 `batchSize` 个到期挂靠及最近 32 个有评论的 Topic。只统计当前挂靠以来、上次 `weaveReview.at` 之后的普通评论和 `purpose=move` 评论。复核时先用 `read_node` 查看正文和意见，按职责与证据判断。详见[评论紧急度](comment.md#复核紧急度)。
 
-候选按档位降序、`since` 升序、UID 升序排列。仅剩 Low 时继续等待。每轮最多提交一个挂靠候选，Agent 可以确认保留或跨域移动。保留会消费本次复核的建议，并结束当前挂靠的周期复核；换父后从新 `move.since` 重新计时。域数量超标时，挂靠复核后优先给域归组一轮。Chief Organize 负责同一域内的改挂。
+挂靠满两小时或出现普通评论进入 Low，明确的归属建议从 Normal 起。等待起点取最早的有效信号。每等待一个 `reviewIntervalMs`（默认一小时）升一档，最高 High。累计至少 3 条且最近一个间隔仍有新增时可直接到 High。候选依次按档位、等待时间、评论数和 UID 排序。仅剩 Low 时继续等待。每轮最多提交一个挂靠候选。
+
+确认保留会记录复核时间，既有评论继续可见。换父后从新 `move.since` 重新计时。域数量超标时，挂靠复核后优先给域归组一轮。Chief Organize 负责同一域内的改挂。
 
 扫描进度按 Topic UID 保存明确判断时的候选版本、理由和检查时间；Note 单独变化不使已检查的版本失效。未检查的 Topic 优先，已变化的 Topic 按上次检查时间轮转；单个 Topic 的变化不重置其它进度。lastInputAt 只影响静默排序，不使已检查的认识失效。字符预算截掉的候选留给后续扫描。中断前成功提交的逐项决定可以回查，余下候选继续参与选单。检查期间认识发生变化的 Topic 会再次进入候选，离开 domain Topic 集合的记录被清理。
 

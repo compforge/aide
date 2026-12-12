@@ -42,7 +42,7 @@ export function topicWorld(topic: TopicResource, sessionId: string | undefined, 
   const confirm = async (input: NoteConfirmation) => {
     const c = active();
     const result = await confirmCuratedNotes(plugins.resourceClient("personal"), c, c.status.execution!.id, input);
-    log.info({ topicId, inputId: input.inputId, noteResults: result.noteResults, reviewPersonUids: result.reviewPersonUids }, "Chief confirmed reviewed Notes");
+    log.info({ topicId, inputId: input.inputId, noteResults: result.noteResults }, "Chief confirmed reviewed Notes");
     return result;
   };
   const tools = chiefTools(connectors, async (id, input) => {

@@ -1,3 +1,4 @@
+import { CommentsDefinition } from "../node/comment.ts";
 import { noteDirectory, readNoteDirectory, type NoteVisibility } from "../note/directory.ts";
 import { isRequirementAddress } from "../../../connectors/requirements/address.ts";
 import { deliveryEndpoint } from "./locator.ts";
@@ -27,7 +28,7 @@ export class Addresses {
   readonly resources: PluginResourceStore;
   readonly client: ReturnType<typeof createResourceClient>;
   constructor(home: string) {
-    ResourceStorage.open(home).register("personal", [AddressDefinition]);
+    ResourceStorage.open(home).register("personal", [AddressDefinition, CommentsDefinition]);
     this.resources = new PluginResourceStore({ home, pluginInstanceId: "personal" });
     this.client = createResourceClient(this.resources);
   }

@@ -57,7 +57,7 @@ export class NodeDirectory extends ResourceFilesystem {
   constructor(store: Store, role: DirectoryRole, cwd: TopicResource) {
     const topicsOnly = role === "route" || role === "weave";
     super(store.resources.storage, store.resources.scope, { resources: store.resources, streams: store.topics.outputStore.streams }, {
-      cwd: resourceRef(cwd), view: role,
+      cwd: resourceRef(cwd), view: role, includeComments: true,
       project(resource) {
         if (!topicsOnly || resource.kind !== TOPIC_TYPE.kind || resource.apiVersion !== TOPIC_TYPE.apiVersion) return;
         const topic = resource as TopicResource;
