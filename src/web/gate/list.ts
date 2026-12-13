@@ -3,7 +3,7 @@ import { errorMessage, request } from "../shared/http.ts";
 
 interface Page<T> { items: T[]; total: number; page: number; pages: number }
 
-export function mountGateList<T>(key: "notes" | "work", signal: AbortSignal, render: (item: T) => HTMLElement) {
+export function mountGateList<T>(key: "notes" | "work" | "comments", signal: AbortSignal, render: (item: T) => HTMLElement) {
   const list = byId(key + "-list"), pages = byId(key + "-pages"), notice = byId(key + "-notice");
   const filters = [...byId("panel-" + key).querySelectorAll("select")];
   const previous = byId<HTMLButtonElement>(key + "-prev"), next = byId<HTMLButtonElement>(key + "-next");
@@ -31,7 +31,7 @@ export function mountGateList<T>(key: "notes" | "work", signal: AbortSignal, ren
       pages.hidden = !result.total;
       previous.disabled = page <= 1;
       next.disabled = page >= result.pages;
-      notice.textContent = result.total ? "" : key === "notes" ? "没有符合条件的 Note。" : "没有符合条件的 Work。";
+      notice.textContent = result.total ? "" : key === "comments" ? "暂无相关评论。" : key === "notes" ? "没有符合条件的 Note。" : "没有符合条件的 Work。";
     } catch (error) {
       if (current === generation && !signal.aborted) notice.textContent = errorMessage(error) + " 正在重试。";
     } finally { if (current === generation) pending = undefined; }

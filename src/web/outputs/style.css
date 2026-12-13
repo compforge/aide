@@ -45,5 +45,3 @@
 
 #output-comment-form { display: grid; gap: 8px; justify-items: start; }
 #output-comment-form textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; padding: 8px; }
-#output-comments-list article { border-bottom: 1px solid #d8dfd5; margin-bottom: 12px; }
-#output-comments-list p { white-space: pre-wrap; overflow-wrap: anywhere; }

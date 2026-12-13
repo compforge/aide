@@ -6,7 +6,7 @@ import { upsertNote } from "../plugins/personal/note/service.ts";
 import { writeSummary } from "../plugins/personal/note/summary.ts";
 import { webAddress } from "../src/channel/address.ts";
 import { TASK_TYPE, type TaskSpec, type TaskStatus } from "../plugins/personal/task/model.ts";
-import { browseGateNotes, browseGateWork } from "../plugins/personal/topic/global-browse.ts";
+import { type GateCommentItem, browseGateNotes, browseGateWork } from "../plugins/personal/topic/global-browse.ts";
 import { upsertOngoing } from "../plugins/personal/ongoing/service.ts";
 import { isRootTopic } from "../plugins/personal/topic/boundary.ts";
 import assert from "node:assert/strict";
@@ -134,7 +134,7 @@ test("Gate Web with no domain candidates streams replies, deduplicates and resum
   const state = await (await fetch(base + "/gate/state")).json() as { topicId: string; uid: string };
   assert.equal(state.topicId, "gate");
   const gateHtml = await (await fetch(base + "/gate")).text();
-  assert.deepEqual([...gateHtml.matchAll(/role="tab"[^>]*>([^<]+)/g)].map(match => match[1]), ["对话", "Note", "Work"]);
+  assert.deepEqual([...gateHtml.matchAll(/role="tab"[^>]*>([^<]+)/g)].map(match => match[1]), ["对话", "Note", "Work", "评论"]);
   const pending = await fetch(base + "/gate/work?page=3");
   assert.equal(pending.status, 200);
   assert.deepEqual(await pending.json(), { total: 0, pageSize: 20, pages: 1, page: 1, items: [] });
@@ -357,6 +357,7 @@ test("Gate pages open Ongoings across domains by check time and clamps a disappe
       method: "POST", headers: { "content-type": "application/json", "idempotency-key": key }, body: JSON.stringify({ target: { kind: "Ongoing", id, uid }, text }),
     });
   assert.equal((await comment(open.id, "  ")).status, 400);
+  assert.equal((await comment(open.id, "好".repeat(101))).status, 400);
   assert.equal((await comment("missing", "An update")).status, 404);
   await resources.patchStatus(aide.topics.resource("first")!, { execution: null, lastInputAt: new Date(0).toISOString() });
   const text = "审批已通过，可以关闭。";
@@ -380,6 +381,15 @@ test("Gate pages open Ongoings across domains by check time and clamps a disappe
   assert.equal((await comment(open.id, "Another update")).status, 409);
   const history = await fetch(base + "/comments?" + new URLSearchParams({ kind: "Ongoing", id: open.id, uid: open.uid }));
   assert.deepEqual((await history.json() as { text: string }[]).map(c => c.text), [text, "Another update"]);
+  const threads = await fetch(base + "/gate/comments?kind=Ongoing");
+  assert.equal(threads.status, 200);
+  const page = await threads.json() as { total: number; items: GateCommentItem[] };
+  assert.equal(page.total, 1);
+  assert.equal(page.items[0]!.title, "Unscheduled");
+  assert.equal(page.items[0]!.count, 2);
+  assert.equal(page.items[0]!.target.uid, open.uid);
+  assert.equal(page.items[0]!.latest.text, "Another update");
+  assert.equal((await fetch(base + "/gate/comments?kind=Unknown")).status, 400);
   const refreshed = read(2);
   assert.equal(refreshed.page, 1);
   assert.equal(refreshed.total, 2);

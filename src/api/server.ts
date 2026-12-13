@@ -1,8 +1,8 @@
 import { gateParticipants } from "../../plugins/personal/topic/participants.ts";
 import { INPUT_ORIGINS } from "../../plugins/personal/input/model.ts";
-import { commentsFor, CommentTargetSchema } from "../../plugins/personal/node/comment.ts";
+import { CommentKind, commentsFor, CommentTargetSchema } from "../../plugins/personal/node/comment.ts";
 import { commentTarget } from "../../plugins/personal/node/targets.ts";
-import { browseGateNotes, browseGateWork } from "../../plugins/personal/topic/global-browse.ts";
+import { browseGateComments, browseGateNotes, browseGateWork } from "../../plugins/personal/topic/global-browse.ts";
 import { AddressRefSchema } from "../../plugins/personal/address/model.ts";
 import { browseAddressNotes } from "../../plugins/personal/address/notes.ts";
 import { browseAddresses } from "../../plugins/personal/address/browse.ts";
@@ -138,6 +138,11 @@ export function webServer(aide: WebQueries, log: Logger, call: (request: WebRequ
         const query = GateNoteListSchema.parse(Object.fromEntries(url.searchParams));
         const started = performance.now();
         listJson(response, browseGateNotes(aide.topics.resources.storage, query), "gate-notes", started); return;
+      }
+      if (request.method === "GET" && url.pathname === "/gate/comments") {
+        const query = PageSchema.extend({ kind: CommentKind.optional() }).strict().parse(Object.fromEntries(url.searchParams));
+        const started = performance.now();
+        listJson(response, browseGateComments(aide.topics.resources.storage, query), "gate-comments", started); return;
       }
       if (request.method === "GET" && url.pathname === "/gate/work") {
         const query = GateWorkListSchema.parse(Object.fromEntries(url.searchParams));

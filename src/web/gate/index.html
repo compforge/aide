@@ -14,6 +14,7 @@
       <button id="tab-dialogue" type="button" role="tab" aria-controls="panel-dialogue" aria-selected="true">对话</button>
       <button id="tab-notes" type="button" role="tab" aria-controls="panel-notes" aria-selected="false" tabindex="-1">Note</button>
       <button id="tab-work" type="button" role="tab" aria-controls="panel-work" aria-selected="false" tabindex="-1">Work</button>
+      <button id="tab-comments" type="button" role="tab" aria-controls="panel-comments" aria-selected="false" tabindex="-1">评论</button>
     </div>
     <div id="poll-notice" role="status"></div>
     <div id="approvals" aria-label="等待你处理的执行请求" aria-live="polite"></div>
@@ -38,6 +39,15 @@
       <p id="ongoing-supplement-result" class="muted" role="status"></p>
       <div id="work-list"></div>
       <nav id="work-pages" class="gate-pages" hidden aria-label="work 分页"><button id="work-prev" type="button">上一页</button> <span id="work-page"></span> <button id="work-next" type="button">下一页</button></nav>
+    </section>
+    <section id="panel-comments" class="topic-panel" role="tabpanel" aria-labelledby="tab-comments" tabindex="0" hidden>
+      <div class="gate-filters">
+        <label>节点类型 <select name="kind"><option value="">全部</option><option>Topic</option><option>Note</option><option>Person</option><option>Address</option><option>Input</option><option>Output</option><option>Task</option><option>Routine</option><option>Ongoing</option></select></label>
+        <span class="muted">每个节点显示最新一条评论</span>
+      </div>
+      <p id="comments-notice" class="muted" role="status"></p>
+      <div id="comments-list"></div>
+      <nav id="comments-pages" class="gate-pages" hidden aria-label="评论分页"><button id="comments-prev" type="button">上一页</button> <span id="comments-page"></span> <button id="comments-next" type="button">下一页</button></nav>
     </section>
   </section>
 </main>

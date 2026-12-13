@@ -1,6 +1,6 @@
 import { GateParticipantChanged } from "../../../plugins/personal/topic/participants.ts";
 import { ResourceAlreadyExists } from "@compforge/aide-plugin";
-import { CommentTargetSchema, CommentPurpose } from "../../../plugins/personal/node/comment.ts";
+import { CommentText, CommentTargetSchema, CommentPurpose } from "../../../plugins/personal/node/comment.ts";
 import { AddressRefSchema } from "../../../plugins/personal/address/model.ts";
 import { ChannelSettings, ChannelSettingsChangeSchema, ChannelSettingsError } from "../../channel/settings.ts";
 import { webAddress } from "../../channel/address.ts";
@@ -72,7 +72,7 @@ export function webOperations(aide: WebService, log: Logger, settings?: ChannelS
         return reply(200, { ...settings.snapshot(), defaultAddress: aide.defaultAddress() });
       }
       if (request.method === "POST" && request.path === "/comments") {
-        const { target, text, purpose } = z.object({ target: CommentTargetSchema, purpose: CommentPurpose.optional(), text: z.string().trim().min(1).max(2000) }).strict().parse(request.data);
+        const { target, text, purpose } = z.object({ target: CommentTargetSchema, purpose: CommentPurpose.optional(), text: CommentText }).strict().parse(request.data);
         const key = z.string().min(1).max(128).parse(request.key);
         await aide.start();
         try {

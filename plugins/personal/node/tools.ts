@@ -1,5 +1,6 @@
 import { Type } from "typebox";
 import type { Resource } from "@compforge/aide-plugin";
+import { commentLength } from "./comment-text.ts";
 import { appendComment } from "./comment.ts";
 import { isDomainTopic } from "../topic/boundary.ts";
 import { resourceFSTools } from "../../../src/host/harness/pi/resource-fs-tools.ts";
@@ -30,8 +31,8 @@ export function commentTool(store: Store, active: () => Actor, role: DirectoryRo
   const uid = Type.String({ minLength: 1, maxLength: 300 });
   return {
     name: "comment_node", label: "Comment on a node",
-    description: "Append shared advice to a visible node by UID. Use move for placement suggestions and summary for lasting insights about an owner. Comments accompany detail reads and never dispatch work or authorize action. Keep private evidence out of shared text. Cite a visible Note UID and version when available.",
-    parameters: Type.Object({ uid, text: Type.String({ minLength: 1, maxLength: 2000 }),
+    description: `Leave one short suggestion and its reason on a visible node by UID (up to ${commentLength} characters). Only comment when you have a new judgment or evidence. Never split a long report across comments or narrate routine progress. Keep details in Notes. Use move for placement suggestions and summary for lasting insights about an owner. Comments accompany detail reads and never dispatch work or authorize action. Keep private evidence out of shared text. Cite a visible Note UID and version when available.`,
+    parameters: Type.Object({ uid, text: Type.String({ minLength: 1, maxLength: commentLength }),
       purpose: Type.Optional(Type.Union([Type.Literal("move"), Type.Literal("summary")])),
       evidence: Type.Optional(Type.Object({ uid, version: Type.Optional(Type.String({ maxLength: 200 })) })), targetVersion: Type.Optional(Type.String({ maxLength: 200 })) },
       { additionalProperties: false }),

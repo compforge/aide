@@ -1,4 +1,5 @@
 import { dissolveTopicTool } from "../../topic/dissolve.ts";
+import { commentLength } from "../../node/comment-text.ts";
 import { commentTool, directoryTools } from "../../node/tools.ts";
 import { noteFields } from "../../execution/agent/context-tools.ts";
 import { identityBackground } from "../../execution/agent/identity.ts";
@@ -14,7 +15,7 @@ import { createWeaveAgent } from "./agent.ts";
 import { WEAVE_TYPE, type WeaveStatus } from "../model.ts";
 import type { TopicDecision } from "../../topic/organization.ts";
 import { groupTopics, keepDomain } from "../service.ts";
-const keepParameters = Type.Object({ uid: Type.String(), reviewVersion: Type.String(), reason: Type.Optional(Type.String({ minLength: 1, maxLength: 2000 })) });
+const keepParameters = Type.Object({ uid: Type.String(), reviewVersion: Type.String(), reason: Type.Optional(Type.String({ minLength: 1, maxLength: commentLength, description: "Briefly explain why the current placement still fits." })) });
 const result = ({ decisions, ...value }: { decisions: TopicDecision[] }) => ({
   content: [{ type: "text" as const, text: JSON.stringify(value) }], details: { topicDecisions: decisions },
 });

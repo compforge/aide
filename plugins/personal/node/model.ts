@@ -1,5 +1,5 @@
 import { attachment } from "./move.ts";
-import { commentsFor } from "./comment.ts";
+import { commentFields } from "./comment.ts";
 import type { Resource, FSNode, FSVirtualFile, FSReadContext, ResourceClient, ResourceOwnerReference } from "@compforge/aide-plugin";
 import { resourceRef, type Input } from "../input/state.ts";
 import { describeInput } from "../input/printer.ts";
@@ -30,7 +30,7 @@ export abstract class Node<R extends Resource<unknown, unknown>> implements FSNo
   constructor(readonly resource: R, readonly parentRef: NodeRef | null, readonly name: string, readonly move?: FSNode["move"]) {
     this.ref = resourceRef(resource);
   }
-  comments(ctx: FSReadContext) { return commentsFor(ctx.resources, this.ref.uid); }
+  comments(ctx: FSReadContext) { return commentFields(ctx.resources, this.ref.uid).comments ?? []; }
   abstract read(store: FSReadContext): unknown;
 }
 
