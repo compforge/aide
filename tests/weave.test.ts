@@ -598,9 +598,10 @@ test("Weave can host a source under Default and promote it again without changin
   await f.resources.patchStatus(input, { assess: { ...input.status.assess!, completedAt: new Date().toISOString() } });
   const placement = await f.resources.patchStatus(await f.weave(), { review: { kind: "placement", topicUid: hosted.uid,
     candidateVersion: candidateVersion(f.refresh(source)) } });
-  await groupTopics(f.resources, placement, { parent: null, topics: [
+  const promoted = await groupTopics(f.resources, placement, { parent: null, topics: [
     { ...read("/topics/Default/Devices"), reason: "Fleet management needs dedicated attention" },
   ] }, 4000);
+  assert.deepEqual(promoted.decisions.map(d => d.action), ["promote"]);
   assert.ok(isDomainTopic(f.refresh(source)));
   assert.ok(isDomainTopic(f.refresh(fallback)));
   assert.equal((await f.input("fleet", "device")).status.assess?.topic?.uid, hosted.uid);
