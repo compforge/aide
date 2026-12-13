@@ -36,6 +36,8 @@ Chief 忙时，秘书仍可为它准备下一批材料。兼容的 Deferred Inpu
 | `aide:followup` | 开放的 Ongoing 收到补充材料，或到了 `nextCheckAt` | Normal，等待起点取到期时间与材料挂入时间中较早的一项 |
 | `aide:stow` | 当前 Chief 会话实测 prompt 严格超过 `stowPromptTokens` | Normal，以本轮首次超阈值为起点，与其他 Normal 按时间排序 |
 
+有 `topicKey` 的 Topic 按直属业务 Input 统计 `maxUnfiledInput`，让尚未拆分的来源也有机会触发复核。无 key 的 Topic 沿用未归集 Input 统计。超限只提示 Chief 检查内容，是否[拆分](topic.md#从已有材料组织出新主题)取决于持续关注的事项。
+
 ### 材料归属复核
 
 Curate 或其他参与者可以用 `comment_node` 在相关节点上留下 `purpose=move` 的建议，说明依据和建议目的地。已有容量整理候选从最近 32 个有讨论的材料节点中检查本 Topic 与直属材料，参考上次整理投递 `organizedAt` 后的意见，最多附带 8 个节点的引用和统计。Chief 重读原文和评论，按整篇 Note 的完整含义、Work 的完整职责决定归属。域内子 Topic 由 Organize 调整，跨域挂靠由 [Weave](weave.md#扫描与触发) 独立判断。
@@ -44,7 +46,7 @@ Curate 或其他参与者可以用 `comment_node` 在相关节点上留下 `purp
 
 一个父 Topic 的整棵子树至少有 8 条业务 Input 时，分别计算每个孩子在这棵树中的 Input、Note 和 Work 份额。某类材料的份额相差至少 25 个百分点，且按 Input 份额折算相差至少 2 条时，可以提示 Chief 核对归属。父节点的直属材料计入分母。Chief 按内容判断：跨分支的结论可留在父节点，多次催审也可能只对应一项 Work。一次最多给出 8 个孩子，相同的分布提示只派一次。
 
-同一轮材料分布检查也会给父节点附上最多 8 个可能冗余的子分组。子节点挂靠满两小时，没有来源 key、Address、直属业务 Input 或直属 Work，且孩子数至多为一或子树静默达到 `topic.idleMs` 时，可以触发这项复核。即使业务 Input 不足 8 条也适用。请求挂到父节点，以免待处理的请求本身阻止退出。保留现有工作窗口、指纹去重和退避。Chief 在 `aide:organize` 中决定是否[撤销分组](topic.md#撤销分组)。
+同一轮材料分布检查也会给父节点附上最多 8 个可能冗余的子分组。子节点挂靠满两小时，不承担 primary 职责，且没有 Address、直属业务 Input 或直属 Work，且孩子数至多为一或子树静默达到 `topic.idleMs` 时，可以触发这项复核。即使业务 Input 不足 8 条也适用。请求挂到父节点，以免待处理的请求本身阻止退出。保留现有工作窗口、指纹去重和退避。Chief 在 `aide:organize` 中决定是否[撤销分组](topic.md#撤销分组)。
 
 ### 工作量与时间窗口
 

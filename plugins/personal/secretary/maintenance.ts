@@ -21,7 +21,8 @@ async function thresholdCount(resources: ResourceReader, type: ResourceType, nam
   return { count, ids, truncated: !!token };
 }
 
-/** @spec Pressure facts are lower bounds; queries stop at threshold+1, and the agenda stops after eight affected Topics.
+/** @spec Source Topics count direct business Inputs so a busy, still-unsplit source can request organization.
+ * @spec Pressure facts are lower bounds; queries stop at threshold+1, and the agenda stops after eight affected Topics.
  * @why Complete counts and full material bodies are unnecessary to decide whether organization is due.
  * @link docs/personal/secretary.md#容量与维护请求
  * @case tests/topic-ownership.test.ts
@@ -32,7 +33,7 @@ export async function maintenanceAgenda(resources: ResourceReader, topics: reado
   for (const topic of topics) {
     if (topic.metadata.deletionTimestamp) continue;
     const uid = topic.metadata.uid, namespace = topic.metadata.namespace;
-    const inputs = await thresholdCount(resources, INPUT_TYPE, "unfiled", uid, policy.maxUnfiledInput, namespace);
+    const inputs = await thresholdCount(resources, INPUT_TYPE, topic.spec.topicKey ? "businessTopic" : "unfiled", uid, policy.maxUnfiledInput, namespace);
     let work = 0, workTruncated = false;
     const workIds: string[] = [];
     for (const type of DELEGATED_WORK_TYPES) {

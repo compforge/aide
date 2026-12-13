@@ -1,5 +1,4 @@
 import { commentTool, directoryTools } from "../../node/tools.ts";
-import { isDomainTopic } from "../../topic/boundary.ts";
 import { identityBackground } from "../../execution/agent/identity.ts";
 import { Background as RouteBackground } from "../background.ts";
 import type { PiConfig } from "../../../../src/host/harness/pi/config.ts";
@@ -33,7 +32,7 @@ export function routeSession(scope: ExecutionScope, config: PiConfig, store: Sto
       return route;
     };
     return createRouteAgent({ ...options, config, directory: [...directoryTools(store, "route", () => { active(); }), commentTool(store, active, "route")], owner: { ...ref, uid: ref.uid! }, background: identityBackground(persons, () => { active(); return new RouteBackground(store); }), port: {
-      input: (id, offset) => { const r = active(); return readRouteInput(store, r.status.execution!.id, id, offset); },
+      input: (id, offset, candidateOffset) => { const r = active(); return readRouteInput(store, r.status.execution!.id, id, offset, candidateOffset); },
       route: async (raw, toolCallId) => {
         const args = z.object({ inputId: z.string(), destination: z.union([z.object({ topicUid: z.string().min(1) }).strict(), z.literal("fallback")]), reason: z.string().min(1).max(4000) }).strict().parse(raw);
         const r = active();
@@ -49,7 +48,7 @@ export function routeSession(scope: ExecutionScope, config: PiConfig, store: Sto
           const uid = args.destination.topicUid;
           const page = await resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: 1, matchIndex: { name: "uid", value: uid } });
           const topic = page.items[0];
-          if (!topic || topic.metadata.deletionTimestamp || !isDomainTopic(topic)) throw new Error(`Domain Topic no longer exists: ${uid}`);
+          if (!topic || topic.metadata.deletionTimestamp) throw new Error(`Topic no longer exists: ${uid}`);
           destination = { name: topic.metadata.name, uid };
         }
         const receiver = await deliver(context, input, [destination], args.reason, agentCall(r.status, toolCallId), true);

@@ -65,7 +65,7 @@ export class Addresses {
   private renameGroupTopic(group: string, oldName: string, newName: string) {
     if (!this.resources.storage.findDefinition(this.resources.scope, TOPIC_TYPE)) return;
     const topic = this.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { namespace: "v1", limit: 1,
-      matchIndex: { name: "topicKey", value: group } }).items[0];
+      matchIndex: { name: "primaryKey", value: group } }).items[0];
     const parent = topic?.status.move?.parentRef;
     if (!topic || !parent || topic.spec.name !== initialTopicName(oldName)) return;
     const name = initialTopicName(newName);

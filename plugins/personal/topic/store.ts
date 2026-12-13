@@ -56,7 +56,7 @@ export class TopicStore {
     return topic && topic.metadata.uid === ref.uid && !topic.metadata.deletionTimestamp ? topic : undefined;
   }
   byKey(key: string): TopicResource | undefined {
-    return this.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE, { matchIndex: { name: "topicKey", value: key } })[0];
+    return this.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE, { matchIndex: { name: "primaryKey", value: key } })[0];
   }
   list(): Topic[] { return this.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE).filter((r) => !r.metadata.deletionTimestamp && !isRootTopic(r)).map((r) => this.project(r as TopicResource)); }
   get(id: string): Topic | undefined { const r = this.resource(id); return r && this.project(r); }

@@ -15,18 +15,22 @@ export type RoutingContext = Pick<PluginContext, "resources"> & { logger: Pick<P
 export type RoutingInput = Readonly<Resource<InputSpec, InputStatus>>;
 export const routed = (input: RoutingInput) => !!input.status.route?.completedAt;
 /** @spec A routing decision and the global assessment are one atomic fact. Repeated decisions never reopen a consumer. */
-export async function deliver(context: RoutingContext, original: RoutingInput, destinations: Destination[], reason: string, completedBy?: AgentCall, rootsOnly = false) {
+export async function deliver(context: RoutingContext, original: RoutingInput, destinations: Destination[], reason: string, completedBy?: AgentCall, agentDecision = false) {
   let inferNames = true;
   for (let n = 0; ; n++) {
     const input = await context.resources.get<InputSpec, InputStatus>({ ...INPUT_TYPE, ...original.metadata });
     if (!input || input.metadata.uid !== original.metadata.uid || input.metadata.deletionTimestamp) throw new Error("Input no longer exists");
-    if (rootsOnly && input.status.route?.executionId !== original.status.route?.executionId)
+    if (agentDecision && input.status.route?.executionId !== original.status.route?.executionId)
       throw new Error("Input has not been admitted to this Route execution");
     if (routed(input)) return input.status.route?.result?.topics[0];
     if (destinations.length !== 1) throw new Error("Route needs exactly one Topic destination");
     const topics = await Promise.all([...new Map(destinations.map(d => [d.uid, d])).values()].map(async d => {
       const c = await context.resources.get<TopicSpec, TopicStatus>({ ...TOPIC_TYPE, namespace: "v1", ...d });
-      if (!c || c.metadata.deletionTimestamp || (rootsOnly && !isDomainTopic(c) && !(isRootTopic(c) && isGateInput(input)))) throw new Error(`Topic no longer exists: ${d.uid}`);
+      if (!c || c.metadata.uid !== d.uid || c.metadata.deletionTimestamp ||
+        (agentDecision && !input.spec.topicKey && !isDomainTopic(c) && !(isRootTopic(c) && isGateInput(input))))
+        throw new Error(`Topic no longer exists: ${d.uid}`);
+      if (agentDecision && input.spec.topicKey && c.spec.topicKey !== input.spec.topicKey)
+        throw new Error(`Topic is outside this Input's routing candidates: ${d.uid}`);
       return c;
     }));
     const at = new Date().toISOString();

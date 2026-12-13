@@ -1,3 +1,5 @@
+import { notes } from "../note/query.ts";
+import { understandingVersion } from "./tree.ts";
 import { entersGate } from "../input/conversation.ts";
 import type { Input } from "../input/state.ts";
 import { isProcessingRoot, isRootTopic, isRootTopicRef } from "./boundary.ts";
@@ -37,6 +39,11 @@ export function guardTopicOrganization(current: TopicResource, context: Resource
     const topics = previous ? [previous] : [];
     if (current.status.move?.parentRef && !isRootTopicRef(current.status.move?.parentRef)) topics.push(requireTopic(current.status.move?.parentRef, context));
     const actor = requireOrganization(organization, context, topics);
+    if (!previous && organization.reviewedVersion) {
+      const parent = topics[0];
+      if (!parent || understandingVersion(parent, notes(context, parent.metadata.uid, "subject")) !== organization.reviewedVersion)
+        throw new Error("Topic understanding changed before split");
+    }
     if (previous?.metadata.uid === actor.metadata.uid) throw new Error("Only a descendant may move or become independent");
   }
   // A domain can be attached while active; its existing Chief drains naturally. Descendant handoff must be idle.

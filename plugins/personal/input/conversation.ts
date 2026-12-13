@@ -5,7 +5,7 @@ import { GATE_TOPIC_ID, type TopicResource } from "../topic/model.ts";
 import { inputClassification } from "../disclosure.ts";
 import { InputAttention, type InputSpec, type InputSubmission } from "./model.ts";
 
-/** @spec Only Web messages explicitly addressed to Gate enter it. A topicKey always selects its own Topic.
+/** @spec Only Web messages explicitly addressed to Gate enter it. A topicKey confines routing to its own source.
  * @link docs/personal/route.md
  * @case tests/gate.test.ts
  * @case tests/route.test.ts

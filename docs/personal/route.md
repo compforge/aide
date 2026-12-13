@@ -2,7 +2,7 @@
 
 ## 整体定位
 
-Route 为 Input 寻找一个相关 Topic。明确规则由 Reconcile 执行，其余提交给持续运行的 Route Agent；找不到合适领域时，Gate 单聊请求可由根承接，其余输入进入 [Default](topic.md#默认主题)。Default 不接受额外的无条件副本，也不承担基础设施故障兜底。
+Route 为 Input 寻找一个相关 Topic。明确规则由 Reconcile 执行，其余提交给持续运行的 Route Agent。同一来源内无法细分时回到 primary。没有来源 key 且找不到合适领域时，Gate 单聊请求可由根承接，其余输入进入 [Default](topic.md#默认主题)。Default 不接受额外的无条件副本，也不承担基础设施故障兜底。
 
 ```text
 Channel / Source → Input
@@ -38,9 +38,17 @@ agent 保存原生会话引用，execution 保存当前执行。待路由材料�
 
 `Route/global` 保存当前 execution 与原生 agent 会话引用，待路由事实由 Input 索引提供。默认 Controller 根据 Input 索引发现待路由事实，处理规则；具名 `agent` Controller 把其余输入交给持久 Route Agent。Reconcile 是确定性协调器，Agent 承担非确定性判断。
 
-“持续运行”指复用同一原生上下文，没有输入时可以空闲。空闲时通过 harness verb 的 prompt 启动；运行中，默认 Controller 先保存 Input 的 execution 接纳记录，再经同一个 verb 调用原生 followUp，immediate 则调用 steer。多条 Input 可以在同一 invocation 中分别通过 route_input 完成。明确拒绝才释放接纳记录，结果不确定时保留证据；当前大部分 immediate 带明确 topicKey 或 topicId，会先被规则直接分派。模型等待不阻塞默认 Controller 的规则处理。
+“持续运行”指复用同一原生上下文，没有输入时可以空闲。空闲时通过 harness verb 的 prompt 启动；运行中，默认 Controller 先保存 Input 的 execution 接纳记录，再经同一个 verb 调用原生 followUp，immediate 则调用 steer。多条 Input 可以在同一 invocation 中分别通过 route_input 完成。明确拒绝才释放接纳记录，结果不确定时保留证据；显式目标和未拆分的来源可以直接分派。模型等待不阻塞默认 Controller 的规则处理。
 
-带 `topicKey` 的 Input 直接进入对应的 Topic。Channel 与 Source 使用同一套匹配规则，复用可接纳的 Topic，找不到时创建独立 ID 的来源 Topic。来源地址不会自动成为默认回复地址。见 [Lark](../connector/lark-messages.md#topic-创建与归属)。
+Channel 与 Source 共用 `topicKey` 规则。先按 key 查找仍可接纳的 Topic，候选范围独立于当前父子关系。
+
+| 同 key 的候选数 | 处理方式 |
+| --- | --- |
+| 0 | 创建该来源的 primary 并投递 |
+| 1 | 直接投递，不调用模型 |
+| 多个 | Route Agent 读取本条 Input 的 `sourceCandidates`，比较名称、摘要和近期活动。可选中任意深度的同 key 节点，跨域后仍由当前所属领域的 Chief 办理 |
+
+证据不足或难以确定主旨时，`fallback` 选择该来源的 primary。模型正常结束却未提交选择，或路由发生不可重试的失败时，Reconcile 保留错误记录并交给 primary。可重试的执行故障仍走退避策略。来源地址不会自动成为默认回复地址。见 [Lark](../connector/lark-messages.md#topic-创建与归属)。
 
 没有 `topicKey` 时，Route 按以下规则确定归属。
 
@@ -63,8 +71,8 @@ Input 自身保护未完成的 route、assess、handle。全部完成后才进�
 | 工具 | 用途 |
 | --- | --- |
 | `ls_nodes`、`find_nodes`、`rg_nodes`、`tree_nodes`、`stat_node`、`read_node` | 在 /topics 中按名称、摘要和分支关系发现候选，读取目标的可投递性、近期活动、相关人物与多份摘要。Route 的 FS 只开放 Topic 目录及其可见摘要，Input 通过 read_input 读取。 |
-| `read_input({ inputId?, offset? })` | 按 ID 读取本次 execution 接纳的 Input；省略 ID 时分页列出本次已接纳且仍待路由的项，包括后续接纳的 steer 和 followUp |
-| `route_input({ inputId, destination, reason })` | 使用 `{ topicUid }` 指定领域，或使用 `"fallback"` 让后端选择 Gate 或 Default；回执中的 destination 为最终接收方的资源引用 |
+| `read_input({ inputId?, offset? })` | 按 ID 读取本次 execution 接纳的 Input；省略 ID 时分页列出本次已接纳且仍待路由的项，包括后续接纳的 steer 和 followUp。带 key 时按 `sourceCandidates.nextOffset` 传 `candidateOffset` 继续读取候选 |
+| `route_input({ inputId, destination, reason })` | 使用 `{ topicUid }` 指定同 key 候选或无 key 时的领域。`"fallback"` 按入口选择 primary、Gate 或 Default |
 
 `route_input` 仅提供给 Route。工具验证本次 execution 确实接纳了 Input，目标必须是现存 Topic UID。一次事务写入 `Input.status.topic`、`Input.status.route.result`、completedAt 和一条全局空 `assess`；status.initialTopic 固定首次接收方，status.topic 是唯一的当前归属，route.result 保存初次路由判断。沿 parentRef 找到负责办理的 Topic，Weave 归组不搬迁 Input，Chief 可以在树内细化归属；建立 assess 即完成路由，Chief 接纳另由 Topic Reconcile 竞争。目标版本检查与写入处于同一事务，删除或替换目标不能导致误投。
 
@@ -76,7 +84,7 @@ Route 读取当前 Topic 目录和 summary 来判断归属，Route 与 Chief 各
 
 ### Context View
 
-system 包含助理身份、归属约束与 Route 固定规则；user 背景包含 Me 身份认识和 候选 domain Topic，随后是本轮 Input。以下大纲展示动态背景与历史的关系。
+system 包含助理身份、归属约束与 Route 固定规则；user 背景包含 Me 身份认识和候选 domain Topic，随后是本轮 Input。以下大纲展示动态背景与历史的关系。
 
 #### 上下文组织与优化
 
@@ -110,15 +118,15 @@ Route 使用本资源目录下的 [Background](../../plugins/personal/route/back
 
 背景前缀在每次模型请求前从资源刷新，覆盖连续调用中的工具后续轮次、followUp 和 steer。内容不变时前缀不变；变化后替换旧材料，不在历史中反复追加快照。它不进入 transcript 或历史摘要，压缩和重启后重新从资源构建。`system.sections` 仍可用于固定系统结构，业务数据不因常驻而成为系统指令。机制见 [Pi 当前业务背景](../harness/pi.md#当前业务背景)。
 
-首屏读取 /topics 的一页目录，最多展示 20 个候选，预览预算约 16000 个 JSON 字符。每项带可直接打开的名称路径，摘要最多展示 2000 字符，人物和近期活动按页获取。候选不足时用 find_nodes 按名称查找，rg_nodes 按摘要搜索，tree_nodes 探索相关子分支。子 Topic 的活动可作为判断依据，提交目的地仍需是可路由的领域。route_input 按 UID 索引定位单个目标，并在事务中重新校验。
+首屏读取 /topics 的一页目录，最多展示 20 个候选，预览预算约 16000 个 JSON 字符。每项带可直接打开的名称路径，摘要最多展示 2000 字符，人物和近期活动按页获取。候选不足时用 find_nodes 按名称查找，rg_nodes 按摘要搜索，tree_nodes 探索相关子分支。无 key 时，子 Topic 的活动可作为判断依据，提交目的地仍需是可路由的领域。有 key 时以该 Input 的候选页为准。route_input 按 UID 索引定位单个目标，并在事务中重新校验。
 
-没有非 Default 候选时通过确定性规则分派。其它场景的优化重点是：是否反复读取未变的目录、是否遗漏候选变化、是否被旧 summary 误导，以及每条 Input 的模型调用、上下文 token、缓存表现和完成耗时。动态前缀会影响缓存，当前只保证结构和内容稳定，不承诺具体 provider 的缓存命中率。
+无 key 且没有非 Default 候选时通过确定性规则分派。其它场景的优化重点是：是否反复读取未变的目录、是否遗漏候选变化、是否被旧 summary 误导，以及每条 Input 的模型调用、上下文 token、缓存表现和完成耗时。动态前缀会影响缓存，当前只保证结构和内容稳定，不承诺具体 provider 的缓存命中率。
 
 ### 长期演进方向
 
 长期可以借鉴 Jev 的决策模型思路，为 Route 引入专门的 decision model：结合近期 Input、当前 Topic 状态、已确认的分派决定与用户纠正反馈，学习话题归属。历史分派是可修正的决策记录，不自动作为正确标签；模型效果应根据后续反馈验证。
 
-当前由持续复用上下文的 Route Agent 接收 followup，并通过 `route_input` 提交一个相关 Topic；判断没有合适归属时由 Default 承接。未来 decision model 可以辅助候选选择，或在判断足够明确时承接分派决策，沿用 `route_input` 的目标校验、原子分派和幂等确认契约。模型不能明确判断时仍交给 Route Agent；Default 表达没有合适归属的业务决定。此处记录演进方向，当前不引入训练、反馈采集或新的模型后端。
+当前由持续复用上下文的 Route Agent 接收 followup，并通过 `route_input` 提交一个相关 Topic；无法确定时沿用上述兜底规则。未来 decision model 可以辅助候选选择，或在判断足够明确时承接分派决策，沿用 `route_input` 的目标校验、原子分派和幂等确认契约。模型不能明确判断时仍交给 Route Agent；Default 表达没有合适归属的业务决定。此处记录演进方向，当前不引入训练、反馈采集或新的模型后端。
 
 ## 配置、实现与验证
 

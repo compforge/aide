@@ -14,7 +14,7 @@ import type { Destination } from "./model.ts";
 import { ensureSourceTopic } from "../topic/tree.ts";
 
 /**
- * @spec A topicKey selects or creates its Topic before mentions, explicit IDs or semantic routing.
+ * @spec A source key confines routing to its live candidates. Only a split source needs semantic selection.
  * @spec Without any live non-Default candidate, fallback is deterministic; explicit topic creation takes precedence.
  * @link docs/personal/route.md
  * @link docs/connector/lark-messages.md#topic-创建与归属
@@ -24,7 +24,11 @@ export async function routeByRules(context: RoutingContext, original: RoutingInp
   const input = (await context.resources.get<InputSpec, InputStatus>({ ...INPUT_TYPE, ...original.metadata }))!;
   if (routed(input)) return true;
   if (input.spec.topicKey) {
-    const topic = await ensureSourceTopic(context.resources, input.spec.topicKey, input.spec.text, input.spec.topicName);
+    const candidates = await context.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, {
+      matchIndex: { name: "topicKey", value: input.spec.topicKey }, limit: 2,
+    });
+    if (candidates.items.length > 1) return false;
+    const topic = candidates.items[0] ?? await ensureSourceTopic(context.resources, input.spec.topicKey, input.spec.text, input.spec.topicName);
     await deliver(context, input, [topic.metadata], "Source topic key");
     return true;
   }
@@ -78,6 +82,8 @@ export async function routeByRules(context: RoutingContext, original: RoutingInp
 
 /** @spec Unmatched inputs always have a durable fallback; an observed address is never adopted as its reply address. */
 export async function defaultDestination(context: RoutingContext, input?: RoutingInput): Promise<Destination> {
-  const topic = input && isGateInput(input) ? await ensureGateTopic(context.resources) : await ensureDefaultTopic(context.resources);
+  const topic = input?.spec.topicKey
+    ? await ensureSourceTopic(context.resources, input.spec.topicKey, input.spec.text, input.spec.topicName)
+    : input && isGateInput(input) ? await ensureGateTopic(context.resources) : await ensureDefaultTopic(context.resources);
   return { name: topic.metadata.name, uid: topic.metadata.uid };
 }

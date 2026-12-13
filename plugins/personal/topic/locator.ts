@@ -13,8 +13,7 @@ export interface TopicLocation {
 
 /**
  * @spec Adapters derive optional Topic location information from parsed facts without I/O or resource creation.
- * IDs and source keys are both exact selectors. Future variants may carry generalized or fuzzy features;
- * Route will interpret those features and decide the binding, rather than treating them as exact keys.
+ * An ID selects a Topic. A key selects a source whose Topics may require semantic routing.
  * Returning undefined leaves assignment to Route. Locators do not resolve roots or create Topics.
  * @link docs/personal/topic.md#topiclocator-能力
  */

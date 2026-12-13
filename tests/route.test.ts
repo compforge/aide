@@ -1,6 +1,11 @@
 import { newHarnessError } from "@compforge/aide-plugin";
 import { deliver } from "../plugins/personal/route/delivery.ts";
-import { routeByRules } from "../plugins/personal/route/rules.ts";
+import { ensureSourceTopic, understandingVersion } from "../plugins/personal/topic/tree.ts";
+import { splitTopic } from "../plugins/personal/topic/organize.ts";
+import { maintenanceAgenda } from "../plugins/personal/secretary/maintenance.ts";
+import { browseTopics } from "../plugins/personal/topic/browse.ts";
+import { sourceCandidates } from "../plugins/personal/background.ts";
+import { defaultDestination, routeByRules } from "../plugins/personal/route/rules.ts";
 import { larkAddress, webAddress } from "../src/channel/address.ts";
 import { nextInput } from "../plugins/personal/execution/input.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
@@ -119,6 +124,72 @@ test("Lark Source creates and reuses explicit topics without model routing or a 
   const pending = await aide.topics.submit("deleting", { origin: "source", originId: "personal.lark", topicKey, text: "wait" });
   await routeByRules(ctx, pending);
   assert.ok(aide.topics.inputStore.get("deleting")!.status.route?.completedAt);
+});
+
+test("A split source routes across domains, protects its primary and returns to direct routing after consolidation", async t => {
+  const { aide } = setup(t), ctx = context(aide), { resources } = ctx;
+  const key = "chat:library", fact = { ...source("Renewal policy"), topicKey: key };
+  const copies = await Promise.all(Array.from({ length: 4 }, () => ensureSourceTopic(resources, key, "Readers")));
+  const primary = copies[0]!;
+  assert.ok(copies.every(t => t.metadata.uid === primary.metadata.uid && t.spec.primary));
+  for (const id of ["book", "periodical"]) assert.equal(await routeByRules(ctx, await aide.topics.submit(id, fact)), true);
+  const agenda = await maintenanceAgenda(resources, [primary], { maxUnfiledInput: 1 });
+  assert.equal(agenda.topics[0]?.inputs, 2);
+  const actor = await resources.patchStatus(aide.topics.byKey(key)!, { execution: { id: "organize", startedAt: new Date().toISOString() } });
+  const args = { uid: primary.metadata.uid, version: understandingVersion(actor), name: "Periodicals", reason: "Distinct lending rules" };
+  await assert.rejects(splitTopic(resources, actor, { ...args, version: "stale" }), /understanding changed/);
+  const splits = await Promise.allSettled([splitTopic(resources, actor, args), splitTopic(resources, actor, args)]);
+  const created = splits.flatMap(s => s.status === "fulfilled" ? [s.value] : []);
+  assert.equal(created.length, 1, "concurrent requests cannot create duplicate siblings");
+  const child = created[0]!;
+  assert.equal(child.spec.primary, false);
+  assert.equal(child.spec.topicKey, key);
+  assert.equal(browseTopics(aide.topics).items.find(t => t.uid === primary.metadata.uid)?.primary, true);
+  assert.equal(browseTopics(aide.topics, { parentId: primary.spec.id }).items.find(t => t.uid === child.metadata.uid)?.primary, false);
+  assert.equal(child.status.move!.parentRef.uid, primary.metadata.uid);
+  await assert.rejects(resources.replace(child, { ...child.spec, primary: true }, child.status), /identity is immutable/);
+  const other = await ensureSourceTopic(resources, "chat:other", "Catalog");
+  await assert.rejects(splitTopic(resources, actor, { ...args, uid: other.metadata.uid }), /outside this domain/);
+  await assert.rejects(resources.create(TOPIC_TYPE, { name: "orphan", spec: { id: "orphan", topicKey: "new", primary: false,
+    parentRef: resourceRef(other) }, status: { receipts: [] } }), /inherit/);
+  await resources.patchStatus(aide.topics.byKey(key)!, { execution: null });
+  const moved = await resources.replace(child, child.spec, { ...child.status, move: { parentRef: resourceRef(other) } });
+  await assert.rejects(resources.delete(TOPIC_TYPE, primary.metadata.name), /routing candidates/);
+  const options = sourceCandidates(aide.personal.store, key, 0);
+  assert.deepEqual(options.items.map(c => c.uid).sort(), [primary.metadata.uid, child.metadata.uid].sort());
+  assert.equal(options.items.find(c => c.primary)?.uid, primary.metadata.uid);
+  const pending = await aide.topics.submit("question", fact);
+  assert.equal(await routeByRules(ctx, pending), false);
+  await assert.rejects(deliver(ctx, pending, [other.metadata], "Wrong source", undefined, true), /outside/);
+  assert.equal((await defaultDestination(ctx, pending)).uid, primary.metadata.uid);
+  const { dissolveTopicTool } = await import("../plugins/personal/topic/dissolve.ts");
+  const owner = await resources.patchStatus(other, { execution: { id: "merge", startedAt: new Date().toISOString() } });
+  await dissolveTopicTool(aide.personal.store, () => owner).execute("merge", {
+    uid: moved.metadata.uid, version: understandingVersion(moved), reason: "No independent material remains",
+  });
+  await assert.rejects(deliver(ctx, pending, [moved.metadata], "Expired", undefined, true), /no longer exists/);
+  assert.equal(await routeByRules(ctx, pending), true);
+  assert.equal(aide.topics.inputStore.get("question")!.status.topic?.uid, primary.metadata.uid);
+});
+
+test("A completed Route turn without a decision falls back once to the source primary", async t => {
+  let calls = 0;
+  const { aide } = setup(t, {
+    async route() { calls++; return JSON.stringify({ decisions: [] }); },
+    async execute() { throw new Error("No Work"); },
+  });
+  const { resources } = context(aide);
+  const key = "chat:club", primary = await ensureSourceTopic(resources, key, "Club");
+  await resources.create(TOPIC_TYPE, { name: "meetups", spec: { id: "meetups", topicKey: key, primary: false,
+    parentRef: resourceRef(primary) }, status: { receipts: [] } });
+  await aide.start();
+  await aide.topics.submit("no-choice", { ...source("Next time?"), topicKey: key });
+  await aide.settled();
+  const { status } = aide.topics.inputStore.get("no-choice")!;
+  assert.equal(status.topic?.uid, primary.metadata.uid);
+  assert.equal(status.route?.result?.topics.length, 1);
+  assert.ok(status.route?.lastError);
+  assert.equal(calls, 1);
 });
 
 test("semantic routing selects one Topic, fallback goes only to Default, and finished inputs leave the global queue", async t => {

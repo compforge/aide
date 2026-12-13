@@ -3,7 +3,7 @@ import { digest } from "../identity.ts";
 import { InputAttention } from "../input/model.ts";
 import type { TopicPolicy } from "../topic/config.ts";
 import { topicMaterialCounts, type TopicMaterialCounts } from "../topic/material-counts.ts";
-import type { TopicResource } from "../topic/model.ts";
+import { isPrimaryTopic, type TopicResource } from "../topic/model.ts";
 import type { InternalCandidate } from "./candidate.ts";
 import { tryCreateMaintenanceInput } from "./input.ts";
 
@@ -54,7 +54,7 @@ export async function distributionCandidates(context: PluginContext, topics: rea
     const groupings: NonNullable<DistributionFacts["groupings"]> = [];
     for (const child of siblings) {
       const group = byUid.get(child.uid)!;
-      if (group.spec.topicKey || group.spec.address || child.directInputCount || child.directWorkCount
+      if (isPrimaryTopic(group) || group.spec.address || child.directInputCount || child.directWorkCount
         || now - Date.parse(group.status.move?.since ?? group.metadata.creationTimestamp) < 2 * 3600_000) continue;
       const nested = children.get(child.uid);
       const childCount = nested?.length ?? 0;

@@ -16,7 +16,7 @@ import { isInternalInput } from "../../input/model.ts";
 import { contentVersion } from "../../context-write.ts";
 import { notes } from "../../note/query.ts";
 import { topicPersons } from "../../topic/persons.ts";
-import { moveMaterial, moveTopicWithinDomain } from "../../topic/organize.ts";
+import { moveMaterial, moveTopicWithinDomain, splitTopic } from "../../topic/organize.ts";
 import type { Logger } from "pino";
 import { Type, type TSchema } from "typebox";
 import type { InputOrigin } from "../../input/model.ts";
@@ -49,6 +49,11 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
         return result({ uid: updated.metadata.uid, eligibleWhenSafe: true });
       } }),
     { ...dissolveTopicTool(store, active, log), inputOrigins: ["aide:organize"] },
+    tool({ name: "split_topic", inputOrigins: ["aide:organize"], label: "Split a Topic",
+      description: "Create one child for a distinct, recurring subject. Supply the parent's uid and understandingVersion from read_topic. The child inherits the source key as a routing candidate. File the relevant material separately.",
+      parameters: Type.Object({ uid: Type.String(), version: Type.String({ minLength: 1 }), name: Type.String({ minLength: 1, maxLength: 200 }),
+        reason: Type.String({ minLength: 1, maxLength: 2000 }) }, { additionalProperties: false }),
+      async execute(_id, args) { return report(await splitTopic(store.client, active(), args)); } }),
     tool({ name: "move_topic", inputOrigins: ["aide:organize"], label: "Move a Topic within this domain",
       description: "Move a child Topic to another parent in this domain. Read the child with read_node and supply its contentVersion. The subtree and its materials move together.",
       parameters: Type.Object({ uid: Type.String(), parentUid: Type.String(), version: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }) }),
