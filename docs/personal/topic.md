@@ -39,7 +39,7 @@ Topic 可以按业务需要不断细分。为了控制独立会话和唤醒成�
 
 | 位置 | 职责 | 处理者 |
 | --- | --- | --- |
-| Gate，唯一无父节点的根 | Me 与 Aide 的全局对话、跨域查询和交办、全局 Routine | root Chief |
+| Gate，唯一无父节点的根 | Me 与 Aide 的全局对话、按指令调整主题树、跨域查询和交办、全局 Routine | root Chief |
 | 普通 domain，Gate 的直属孩子 | 理解本领域并处理整棵子树的材料和工作 | 该领域的 domain Chief |
 | Default，固定在 Gate 下的特殊 domain | 接收缺少合适领域的输入，托管零散的独立业务 | Default 的 domain Chief |
 | 更深的 Topic | 保留局部证据、认识和工作 | 所属 domain Chief |
@@ -98,13 +98,27 @@ Chief 可以在本域内为逐渐独立的事项创建子题。Weave 可以为�
 | 改变的关系 | 谁来调整 | 保留什么 |
 | --- | --- | --- |
 | 材料挂到 Topic | Route 确定 Input 初始去向，Chief Organize 整理域内 Input、Note 和 Work | 材料身份、来源和已有回执 |
-| Topic 挂到 Topic | Chief Organize 调整域内子题，Weave 负责跨域迁移、聚合和提升 | 被移动节点的 UID、来源 key、子树和材料的直接归属 |
+| Topic 挂到 Topic | Gate 执行 Me 的明确指令。自主整理时，Chief Organize 调整域内子题，Weave 负责跨域迁移、聚合和提升 | 被移动节点的 UID、来源 key、子树和材料的直接归属 |
 
 假设归组前，读者交流群还是独立 domain，它的 Chief 创建了一个 Task。归组后，原 Task 和群消息仍在该子题。下一条带同一 key 的 Input 也到这里，由社区图书馆的 Chief 接手。它能查看原 Task，无需重建。原始地址、回复坐标与 [Output 投递](output.md) 保持独立。
 
 组织变更在事务中检查执行归属、版本、祖先链和环。移动普通子树时要核验子树内在途办理和工作。独立领域被挂到其他节点下时，旧 Chief 的已有执行可以自然收尾，随后由新领域接手。未领取 Input 的负责人随结构变化重新分派，已领取或完成的回执保留实际办理事实，避免重复消费。[域内整理](../../plugins/personal/topic/organize.ts) · [交接校验](../../plugins/personal/topic/organization.ts) · [Input 分派](input.md#挂载分派与执行)
 
 先判断共同理解的价值，再考虑近期负载、独立处理收益和调整成本。相关性分档、挂靠复核、领域预算与具体操作见 [Weave](weave.md)。
+
+### 按 Me 的指令调整主题树
+
+Me 可以在 Web Gate 直接说明要移动的 Topic 和目标位置。普通消息由 Route 判断意图，开头写 `@Gate` 可直接交给根上的 Chief。Gate 在自己的会话和工具范围内执行，复用 Chief Harness。明确的调树指令无需等待 Organize 或 Weave 复核。
+
+| Me 指定的目标 | Gate 执行的操作 |
+| --- | --- |
+| 已有 Topic | 将选中的子树直接挂到目标下，允许域内和跨域移动 |
+| 根节点 Gate | 将选中的子树分别提升为独立领域 |
+| 根下新建一个共同父题 | 将 2 至 8 棵子树一起挂到新领域下。可指定名称，也可由 Gate 根据共同职责命名。新领域的 Summary 由接手的 Chief 维护 |
+
+Gate 用 `read_topic` 将 Web 的 `topicId` 解析为资源 UID。按代码仓定位时，`find_repository_topics` 从 [Forge 来源标识](../connector/forge.md) 查仓库名或完整路径，保留原 Forge 和路径供核对。改名和换父都不改变这一标识。同名候选无法区分时先向 Me 澄清。
+
+Gate 根据当前原话区分询问、建议与执行指令。工具限定本次投递的原始 Web Input，写入事务重查 Gate 执行、Input 归属和节点版本。历史消息和评论只能提供参考。每次 `group_topics` 最多处理 8 棵子树，Gate 和 Default 的位置固定。所有挂靠一起提交，失败时清理本次新建的空父题。成功回执列出原父节点、是否移动和目标链接。`status.organization.gateInputUid` 记录授权来源。调整后的关系仍参与后续自主整理。[Gate 工具](../../plugins/personal/topic/root-world.ts) · [共享挂靠逻辑](../../plugins/personal/topic/group.ts)
 
 ## 生命周期
 
@@ -146,6 +160,7 @@ Input 单独用 `status.initialTopic` 和 `status.topic` 保存首次和当前�
 
 ## 验收
 
+- 验证 Gate 按 ID 归组、按仓库定位、拒绝过期授权和批量移动回滚。[Gate](../../tests/gate.test.ts) · [Route 与 Chief 回放](../../tests/pi-agent.test.ts)
 - 从来源进入并定位当前 Chief，检查嵌套子树和换父后的接手情况。[接纳](../../tests/topic-intake.test.ts) · [树与范围](../../tests/topic-tree.test.ts) · [归属与并发](../../tests/topic-ownership.test.ts)
 - 验证来源身份、Default 托管与流出、已有工作保持归属、已完成消息不会重放。[默认主题](../../tests/default-topic.test.ts) · [Weave 场景](../../tests/weave.test.ts)
 - 验证重启后继续协调、知识释放后又有新证据、撤销受阻时整笔回滚。[知识维护](../../tests/note-knowledge.test.ts) · [删除保护](../../tests/topic-delete.test.ts) · [真实效果评估](weave.md#效果验证)

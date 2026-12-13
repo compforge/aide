@@ -2,7 +2,7 @@
 
 ## 整体定位
 
-Chief 在根 Topic Gate 和直属 domain 上执行。根的 World 提供跨域查询、交办和全局 Routine 管理。在 domain 中，Chief 处理 Input／Batch，结合上下文快速判断，当轮能处理的问题直接回答或调用工具完成；需要独立推进、等待和跟踪的事情，优先关联已有 [Work](work.md)，再按目标、周期职责或持续跟进的需要选择 Task、Routine 或 Ongoing。分流依据是是否需要独立的工作生命周期，复杂度只是参考，调用工具不必先创建工作。
+Chief 在根 Topic Gate 和直属 domain 上执行。根的 World 提供跨域查询、交办、全局 Routine 管理和[按 Me 的指令调整主题树](topic.md#按-me-的指令调整主题树)的工具。在 domain 中，Chief 处理 Input／Batch，结合上下文快速判断，当轮能处理的问题直接回答或调用工具完成；需要独立推进、等待和跟踪的事情，优先关联已有 [Work](work.md)，再按目标、周期职责或持续跟进的需要选择 Task、Routine 或 Ongoing。分流依据是是否需要独立的工作生命周期，复杂度只是参考，调用工具不必先创建工作。
 
 Route 将用户消息或外部观察归入话题后，Chief 结合话题中的 Work 判断下一步；Secretary 根据处理事实与压力准备回顾等维护 Input。输入分配到 Topic、Task 或 Routine，本质是让一件事进入能解释它、承接它的上下文，具体模型见 [Personal 的主动性与上下文](README.md#主动性与上下文)。Chief 可直接处理、创建或删除工作，或通过 `append_input` 向已有 Work 交接输入；Work Reconcile 决定如何改变状态与推进。需要用户决定时询问，没有值得打扰的新情况时保持安静。Chief 的判断质量，尤其是提示词、上下文组织与记忆机制，是 Personal Agent 的持续优化重点。
 

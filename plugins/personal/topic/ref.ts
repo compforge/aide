@@ -5,5 +5,5 @@ export const ResourceRefSchema = z.object({ apiVersion: z.literal("aide.dev/v1al
 export const ParentRationaleSchema = z.string().trim().min(1).max(2000);
 
 export const OrganizationSchema = z.object({ at: z.string().datetime(), reason: z.string().min(1).max(2000), actorUid: z.string(), executionId: z.string().min(1).optional(),
-  reviewedVersion: z.string().optional(), fromUid: z.string().optional(), toUid: z.string().optional() }).strict();
+  gateInputUid: z.string().min(1).optional(), reviewedVersion: z.string().optional(), fromUid: z.string().optional(), toUid: z.string().optional() }).strict();
 export type Organization = z.infer<typeof OrganizationSchema>;

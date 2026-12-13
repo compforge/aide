@@ -190,6 +190,50 @@ function messageText(content: unknown): string {
   return typeof content === "string" ? content : (content as Array<{ text?: string }>).map(p => p.text ?? "").join("\n");
 }
 
+/** @case A natural-language tree request stays at Gate even when both referenced Topics are domains. */
+test("Route keeps a tree instruction in Gate and the root Chief groups two Web IDs", { timeout: 30_000 }, async t => {
+  let aide: Aide, step = 0, inputId = "";
+  const topics: { uid: string; version: string }[] = [];
+  const fixture = await setup(t, request => {
+    const tools = (request.tools as Array<{ function: { name: string } }>).map(t => t.function.name);
+    const messages = request.messages as Array<{ role: string; content: unknown }>;
+    if (tools.includes("route_input")) {
+      const pending = aide.topics.inputStore.query("routePending", "pending")[0];
+      if (!pending) return { text: "Routed" };
+      assert.match(JSON.stringify(messages), /Topic tree/);
+      inputId = pending.metadata.name;
+      return { tool: "route_input", args: { inputId, destination: "fallback", reason: "Me requested a tree change" } };
+    }
+    assert.ok(tools.includes("group_topics"));
+    assert.ok(!tools.includes("upsert_note"));
+    if (step++ === 0) return { tool: "read_topic", args: { topicId: "catalog" } };
+    const view = JSON.parse(messageText(messages.at(-1)!.content));
+    if (step === 4) {
+      assert.equal(view.name, "Library");
+      return { text: "Grouped under Library" };
+    }
+    topics.push({ uid: view.uid, version: view.understandingVersion });
+    if (step === 2) return { tool: "read_topic", args: { topicId: "loans" } };
+    return { tool: "group_topics", args: { inputId, topics, parent: { newDomain: "Library" }, reason: "Shared library administration" } };
+  });
+  const { ConfigSchema } = await import("../src/config.ts");
+  aide = new Aide(join(fixture.config.cwd, "tree"), { cwd: fixture.config.cwd, timezone: "UTC",
+    config: ConfigSchema.parse({ plugins: { personal: { weave: { enabled: false } } } }),
+    defaultHarnessConfig: { id: "default", harness: "pi" },
+    createAdapter: (target, ports) => createHarnessAdapter(target, { ...ports, targetConfig: { harness: target.harness },
+      ...(target.harness === "route" ? { routeSession: aide.routeSession(ports.scope, fixture.config.config) } : {}),
+      ...(target.harness === "chief" ? { chiefSession: aide.chiefSession(ports.scope, fixture.config.config) } : {}) }) }, pino({ level: "silent" }));
+  t.after(() => aide.close());
+  await aide.topics.ensure("catalog");
+  await aide.topics.ensure("loans");
+  await aide.receive(fixtureIncoming({ channelId: "web", topicId: "gate", id: "group", text: "把 topicId=catalog 和 topicId=loans 挂到根下新建的 Library 里" }));
+  await aide.settled();
+  const parent = aide.topics.resource("catalog")!.status.move!.parentRef;
+  assert.equal(aide.topics.byRef(parent)?.spec.name, "Library");
+  assert.equal(aide.topics.resource("loans")!.status.move!.parentRef.uid, parent.uid);
+  assert.ok(aide.outputs().some(o => o.text.includes("Grouped under Library")));
+});
+
 /** @case Route assigns ordinary Gate messages to a Chief, which receives both original Inputs and replies in place. */
 test("Route continues a Chief's clone in Gate and returns the verified commit", { timeout: 30_000 }, async t => {
   let aide: Aide, rootUid = "", phase = 0, routeStep = 0, chiefStep = 0, clones = 0, expected = "";
@@ -202,6 +246,7 @@ test("Route continues a Chief's clone in Gate and returns the verified commit", 
       if (phase) assert.ok(JSON.stringify(request.messages).includes("Repository destination?"), "Route can resolve the Chief's question");
       return { tool: "route_input", args: { inputId: pending.metadata.name, destination: { topicUid: rootUid }, reason: "Repository belongs to AS" } };
     }
+    assert.ok(!tools.includes("group_topics"));
     assert.ok(tools.includes("bash"), "Only the responsible Chief executes the request");
     if (!phase) return { text: "Repository destination?" };
     if (phase === 2) return { text: "" };
