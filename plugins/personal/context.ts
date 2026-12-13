@@ -31,4 +31,24 @@ export const ContextFields = {
 };
 /** @spec Long-lived, infrequently changing summary and recent matter Notes are maintained independently. */
 export interface ResourceContext { summaryDemandSeen?: string; summaryReviewedAt?: string; lastRetiredSummaryUid?: string; summaryRevision?: string; contextWriter?: NoteStatus["writer"] }
+
+/** @spec Only Topic groups need placement. An earlier placement receipt cannot acknowledge profile consolidation.
+ * @link docs/personal/secretary.md#摘要复核
+ * @case tests/note-knowledge.test.ts
+ */
+export function summaryDemand(kind: string, revision: string) {
+  const multiple = revision.startsWith("group-");
+  const placement = multiple && kind === "Topic";
+  return {
+    origin: placement ? "aide:organize" : "aide:summary",
+    trigger: multiple ? "multiple_summaries" : "oversized_summary",
+    key: multiple && !placement ? `summary:${revision}` : revision,
+  } as const;
+}
+
+export function pendingSummaryGroup(owner: { kind: string; status: ResourceContext }) {
+  const { summaryRevision, summaryDemandSeen } = owner.status;
+  return summaryRevision?.startsWith("group-") && summaryDemandSeen !== summaryDemand(owner.kind, summaryRevision).key;
+}
+
 export interface ContextView extends ResourceContext { summaryNotes?: import("./note/model.ts").NoteReference[]; summary: string; summaryUid?: string; summaryNote?: import("./note/model.ts").NoteReference; recent: Note[] }

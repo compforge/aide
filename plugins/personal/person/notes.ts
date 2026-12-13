@@ -8,6 +8,6 @@ export function browsePersonNotes(resources: PluginResourceStore, id: string, ui
   return resources.storage.transaction(() => {
     const person = resources.find<Person, PersonStatus>(PERSON_TYPE, id, "v1");
     if (!person || person.metadata.deletionTimestamp || person.metadata.uid !== uid) return;
-    return browseNotePage(resources.storage, uid, "people", query);
+    return browseNotePage(resources.storage, uid, "subject", query);
   });
 }

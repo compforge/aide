@@ -2,7 +2,7 @@ import { upsertTopicNote } from "../plugins/personal/topic/state.ts";
 import { collectResources } from "./fixtures/resource-gc.ts";
 import { webAddress } from "../src/channel/address.ts";
 import { ADDRESS_TYPE } from "../plugins/personal/address/model.ts";
-import { seedNotes } from "./fixtures/notes.ts";
+import { seedNotes, seedPersonNotes } from "./fixtures/notes.ts";
 import { contentVersion } from "../plugins/personal/context-write.ts";
 import { readNotes } from "../plugins/personal/note/query.ts";
 import assert from "node:assert/strict";
@@ -205,7 +205,7 @@ test("Web merge validates reviewed versions, finalizes the source and tolerates 
 });
 
 /** @case Person records paginate past the recent budget, isolate people by UID and reject stale cursors. */
-test("Web pages full related Notes newest first without persisting Person recent", async t => {
+test("Web pages directly owned Person Notes newest first without persisting Person recent", async t => {
   const f = await setup(t), server = httpChannel(f.aide, log);
   server.listen(0, "127.0.0.1"); await once(server, "listening");
   t.after(() => { server.closeAllConnections(); server.close(); });
@@ -215,8 +215,9 @@ test("Web pages full related Notes newest first without persisting Person recent
   const client = f.aide.runtime.plugins.resourceClient("personal");
   const entries = Array.from({ length: 45 }, (_, i) => ({ id: `record-${i}`, text: `Record ${i}: ${"完整内容".repeat(200)}`,
     updatedAt: new Date(Date.UTC(2026, 9, 1, 0, i)).toISOString() }));
-  await seedNotes(client, person, entries);
-  await seedNotes(client, other, [{ id: "unrelated", text: "Other person's record" }]);
+  await seedPersonNotes(client, person, entries);
+  await seedNotes(client, person, [{ id: "linked", text: "Only mentioned on a Topic" }]);
+  await seedPersonNotes(client, other, [{ id: "unrelated", text: "Other person's record" }]);
   const query = new URLSearchParams({ id: person.metadata.name, uid: person.metadata.uid });
   const read = (cursor?: string) => fetch(base + '/persons/notes?' + new URLSearchParams({ ...Object.fromEntries(query), ...(cursor ? { continue: cursor } : {}) }));
   const first = await (await read()).json() as Awaited<ReturnType<Persons["notes"]>>;
@@ -229,7 +230,7 @@ test("Web pages full related Notes newest first without persisting Person recent
   assert.equal("recent" in (await f.aide.persons.read(person.metadata.name, person.metadata.uid)).status, false);
   assert.equal((await fetch(base + '/persons/notes?' + new URLSearchParams({ id: person.metadata.name, uid: 'old-incarnation' }))).status, 404);
   assert.equal((await fetch(base + '/persons/notes?' + new URLSearchParams({ id: other.metadata.name, uid: other.metadata.uid, continue: first.continue! }))).status, 400);
-  await seedNotes(client, person, [{ id: 'new', text: 'A new record' }]);
+  await seedPersonNotes(client, person, [{ id: 'new', text: 'A new record' }]);
   assert.equal((await read(first.continue)).status, 410);
   assert.equal((await read()).status, 200);
 });

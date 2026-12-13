@@ -6,8 +6,16 @@ import { TOPIC_TYPE } from "../../plugins/personal/topic/model.ts";
 import { NOTE_TYPE, SubjectSchema, type NoteSpec } from "../../plugins/personal/note/model.ts";
 import { addressRef } from "../../plugins/personal/address/model.ts";
 import type { AddressResource } from "../../plugins/personal/address/model.ts";
-import type { PersonRef } from "../../plugins/personal/person/model.ts";
-export async function seedNotes(resources: ResourceClient, subject: Resource<unknown, unknown>, entries: readonly { id: string; text: string; createdAt?: string; updatedAt?: string; people?: PersonRef[]; nature?: NoteSpec["nature"] }[]) {
+import type { PersonRef, PersonResource } from "../../plugins/personal/person/model.ts";
+type NoteSeed = { id: string; text: string; createdAt?: string; updatedAt?: string; people?: PersonRef[]; nature?: NoteSpec["nature"] };
+
+export async function seedPersonNotes(resources: ResourceClient, person: PersonResource, entries: readonly NoteSeed[]) {
+  for (const entry of entries) await resources.create(NOTE_TYPE, { name: `${person.metadata.uid}-${entry.id}`,
+    spec: { parentRef: resourceRef(person), text: entry.text, nature: entry.nature ?? "semantic", people: entry.people ?? [] },
+    status: { updatedAt: entry.updatedAt ?? new Date().toISOString() } });
+}
+
+export async function seedNotes(resources: ResourceClient, subject: Resource<unknown, unknown>, entries: readonly NoteSeed[]) {
   let target = subject;
   if (["Person", "Address"].includes(subject.kind)) target = await resources.get({ ...TOPIC_TYPE, namespace: "v1", name: "note-fixture" })
     ?? await resources.create(TOPIC_TYPE, { name: "note-fixture", spec: { id: "note-fixture", parentRef: resourceRef(await ensureGateTopic(resources)) }, status: {} });

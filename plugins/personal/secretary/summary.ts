@@ -3,7 +3,8 @@ import { inWorkWindow } from "../topic/activity.ts";
 import { isResourceVersionConflict, type PluginContext, type ResourceCommit, type ResourceReader } from "@compforge/aide-plugin";
 import { ADDRESS_TYPE } from "../address/model.ts";
 import { PERSON_TYPE } from "../person/model.ts";
-import { NOTE_TYPE } from "../note/model.ts";
+import { pendingSummaryGroup } from "../context.ts";
+import { NOTE_TYPE, SUMMARY_SPLIT_CHARS } from "../note/model.ts";
 import type { SummaryResource } from "../note/summary.ts";
 import { SummaryOwnerSchema } from "../input/review.ts";
 import { InputAttention, INPUT_TYPE, type InputSpec, type InputStatus } from "../input/model.ts";
@@ -19,7 +20,7 @@ import { readProcessingScope } from "../topic/scope.ts";
 const interval = 15 * 60_000;
 const reviewQuestions = {
   Topic: "What does this Topic keep discussing? Identify the product, system or other subject behind a channel or session, its purpose, how its parts relate and any sustained shift in focus. Consider scope, constraints, decisions and reusable conclusions, including open questions that change future decisions. For example, a library allows 14-day renewals for books but has separate rules for periodicals. Check the item type before advising a reader. Read the Topic in its current tree and leave child-specific details with the child.",
-  Person: "What would help someone in another domain collaborate with this person, including Me? Consider responsibilities, expertise, lasting interests, relationships, expressed views, preferences and when they apply. For example, a reviewer prefers a design draft before architectural discussions. Read their profile and Notes associated through people across Topics. Distinguish their statements from others' accounts and one-off assignments from continuing roles.",
+  Person: "What would help someone in another domain collaborate with this person, including Me? Consider responsibilities, expertise, lasting interests, relationships, expressed views, preferences and when they apply. For example, a reviewer prefers a design draft before architectural discussions. Read their profile, their own Notes via list_notes with subject set to the Person UID, and relevant evidence associated through people across Topics. Distinguish their statements from others' accounts and one-off assignments from continuing roles.",
   Address: "When is this place suitable for a conversation? Consider recurring subjects, changes in purpose, audience and communication conventions. For example, a launch group now handles support and expects a request ID and time range. Read the Address and Notes associated through addresses. A single discussion rarely establishes a convention. Observed participants reveal only part of the audience and grant no disclosure authority.",
   Default: "Which independent subjects need attention here? Consider recurring support needs, changes in activity that may warrant a dedicated domain and practices that transfer across subjects. For example, occasional device questions now include recurring fleet maintenance. Keep each child's business knowledge with that child. Sharing a Chief implies no common business.",
 };
@@ -27,7 +28,17 @@ const reviewQuestions = {
 /** @link docs/personal/note.md#作为-summary-的-note */
 export function summaryGuidance(target: ReturnType<typeof SummaryOwnerSchema.parse>, chief: TopicResource) {
   const kind = chief.spec.default && target.uid === chief.metadata.uid ? "Default" : target.kind;
-  return "These are optional prompts. Include only supported insights useful in a new situation. Skip gaps and never copy examples as facts. " + reviewQuestions[kind];
+  const guidance = "These are optional prompts. Include only supported insights useful in a new situation. Skip gaps and never copy examples as facts. " + reviewQuestions[kind];
+  if (target.kind === "Topic") return guidance;
+  return [
+    guidance,
+    `Aim for one Summary of at most ${SUMMARY_SPLIT_CHARS} characters. Keep essential context even if longer. Read all parts together and merge overlapping insights across domains.`,
+    target.kind === "Person"
+      ? "For personal details worth keeping on demand, use split_note with nature and omit subject to keep ordinary Notes under this Person. Specify a Topic only for details about that Topic."
+      : "Keep local details in ordinary Notes linked through addresses. Use split_note with nature and a suitable Topic in this domain.",
+    "Reuse existing evidence. Check inherited associations and keep the detail in place if extraction would widen disclosure.",
+    "When consolidating multiple parts, update one with upsert_note by ID and version. Verify the saved result before using retire_note on redundant parts. Keep separate parts if merging would change disclosure or lose evidence.",
+  ].join(" ");
 }
 
 async function oldestWithNotes(reader: ResourceReader, type: typeof TOPIC_TYPE | typeof PERSON_TYPE | typeof ADDRESS_TYPE,
@@ -42,7 +53,7 @@ async function oldestWithNotes(reader: ResourceReader, type: typeof TOPIC_TYPE |
       : await participatingProfiles(reader, activeTopics, page.items.map(o => o.metadata.uid));
     for (const owner of page.items) {
       if (!eligible.has(owner.metadata.uid)) continue;
-      if (owner.status.summaryRevision?.startsWith("group-") && owner.status.summaryDemandSeen !== owner.status.summaryRevision) continue;
+      if (pendingSummaryGroup(owner)) continue;
       if (owner.status.summaryRevision) return owner;
       for (const name of new Set(["recentSubject", association])) {
         const notes = await reader.page(NOTE_TYPE, { matchIndex: { name, value: owner.metadata.uid }, limit: 1 });
@@ -65,7 +76,7 @@ async function suggestedOwner(reader: ResourceReader, topics: TopicResource[], n
       if (!eligible.has(ref.uid)) continue;
       const owner = await reader.get<unknown, SummaryResource["status"] & { retiring?: unknown }>(ref);
       if (!owner || owner.metadata.uid !== ref.uid || owner.metadata.deletionTimestamp || owner.status.retiring) continue;
-      if (owner.status.summaryRevision?.startsWith("group-") && owner.status.summaryDemandSeen !== owner.status.summaryRevision) continue;
+      if (pendingSummaryGroup(owner)) continue;
       const pressure = commentPressure(thread.status.items, owner.status.summaryReviewedAt, "summary", now);
       if (pressure) candidates.push({ owner, pressure, high: concentrated(pressure, now, interval) || now - Date.parse(pressure.since) >= 2 * interval });
     }

@@ -26,7 +26,7 @@ import { fakeOptions } from "./fake-harness.ts";
 import { TOPIC_TYPE, type TopicSpec, type TopicStatus } from "../plugins/personal/topic/model.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
 import { upsertTopicNote } from "../plugins/personal/topic/state.ts";
-import { readNote } from "../plugins/personal/note/service.ts";
+import { readNote, retireNote } from "../plugins/personal/note/service.ts";
 import { moveNote } from "../plugins/personal/note/operations.ts";
 import { listNotes, notes } from "../plugins/personal/note/query.ts";
 import { NOTE_TYPE, noteVersion, type NoteSpec, type NoteStatus } from "../plugins/personal/note/model.ts";
@@ -214,7 +214,7 @@ test("a long Summary splits into three readable parts and organizes into an exis
   assert.ok(destination.summary.includes("Smoke validates a release."));
 });
 
-test("shared profiles schedule placement by summaryOf, and concurrent part edits protect a whole-summary replacement", async t => {
+test("shared profiles consolidate previously organized parts once and protect concurrent edits", async t => {
   const f = await setup(t);
   const { ensureDefaultTopic } = await import("../plugins/personal/topic/default.ts");
   const { summaryDemands } = await import("../plugins/personal/secretary/summary-demand.ts");
@@ -232,14 +232,43 @@ test("shared profiles schedule placement by summaryOf, and concurrent part edits
   for (const owner of [person, address]) {
     const read = async () => (await f.resources.get<unknown, import("../plugins/personal/note/summary.ts").SummaryResource["status"]>(resourceRef(owner)))!;
     const original = await writeSummary(f.resources, await read(), { text: "General observations. Separate concern.", people: [personRef(person)], addresses: [addressRef(address)] });
-    await splitNote(f.resources, f.read(), { noteId: original.summaryNote!.id, version: original.summaryNote!.version, text: "General observations.",
-      reason: "Independent concern", parts: [{ text: "Separate concern.", asSummary: true }, { text: "Domain evidence.", asSummary: true }] }, "aide:summary");
+    const extract = { noteId: original.summaryNote!.id, version: original.summaryNote!.version, text: "General observations.", reason: "Independent concern" };
+    await assert.rejects(splitNote(f.resources, f.read(), { ...extract, parts: [{ text: "Separate concern.", asSummary: true }] }, "aide:summary"), /Only a Topic Summary/);
+    await assert.rejects(moveNote(f.resources, f.read(), { noteId: extract.noteId, version: extract.version,
+      subject: resourceRef(owner.kind === "Person" ? address : person), reason: "Reassign summary" }, "aide:organize"), /Only a Topic can receive/);
+    const result = await splitNote(f.resources, f.read(), { ...extract,
+      parts: [{ name: "Local detail", text: "Separate concern.", nature: "semantic" }] }, "aide:summary");
+    const detail = await readNote(f.resources, result.parts[0]!.noteId);
+    assert.equal(detail.subject.uid, owner.kind === "Person" ? person.metadata.uid : f.root.metadata.uid);
+    assert.equal(detail.summaryOf, undefined);
+    assert.deepEqual(detail.people, [personRef(person)]);
+    assert.deepEqual(detail.addresses, [addressRef(address)]);
+    const associated = owner.kind === "Person" ? { people: owner.metadata.uid } : { addresses: owner.metadata.uid };
+    assert.ok((await listNotes(f.resources, { ...associated, isSummary: false })).items.some(n => n.id === detail.id));
+    assert.equal((await read()).status.summaryRevision, (await readNote(f.resources, extract.noteId)).version);
+
+    // Reproduce a pre-upgrade group whose placement was already acknowledged.
+    const source = await f.get(extract.noteId);
+    for (const [index, text] of ["Separate concern.", owner.kind === "Person" ? "知".repeat(1573) : "Domain evidence."].entries()) {
+      await f.resources.create(NOTE_TYPE, { name: `legacy-${owner.metadata.uid}-${index}`, spec: { ...source.spec, text },
+        status: { updatedAt: new Date().toISOString() } });
+    }
+    await reconcileNote(f.context, source);
+    const group = await read();
+    assert.match(group.status.summaryRevision!, /^group-/);
+    await f.resources.patchStatus(group, { summaryDemandSeen: group.status.summaryRevision });
     assert.equal((await summaryDemands(f.context, fallback, [fallback])).length, 0);
     await f.resources.patchStatus(f.read(), { execution: null });
     const demands = await summaryDemands(f.context, f.read(), [f.read()]);
     assert.equal(demands.length, 1);
     const request = await demands[0]!.dispatch();
     assert.deepEqual(request?.spec.observation?.summaryOwner, resourceRef(owner));
+    assert.equal(request?.spec.origin, "aide:summary");
+    assert.equal(request.spec.observation?.trigger, "multiple_summaries");
+    assert.equal(request.spec.observation?.summaryRevision, group.status.summaryRevision);
+    assert.match(request.spec.text, /one Summary of at most 1500 characters/);
+    assert.doesNotMatch(request.spec.text, /asSummary=true/);
+    assert.equal((await summaryDemands(f.context, f.read(), [f.read()])).length, 0);
     const running = await f.resources.patchStatus(f.read(), { execution: { id: "reviewed", startedAt: new Date().toISOString() } });
     await deliverInput(f.resources, running, "reviewed", request!.metadata.name);
     const snapshot = await read();
@@ -251,10 +280,13 @@ test("shared profiles schedule placement by summaryOf, and concurrent part edits
     const view = await summaryView(f.resources, revised);
     assert.equal(view.summaryNotes[0]?.version, noteVersion(first));
     assert.ok(view.summaryText.includes("Revised independently."));
-    await moveNote(f.resources, f.read(), { noteId: third.metadata.name, version: noteVersion(third),
-      subject: resourceRef(f.root), reason: "domain evidence", asSummary: false, nature: "semantic" }, "aide:organize");
-    assert.equal((await readNote(f.resources, third.metadata.uid)).subject.uid, f.root.metadata.uid);
+    const retained = await upsertTopicNote(f.resources, f.read(), "reviewed", { noteId: first.metadata.name, version: noteVersion(first),
+      text: "General observations. Domain evidence." }, "merge", 4000, "aide:summary");
+    assert.equal((await readNote(f.resources, retained.noteId)).version, retained.version);
+    await retireNote(f.resources, f.read(), { noteId: third.metadata.name, version: noteVersion(third), reason: "Merged into retained Summary" }, "aide:summary");
+    assert.ok((await readNote(f.resources, third.metadata.uid)).retired);
     await writeSummary(f.resources, await read(), { text: "User correction." });
+    assert.equal((await readSummaryNotes(f.resources, await read())).length, 1);
     assert.equal((await summaryView(f.resources, await read())).summaryText, "User correction.");
     assert.equal((await readNote(f.resources, second.metadata.uid)).text, "Revised independently.");
     assert.ok((await readNote(f.resources, second.metadata.uid)).retired);

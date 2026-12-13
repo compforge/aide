@@ -139,7 +139,7 @@ Inputs 提供全局输入目录，支持按 Connector、来源类型、具体观
 
 人物详情默认以只读正文展示当前认识，标题后的编辑图标进入编辑状态。编辑框右下角提供取消与确认：取消恢复原文，确认直接保存当前认识，不提交姓名或身份中尚未保存的修改。人物详情分为“认识”（默认）、“相关记录”和“身份”三个子 tab，沿用 Topic 的 tab 样式，支持方向键、Home 和 End 导航。姓名在顶部只读展示，点击旁边的编辑图标展开称呼输入框，取消或保存后收起；身份页单独保存外部身份，并展示同名合并候选。切换 tab 保留各区域草稿，保存一个区域不提交其它区域的修改。编辑提交 uid 和 resourceVersion；并发冲突保留编辑状态和草稿，提示重新加载并合并。外部身份重复或 Me 绑定冲突会拒绝保存，本地单人身份不可移除。
 
-`GET /persons/notes?id=...&uid=...&page=1&pageSize=5` 按 Note.people 查询人物相关记录，展示总数、页码及上一页/下一页，默认每页 5 条，与 Topic 相关记录一致。按更新时间倒序、资源名稳定排序，先按索引分页再解码当页正文；不受 Agent recent 窗口限制。记录首次打开 tab 时加载，刷新保留当前页；失败保留已显示内容，可重试目标页，删除导致页数减少时回到有效页。Person UID 校验拒绝旧实例请求，切换人物取消旧请求，Person 不存储记录副本。未携带 page/pageSize 的旧请求继续支持每批 20 条的 continue 游标。
+`GET /persons/notes?id=...&uid=...&page=1&pageSize=5` 只展示直接挂在该 Person 下的普通 Note，按当前 Person UID 查询 `recentSubject`。仅通过 `people` 关联的笔记不在此列，摘要显示在“认识”中。页面展示总数、页码及上一页/下一页，默认每页 5 条。按更新时间倒序、资源名稳定排序，先按索引分页再解码当页正文；不受 Agent recent 窗口限制。记录首次打开 tab 时加载，刷新保留当前页；失败保留已显示内容，可重试目标页，删除导致页数减少时回到有效页。Person UID 校验拒绝旧实例请求，切换人物取消旧请求，Person 不存储记录副本。未携带 page/pageSize 的旧请求继续支持每批 20 条的 continue 游标。
 
 `GET /addresses/notes?name=...&uid=...&page=1&pageSize=5` 按 Note.addresses 查询场合相关记录，复用上述索引分页与每页 5 条的交互：首次打开 tab 加载，显示总数和页码，刷新和切换 tab 保留当前页，失败可重试目标页，切换地址取消旧请求。Address UID 校验拒绝旧实例请求；未携带 page/pageSize 的请求保留 continue 游标。记录展示保留 sensitivity、visibility 和已设置的 nature。
 

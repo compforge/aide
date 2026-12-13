@@ -32,7 +32,7 @@ Chief 忙时，秘书仍可为它准备下一批材料。兼容的 Deferred Inpu
 | `aide:curate` | 8 条待整理 Note、10 次待回顾工作量、Weave 结构变化或 Note 容量压力均可触发 Normal | 零散 Note 或工作量等满 15 分钟也可触发 Normal。需求满对应时间阈值的两倍升 High，默认 30 分钟 |
 | `aide:organize` | Topic 的直属未归集 Input、受托 Work 或子 Topic 数量超限时为 Normal | 从首次观察到持续超限开始计时，默认满 30 分钟为 High |
 | `aide:summary` | 全局每 15 分钟检查 Topic、Person、Address | 到复核时刻为 Normal，从本轮复核计时起点满 30 分钟为 High |
-| `aide:summary` / `aide:organize` | Topic、Person 或 Address 的单篇摘要超过 1500 字符时派发 summary，同一对象存在多份摘要时派发 organize | Normal，同一对象的同一材料版本只派发一次此类请求 |
+| `aide:summary` / `aide:organize` | 单篇摘要超过 1500 字符时派发 summary。多篇时，Topic 派发 organize，Person 和 Address 派发 summary | Normal，同一对象的同一材料版本只派发一次此类请求 |
 | `aide:followup` | 开放的 Ongoing 收到补充材料，或到了 `nextCheckAt` | Normal，等待起点取到期时间与材料挂入时间中较早的一项 |
 | `aide:stow` | 当前 Chief 会话实测 prompt 严格超过 `stowPromptTokens` | Normal，以本轮首次超阈值为起点，与其他 Normal 按时间排序 |
 
@@ -60,7 +60,7 @@ Chief 在当前 domain Topic tree 内分工处理知识。Curate 从近期 Input
 
 Topic 摘要由当前所属领域的 Chief 维护。Person（含 Me）和 Address 的摘要由多个领域共同维护。领域树内仍保留的业务 Input 以 `sender` 证明人物发言，以 `source` 证明场合使用。只被提及或列为收件人不算发言。Input 移动或 Topic 重组后按当前归属判断。Default 与其他领域遵循同一规则。
 
-有参与记录的领域可以在工作窗口内复核共享摘要、精简或拆分超长单篇、整理多篇归属。多个领域同时发现同一版本的篇幅或归位需求时，只有一个能成功派单。常规与超长复核的 `aide:summary` Input 共用[可选的认识维度与例子](note.md#可选的认识维度)。Chief 修改前通读已有摘要，保留其他领域仍有效的认识和用户修正。将摘要移入 Topic 时，目标须在本域内。
+有参与记录的领域可以在工作窗口内复核共享摘要。Person 和 Address 已有多篇时，`aide:summary` 按整组内容版本安排[合并复核](note.md#数量与篇幅驱动的整理)。同一版本只允许一个领域成功派单。此前的归位回执仅代表已安排 Organize，仍需一次合并复核。常规、超长和合并复核共用[可选的认识维度与例子](note.md#可选的认识维度)。
 
 Curate 确认普通 Note 的最终版本时，可在 Person（含 Me）上追加 `purpose=summary` 的评论，引用 Note UID 与版本。摘要复核时由 Chief 自行查证。评论不证明参与关系，也不授予跨域读取原文或修改摘要的权限。
 

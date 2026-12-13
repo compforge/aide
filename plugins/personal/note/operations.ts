@@ -18,7 +18,7 @@ export async function moveNote(resources: ResourceClient, actor: TopicResource, 
   if (note.spec.summaryOf && origin !== "aide:organize") throw new Error("Only organize may relocate a Summary");
   if (!note.spec.summaryOf && args.asSummary) throw new Error("Only existing Summary Notes can move as summaries");
   const asSummary = !!note.spec.summaryOf && args.asSummary !== false;
-  if (asSummary && !["Topic", "Person", "Address"].includes(args.subject.kind)) throw new Error("Unsupported Summary destination");
+  if (asSummary && args.subject.kind !== "Topic") throw new Error("Only a Topic can receive a moved Summary");
   if (note.spec.summaryOf && !asSummary && !(args.nature ?? note.spec.nature)) throw new Error("Filing an ordinary Note requires nature");
   if (!actor.status.execution) throw new Error("Note move requires an active Chief");
   if (note.status.move!.parentRef.uid === args.subject.uid && !!note.spec.summaryOf === asSummary && note.status.move?.reason === args.reason)

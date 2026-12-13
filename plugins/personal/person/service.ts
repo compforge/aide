@@ -32,7 +32,7 @@ export class Persons {
   }
   async notes(id: string, uid: string, continuation?: string) {
     const person = await this.profile(id, uid);
-    return pageNotes(this.resources, person.metadata.uid, "people", continuation);
+    return pageNotes(this.resources, person.metadata.uid, "subject", continuation);
   }
   async noteDirectory(id: string, uid: string, visible?: NoteVisibility) {
     const person = await this.profile(id, uid);

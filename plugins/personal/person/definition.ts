@@ -1,7 +1,7 @@
 import { profileNode, noteDirectories } from "../node/model.ts";
 import { validateSummary } from "../note/summary.ts";
 import { guardContext } from "../context-write.ts";
-import { ContextFields } from "../context.ts";
+import { ContextFields, pendingSummaryGroup } from "../context.ts";
 import { z } from "zod";
 import type { ResourceDefinition, ResourceValidationContext, Resource } from "@compforge/aide-plugin";
 import { PersonSchema, PersonRefsSchema, PERSON_TYPE, identityKey, type Person, type PersonStatus } from "./model.ts";
@@ -21,11 +21,11 @@ function validate(resource: Readonly<Resource<Person, PersonStatus>>, context: R
   }
 }
 export const PersonDefinition: ResourceDefinition<Person, PersonStatus> = {
-  fs: { directories: noteDirectories, catalog: "persons", open: r => profileNode(r) }, type: PERSON_TYPE, indexVersion: 5,
+  fs: { directories: noteDirectories, catalog: "persons", open: r => profileNode(r) }, type: PERSON_TYPE, indexVersion: 6,
   schema: { spec: PersonSchema, status: z.object({ ...ContextFields, updatedAt: z.string(), updatedBy: z.enum(["user", "chief", "connector"]), participantSources: PersonRefsSchema().optional() }).strict() },
   retention: { releasedAt: () => undefined, references: () => [] },
   orderedIndexes: { summaryReview: r => !r.metadata.deletionTimestamp ? [{ value: "owner", order: r.status.summaryReviewedAt ?? "0" }] : [] },
-  indexes: { multipleSummaries: r => !r.metadata.deletionTimestamp && r.status.summaryRevision?.startsWith("group-") && r.status.summaryRevision !== r.status.summaryDemandSeen ? ["pending"] : [], identity: r => r.metadata.deletionTimestamp ? [] : r.spec.identities.map(identityKey) },
+  indexes: { multipleSummaries: r => !r.metadata.deletionTimestamp && pendingSummaryGroup(r) ? ["pending"] : [], identity: r => r.metadata.deletionTimestamp ? [] : r.spec.identities.map(identityKey) },
   validator: { create: (r, c) => { validateSummary(r, c); validate(r, c); }, update: (previous, resource, context) => { guardContext(previous, resource, context); validate(resource, context, previous); } },
   printer: { describe: r => `${r.spec.name}\n${JSON.stringify({ ...r.spec, summaryRevision: r.status.summaryRevision }, null, 2)}`, summarize: r => r.spec.name },
 };

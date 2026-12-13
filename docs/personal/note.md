@@ -59,7 +59,7 @@ Person 摘要侧重对人的认识，Topic 摘要侧重对事的认识，按领�
 
 每份 summary Note 专属于 summaryOf 指向的一个对象，与 subject 一致；现有模型支持 Topic、Task、Routine、Person 和 Address。普通事项 Note 不设置 summaryOf，通过 subject、people、addresses 在相关对象的视图中展示同一份记录；这种相关性展示不改变 summary 的专属归属。对象不再保存内联 summary 字段，正文统一保存在 Note.spec.text。
 
-summaryOf 按对象 UID 建立索引。Topic、Person 和 Address 可以暂存多份摘要，各篇地位相同。读取对象时按创建时间、UID 稳定排序，以空行连接为一份正文。每篇仍可按 Note ID 单独读取、引用和归位。首次为对象写摘要时创建 Note，内部名称按对象 UID 和上次退役摘要的 UID 生成，使同一轮创建可重试，每轮新摘要有独立 ID。之后修改正文或 people 均保持 Note UID；清空正文也保留身份。
+summaryOf 按对象 UID 建立索引。Topic 可以暂存多篇摘要，等待逐篇归位。Person 和 Address 以单篇为目标，已有的多篇摘要在合并前仍可完整读取和逐篇修改。读取对象时按创建时间、UID 稳定排序，以空行连接为一份正文。每篇仍可按 Note ID 单独读取、引用和归位。首次为对象写摘要时创建 Note，内部名称按对象 UID 和上次退役摘要的 UID 生成，使同一轮创建可重试，每轮新摘要有独立 ID。之后修改正文或 people 均保持 Note UID；清空正文也保留身份。
 
 Chief 在 aide:summary 中用 upsert_note 维护所选 Topic、Person 或 Address 的摘要，Task 和 Routine 各自维护本工作摘要。工具支持 people，省略保留已有关联，[] 明确清空。读取对象的 summaryNotes，以具体一篇的 id 和 version 更新。首次写入提供 summaryOf 对象引用和正文。摘要与对象内容指纹在同一事务提交。只改 people 也改变内容版本，避免元数据变化绕过并发与依赖检查。用户仅修订正文时保留 people；Person 合并双方正文与 people，并保留历史人物引用，不猜测或重写来源。
 
@@ -95,7 +95,7 @@ recent 展示排除 summaryOf 非空的 Note，摘要通过独立位置展示；
 | status.splitFrom | 新篇记录拆分来源 Note 的 UID 和当时的内容版本 |
 | status.organization | 最近一次移动的来源、目标、原因与时间 |
 
-subject、people 和 addresses 均有索引；recentSubject / recentPeople / recentAddresses 另按 updatedAt 排序，recent 直接查询最新 40 条后应用字符预算，不加载全部历史。Topic 按自身 UID 查询 Note，相关 Work 的 Note 通过 Work 视图展示；Person 按 people 查询，同一 Note 可以出现在多个人物视图中。不是将正文复制进每个对象。普通事项没有配置 owner；subject / people 不阻止其所关联资源回收。Person 合并保留历史 people 引用，不将旧人物证据自动改写成目标人物。
+subject、people 和 addresses 均有索引；recentSubject / recentPeople / recentAddresses 另按 updatedAt 排序，recent 直接查询最新 40 条后应用字符预算，不加载全部历史。Topic 按自身 UID 查询 Note，相关 Work 的 Note 通过 Work 视图展示；Web 人物页的“相关记录”按 subject 查询直接挂在该 Person 下的普通 Note。Agent 仍可按 people 查询跨主题的关联材料。普通事项没有配置 owner；subject / people 不阻止其所关联资源回收。Person 合并保留历史 people 引用，不将旧人物证据自动改写成目标人物。
 
 ## 名称与按需读取
 
@@ -139,13 +139,16 @@ Input 保留大量短暂、步骤级证据；普通 Note 提炼事实与方法�
 
 Topic Reconcile 在 Note 变化时检查压力，周期唤醒兜底。数量查询最多读取 maxNotes+1 条；普通 Note 的篇幅压力使用独立索引，最多取 20 条。每个 Topic 持有有界压力快照，按当前 root 与下次尝试时间建立索引，Chief 每轮最多取得 8 个 Topic；不会在每次 root 唤醒时全量遍历 Note 历史。
 
-Topic、Person、Address 的单篇摘要正文超过 1500 字符时，Secretary 通过 `aide:summary` 提醒 Chief 重新取舍。篇幅压力促使 Chief 通读整份摘要，逐条判断哪些认识值得长期保留在这个对象的默认上下文中。先提炼这些认识、合并重复表达，把仍有价值的具体经过保存在普通 Note 中。提炼后仍需分篇时，每篇（包括原篇保留的部分）都应独立回答一个值得读者预先了解的问题。结论与影响其适用性的依据、条件和例外放在同一篇。同一对象出现多份摘要，Secretary 按对象和内容版本派发 `aide:organize`，供 Chief 逐篇判断最合适的归属。按篇保存的 maxChars 仍用于表达篇幅预算。
+Topic、Person、Address 只有一篇摘要且正文超过 1500 字符时，Secretary 通过 `aide:summary` 提醒 Chief 重新取舍。1500 字符是复核阈值。Chief 通读整份摘要，合并重复表达，把有价值的具体经过保存在普通 Note 中。保留影响结论的依据、条件和例外，必要时允许超额。
+
+- Topic 有子题可以承接更具体的认识。提炼后仍需分篇时，每篇应独立回答一个值得预先了解的问题。多篇摘要交给 `aide:organize` 逐篇归位，能完整覆盖内容的子题可以接收整篇摘要或普通 Note。
+- Person（含 Me）和 Address 以一篇摘要概括跨情境仍有用的认识。只在特定主题下有用的细节留在该主题的普通 Note 中，通过 people 或 addresses 回查。已有多篇时，即使各篇都短，也由 `aide:summary` 通读各篇，保留其他领域仍有效的认识。先核实依据、写入并确认保留篇，再退役重复篇。合并会改变披露范围或丢失依据时保留原篇。
 
 普通 Note 的压力通过 `aide:curate`、`trigger=note_pressure` 安排 Chief 整理，独立于普通回顾开关；业务输入优先。Secretary 在创建请求时选取到期压力，已创建的请求保持快照，后来的需求留待下一次。请求创建时持久化冷却；完成结果不再修改压力调度。Secretary 根据剩余压力继续安排，同一需求逐步退避，新正文或预算变化恢复基础节奏。数量、长度降到预算内时清除压力。无法安全压缩时允许超额，并完成本轮回执。
 
 upsert_note 负责整合目标信息；prune_note 接受 noteId、version、完整的更短非空正文和 reason，只削减来源正文，保留元数据，也支持 summary 的原子指纹更新；retire_note 接受 noteId、version、reason，让整篇 Note 退出活跃使用。Chief 在 curate、organize 中可削减普通 Note，在 summary 中可削减所选对象的摘要，事务内校验执行身份、当前归属与版本。退役活跃摘要时，同一事务按剩余活跃摘要更新 summaryRevision 并记录退役的 UID。旧摘要保留原正文和内容版本，退出活跃摘要索引，新的摘要单独创建。
 
-split_note 接受 noteId、version、reason、来源保留的更短非空正文 text 和新篇 parts。在同一事务写入来源、所有新篇和摘要对象指纹。来源保留 UID 与角色，新篇继承来源的披露范围和人物、场合关联。普通新篇须指定 nature，可分别提供 name 和 subject。aide:summary 可为新篇指定 asSummary=true，使其先挂在同一对象下。随后 aide:organize 可将整篇移动到覆盖其完整含义的子 Topic，或以 asSummary=false 和 nature 将其归为普通 Note。已有位置合适时可以原样保留。重复相同请求返回已有 ID，复核后再提交梳理版本。
+split_note 接受 noteId、version、reason、来源保留的更短非空正文 text 和新篇 parts。在同一事务写入来源、所有新篇和摘要对象指纹。来源保留 UID 与角色，新篇继承来源的披露范围和人物、场合关联。普通新篇须指定 nature，可分别提供 name 和 subject。只有 Topic 摘要在 aide:summary 中可以指定 asSummary=true，新篇暂挂原 Topic。随后 aide:organize 可将整篇移动到覆盖其完整含义的子 Topic，或以 asSummary=false 和 nature 将其归为普通 Note。Person 和 Address 摘要只能拆出普通 Note。人物细节默认留在该 Person 下，具体事项可指定当前域内合适的 Topic。Address 摘要拆出的普通 Note 默认挂到当前 Chief 的领域主题。拆分继承已有的 people 和 addresses，不因摘要归属自动增加披露对象。已有位置合适时可以原样保留。重复相同请求返回已有 ID，复核后再提交梳理版本。
 
 合并到已有 Note 时先成功写入目标，再 prune 来源；来源没有独立价值才 retire。中断可以留下重复，不能先删来源再尝试保存目标。Agent 按重要性、稳定性、证据与未决问题决定合并、归位或沉淀，不为达到数量强行删除，也不通过抬高预算逃避整理。
 

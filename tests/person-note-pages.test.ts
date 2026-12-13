@@ -8,14 +8,14 @@ import pino from "pino";
 import { Aide } from "../src/app.ts";
 import { httpChannel } from "../src/api/index.ts";
 import { fakeOptions } from "./fake-harness.ts";
-import { seedNotes } from "./fixtures/notes.ts";
+import { seedNotes, seedPersonNotes } from "./fixtures/notes.ts";
 import { createResourceClient } from "../src/host/plugin/resource/client.ts";
 import { NOTE_TYPE } from "../plugins/personal/note/model.ts";
 import { writeSummary } from "../plugins/personal/note/summary.ts";
 import type { PersonNotesView } from "../src/api/types.ts";
 import type { StoredResource } from "../src/host/resource/storage.ts";
 
-/** @case Person pages cover all current related Notes, decode only the requested bodies, retain nature and fence old Person UIDs. */
+/** @case Person pages cover directly owned ordinary Notes without requiring a people link, decode only the requested bodies, retain nature and fence old Person UIDs. */
 test("Person Note pages share Topic paging without decoding off-page content", async t => {
   const dir = mkdtempSync(join(tmpdir(), "aide-person-note-pages-")), log = pino({ level: "silent" });
   const aide = new Aide(dir, fakeOptions({ execute: async () => { throw new Error("Unexpected inference"); } }, dir), log);
@@ -30,8 +30,9 @@ test("Person Note pages share Topic paging without decoding off-page content", a
   const empty = await aide.persons.observe({ provider: "test", scope: "pages", id: "empty" }, "Empty");
   const entries = Array.from({ length: 17 }, (_, i) => ({ id: `note-${String(i).padStart(2, "0")}`, text: "完整正文" + "x".repeat(5000) + i, nature: "procedural" as const,
     updatedAt: new Date(Date.UTC(2026, 10, 1, 0, 0, Math.floor(i / 2))).toISOString() }));
-  await seedNotes(client, person, entries);
-  await seedNotes(client, other, [{ id: "other", text: "Other person's record" }]);
+  await seedPersonNotes(client, person, entries);
+  await seedNotes(client, person, [{ id: "linked", text: "Only mentioned on a Topic" }]);
+  await seedPersonNotes(client, other, [{ id: "other", text: "Other person's record" }]);
   await writeSummary(client, person, { text: "Separate person summary" });
   aide.start = async () => {};
   const storage = resources.storage, decode = storage.decode.bind(storage);

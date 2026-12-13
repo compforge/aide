@@ -1,3 +1,4 @@
+import { summaryDemand } from "../context.ts";
 import { SubjectSchema } from "../note/model.ts";
 import { inputExpired } from "./retention.ts";
 import { BATCH_TYPE, type BatchStatus, type BatchSpec } from "../batch/model.ts";
@@ -43,7 +44,7 @@ export function validateReviewRequest(input: { metadata: { name: string }; spec:
     const scope = domainTopics(context, topic);
     const revision = input.spec.observation?.summaryRevision;
     if (revision !== undefined && ((owner.status as { summaryRevision?: string }).summaryRevision !== revision
-      || (String(revision).startsWith("group-") !== placement))) throw new ResourceVersionConflict("Summary demand changed");
+      || summaryDemand(ref.kind, String(revision)).origin !== input.spec.origin)) throw new ResourceVersionConflict("Summary demand changed");
     if (ref.kind === "Topic") {
       if (requireProcessingRoot(ref, context).metadata.uid !== topic.metadata.uid) throw new Error("Summary review Topic moved");
     } else requireParticipation(context, scope, ref.uid);
