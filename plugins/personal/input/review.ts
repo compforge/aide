@@ -7,6 +7,7 @@ import { domainTopics } from "../topic/scope.ts";
 import { requireParticipation } from "./participation.ts";
 import { z } from "zod";
 import { requireProcessingRoot, requireTopic } from "../topic/ownership.ts";
+import type { TopicResource } from "../topic/model.ts";
 import { isDomainTopic } from "../topic/boundary.ts";
 import { topicReview } from "../topic/review.ts";
 import { ResourceVersionConflict, type ResourceValidationContext } from "@compforge/aide-plugin";
@@ -16,7 +17,7 @@ export const SummaryOwnerSchema = SubjectSchema.extend({ kind: z.enum(["Topic", 
 /** Immutable trigger identities for review deduplication; scheduling state belongs to Topic.
  * @why A successful no-op acknowledges only the requested versions, never newer observations.
  */
-export const ReviewEvidenceSchema = z.object({ completed: z.number().int().nonnegative(), weaveRevision: z.number().int().nonnegative(),
+export const ReviewEvidenceSchema = z.object({ completed: z.number().int().nonnegative(), weaveRevision: z.number().int().nonnegative().optional(),
   pressure: z.array(z.object({ uid: z.string(), version: z.string() }).strict()).max(8) }).strict();
 export type ReviewEvidence = z.infer<typeof ReviewEvidenceSchema>;
 export function reviewEvidence(spec: InputSpec): ReviewEvidence | undefined {
@@ -24,6 +25,17 @@ export function reviewEvidence(spec: InputSpec): ReviewEvidence | undefined {
     ? ReviewEvidenceSchema.parse(spec.observation.review) : undefined;
 }
 
+/** @spec A domain handoff acknowledges only the tree revision offered to Organize, independently of Curate's workload. */
+const DomainChangeSchema = z.object({ reason: z.literal("domain_change"), weaveRevision: z.number().int().positive(),
+  since: z.iso.datetime(), incomingTopicUids: z.array(z.string()).max(8) }).strict();
+export type DomainChange = z.infer<typeof DomainChangeSchema>;
+export function pendingDomainChange(topic: TopicResource, revision: number) {
+  return isDomainTopic(topic) && topic.status.weaveRevision === revision && revision > (topic.status.notifiedWeaveRevision ?? 0);
+}
+export function domainChange(spec: InputSpec) {
+  if (spec.origin === "aide:organize" && spec.originId === "personal.topic" && spec.observation?.trigger === "domain_change")
+    return DomainChangeSchema.parse(spec.observation.facts);
+}
 
 /** @spec Internal request admission checks current Topic identity and eligibility inside the creation transaction.
  * @case tests/note-knowledge.test.ts
@@ -32,6 +44,9 @@ export function validateReviewRequest(input: { metadata: { name: string }; spec:
   reviewEvidence(input.spec);
   const topic = requireTopic(input.status.topic, context);
   if (input.spec.originRef?.uid !== topic.metadata.uid) throw new Error("Internal Input target changed");
+  const change = domainChange(input.spec);
+  if (change && !pendingDomainChange(topic, change.weaveRevision))
+    throw new ResourceVersionConflict("Domain change already delivered or superseded");
   if (input.spec.origin === "aide:stow" && (!isDomainTopic(topic) || topic.status.execution
     || !topic.status.agent?.sessionId || topic.status.agent.sessionId !== input.spec.observation?.sessionId
     || topic.status.agent.promptTokens !== input.spec.observation?.promptTokens)) throw new ResourceVersionConflict("Stow observation has changed");
@@ -60,6 +75,6 @@ export function validateReviewRequest(input: { metadata: { name: string }; spec:
       || scope.some(child => queued("unassigned", child.metadata.uid)))
       throw new Error("Chief has queued work");
   }
-  if (input.spec.origin === "aide:curate" && (!isDomainTopic(topic) || (!topicReview(topic.spec.review).enabled && !["understanding", "note_pressure", "notes_changed"].includes(String(input.spec.observation?.trigger)))))
+  if (input.spec.origin === "aide:curate" && (!isDomainTopic(topic) || (!topicReview(topic.spec.review).enabled && !["note_pressure", "notes_changed"].includes(String(input.spec.observation?.trigger)))))
     throw new Error("Review requires an eligible domain Topic");
 }

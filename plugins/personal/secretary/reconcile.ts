@@ -21,7 +21,7 @@ import { dueNotePressure, refreshNotePressure } from "../note/pressure.ts";
 import { commitStatus } from "../status.ts";
 import { isRootTopic, isDomainTopic } from "../topic/boundary.ts";
 import { topicPolicy, type TopicPolicy } from "../topic/config.ts";
-import { maintenanceAgenda, observeCapacity, organizationCandidate } from "./maintenance.ts";
+import { domainChangeCandidate, maintenanceAgenda, observeCapacity, organizationCandidate } from "./maintenance.ts";
 import type { ReviewPreparation } from "./review.ts";
 import { TOPIC_TYPE, type TopicResource } from "../topic/model.ts";
 import { idleReviewSchedule } from "./review.ts";
@@ -30,7 +30,6 @@ import { topicReview } from "../topic/review.ts";
 function maintenanceInstructions(plan: ReviewPreparation, maxChars: number): string {
   return [
     "Inspect list_work for related or superseded responsibilities. Start from Work when its outcome or scope calls for revisiting a Note or another Work.",
-    plan.weaveRevision ? "Topic structure changed. Inspect current Topic structure and preserve responsibility boundaries." : "",
     plan.notePressure.length ? `Note consolidation (reason: note_pressure): ${JSON.stringify(plan.notePressure.map(({ uid, pressure: p }) => ({ uid, maxNotes: p.maxNotes, count: p.count, oversized: p.oversized.slice(0, 3).map(n => n.noteId), moreOversized: p.oversized.length > 3 })))}. Counts are lower bounds. Page list_notes by each subject and read complete Notes. Budgets are soft limits, not deletion targets. Merge compatible matters, use split_note for mixed material and move misplaced Notes. Follow subject, people and addresses to locate related ordinary Notes. Confirm destination writes before pruning sources; preserve evidence, uncertainty, unresolved work and disclosure. Inspect at most 8 Notes per Topic.` : "",
     `Topic summary budget: ${maxChars}. Preparation is a snapshot; recheck current evidence before writing.`,
   ].filter(Boolean).join("\n");
@@ -55,6 +54,8 @@ export async function listInternalCandidates(context: PluginContext, initial: To
     if (result?.candidate) candidates.push(result.candidate);
     if (result) next = Math.min(next, result.requeueAfterMs);
   }
+  const handoff = domainChangeCandidate(context, topic, topics, policy, now);
+  if (handoff) candidates.push(handoff);
   for (const member of topics) {
     const candidate = await organizationCandidate(context, member, policy);
     if (candidate) candidates.push(candidate);
@@ -66,19 +67,16 @@ export async function listInternalCandidates(context: PluginContext, initial: To
   const countDue = work.completed - work.reviewed >= policy.review.completedInputs;
   const timeDue = !!work.pendingSince && Date.parse(work.pendingSince) + policy.review.idleSeconds * 1000 <= Date.now();
   const workloadDue = topicReview(topic.spec.review).enabled && (countDue || timeDue);
-  const weave = (topic.status.weaveRevision ?? 0) > (topic.status.notifiedWeaveRevision ?? 0);
-  if (workloadDue || weave || notePressure.length) {
-    const plan: ReviewPreparation = { weaveRevision: topic.status.weaveRevision ?? 0, notePressure };
+  if (workloadDue || notePressure.length) {
+    const plan: ReviewPreparation = { notePressure };
     const agenda = await maintenanceAgenda(context.resources, [], policy);
     if (notePressure.length) agenda.reason = "note_pressure";
-    const fingerprint = digest([weave ? plan.weaveRevision : 0,
-      notePressure.map(entry => [entry.uid, entry.pressure.version]), workloadDue ? work.completed : null]);
+    const fingerprint = digest([notePressure.map(entry => [entry.uid, entry.pressure.version]), workloadDue ? work.completed : null]);
     const observed = new Date(now).toISOString();
-    const createdAt = [...(weave ? [topic.status.weaveSince ?? observed] : []),
-      ...(workloadDue && work.pendingSince ? [work.pendingSince] : []), ...notePressure.map(p => p.pressure.since ?? observed)].sort()[0] ?? observed;
+    const createdAt = [...(workloadDue && work.pendingSince ? [work.pendingSince] : []), ...notePressure.map(p => p.pressure.since ?? observed)].sort()[0] ?? observed;
     const attention = reviewAttention(createdAt, policy.review.idleSeconds * 1000, now);
     candidates.push({ attention, createdAt, dispatch: () => tryCreateMaintenanceInput(context, topic, observed, agenda, "aide:curate",
-      notePressure.length ? "note_pressure" : weave ? "understanding" : countDue ? "workload" : "idle",
+      notePressure.length ? "note_pressure" : countDue ? "workload" : "idle",
       { plan, instructions: maintenanceInstructions(plan, policy.maxChars), cooldownSeconds: policy.capacityCooldownSeconds }, policy, fingerprint, attention) });
   } else if (due && !candidates.length && !hasReady) {
     const patch = { reviewCheckedAt: new Date().toISOString(), idleReviewReset: null,

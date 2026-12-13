@@ -20,20 +20,35 @@ test("Secretary seals a ready Batch during an active Chief turn and selects it a
   await reconcileChief(f.context, f.execution(), f.root(), f.policy); assert.equal(f.calls(), 1);
 });
 
-test("Chief commits review results and scheduling facts once without Secretary settlement", async t => {
+test("Organize acknowledges a domain handoff once without consuming Curate work", async t => {
   const f = await secretaryFixture(t);
   await f.resources.patchStatus(f.root(), { weaveRevision: 1 });
   await selectChiefIntake(f.context, f.root(), f.policy);
-  const review = f.aide.topics.inputStore.list().find(i => i.spec.origin === "aide:curate")!;
-  assert.ok(review.spec.observation?.review); assert.equal(f.calls(), 0);
+  const review = f.aide.topics.inputStore.list().find(i => i.spec.origin === "aide:organize")!;
+  assert.equal(review.spec.observation?.trigger, "domain_change"); assert.equal(f.calls(), 0);
   await reconcileChief(f.context, f.execution(), f.root(), f.policy);
   assert.ok(f.aide.topics.inputStore.get(review.metadata.name)!.status.assess?.completedAt);
-  assert.equal(f.root().status.chiefWorkload?.reviewed, (review.spec.observation!.review as { completed: number }).completed);
+  assert.equal(f.root().status.notifiedWeaveRevision, 1);
+  assert.equal(f.root().status.chiefWorkload?.reviewed, 0);
   assert.equal(f.root().status.chiefWorkload?.completed, 1);
   const count = f.root().status.chiefWorkload?.completed;
   await selectChiefIntake(f.context, f.root(), f.policy);
   assert.equal(f.root().status.chiefWorkload?.completed, count);
   assert.equal(f.calls(), 1);
+});
+
+test("A workload review cannot acknowledge a pending domain handoff", async t => {
+  const f = await secretaryFixture(t);
+  const pendingSince = new Date(Date.now() - 3_600_000).toISOString();
+  await f.resources.patchStatus(f.root(), { weaveRevision: 3, weaveSince: new Date().toISOString(),
+    chiefWorkload: { completed: f.policy.review.completedInputs, reviewed: 0, pendingSince } });
+  const next = async () => (await selectChiefIntake(f.context, f.root(), f.policy)).intake?.inputs[0];
+  assert.equal((await next())?.spec.origin, "aide:curate");
+  await reconcileChief(f.context, f.execution("curate"), f.root(), f.policy);
+  assert.equal(f.root().status.notifiedWeaveRevision ?? 0, 0);
+  assert.equal((await next())?.spec.observation?.trigger, "domain_change");
+  await reconcileChief(f.context, f.execution("organize"), f.root(), f.policy);
+  assert.equal(f.root().status.notifiedWeaveRevision, 3);
 });
 
 test("Older maintenance wins against equally urgent ordinary business", async t => {
@@ -55,13 +70,13 @@ test("Secretary defers preparation while Chief is busy and failed structure revi
   assert.equal(f.aide.topics.inputStore.list().length, 0);
   await f.resources.patchStatus(f.root(), { execution: null });
   await selectChiefIntake(f.context, f.root(), f.policy);
-  const review = f.aide.topics.inputStore.list().find(i => i.spec.origin === "aide:curate")!;
-  assert.ok(review.spec.observation?.review); assert.ok(f.root().status.maintenanceChecks?.["aide:curate"]);
+  const review = f.aide.topics.inputStore.list().find(i => i.spec.origin === "aide:organize")!;
+  assert.equal(review.spec.observation?.trigger, "domain_change"); assert.ok(f.root().status.maintenanceChecks?.["aide:organize"]);
   await f.resources.patchStatus(f.root(), { execution: null });
   await reconcileChief(f.context, f.execution("failure", async () => { throw new Error("provider failed"); }), f.root(), f.policy);
   await selectChiefIntake(f.context, f.root(), f.policy);
   await selectChiefIntake(f.context, f.root(), f.policy);
-  assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.origin === "aide:curate").length, 1);
+  assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.origin === "aide:organize").length, 1);
   assert.equal(f.root().status.notifiedWeaveRevision ?? 0, 0);
   assert.equal(f.aide.topics.inputStore.get(review.metadata.name)!.status.assess?.retryable, true);
 });
@@ -71,7 +86,7 @@ test("Review completion failure retries atomically and repeated completion canno
   const f = await secretaryFixture(t);
   await f.resources.patchStatus(f.root(), { weaveRevision: 1 });
   await selectChiefIntake(f.context, f.root(), f.policy);
-  const review = f.aide.topics.inputStore.list().find(i => i.spec.origin === "aide:curate")!;
+  const review = f.aide.topics.inputStore.list().find(i => i.spec.origin === "aide:organize")!;
   await reconcileChief(f.context, f.execution("write-failure", async () => {
     const failing = { ...f.resources, async commit() { throw new Error("receipt store unavailable"); } };
     await deliverInput(failing, f.root(), "write-failure", review.metadata.name);
@@ -83,9 +98,11 @@ test("Review completion failure retries atomically and repeated completion canno
   assert.equal(f.root().status.chiefWorkload?.completed ?? 0, 0);
   await f.resources.patchStatus(pending, { assess: { ...pending.status.assess, errorAt: new Date(Date.now() - 61_000).toISOString() } });
   await reconcileChief(f.context, f.execution("retry", async () => {
+    await f.resources.patchStatus(f.root(), { weaveRevision: 2 });
     const args = { inputId: review.metadata.name, summary: "checked" };
     await deliverInput(f.resources, f.root(), "retry", args.inputId);
     const after = f.root();
+    assert.equal(after.status.weaveRevision, 2);
     assert.equal(after.status.notifiedWeaveRevision, 1);
     assert.equal(after.status.chiefWorkload?.completed, 1);
     await deliverInput(f.resources, f.root(), "retry", args.inputId);
@@ -95,11 +112,10 @@ test("Review completion failure retries atomically and repeated completion canno
   const receipt = f.aide.topics.inputStore.get(review.metadata.name)!;
   await selectChiefIntake(f.context, f.root(), f.policy);
   assert.equal(f.aide.topics.inputStore.get(review.metadata.name)!.metadata.resourceVersion, receipt.metadata.resourceVersion);
-  // A later structure change is a new task with a new Input identity.
+  // Revision 2 arrived during delivery and still needs its own Input.
   deadlineClock(t)(61_000);
-  await f.resources.patchStatus(f.root(), { weaveRevision: 2 });
   await selectChiefIntake(f.context, f.root(), f.policy);
-  assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.origin === "aide:curate").length, 2);
+  assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.origin === "aide:organize").length, 2);
 });
 
 // @case A conflicting scheduling update rolls back the receipt, then recomputes the counter exactly once.
@@ -107,7 +123,7 @@ test("Maintenance completion retries a conflicting Topic write atomically", asyn
   const f = await secretaryFixture(t);
   await f.resources.patchStatus(f.root(), { weaveRevision: 1 });
   await selectChiefIntake(f.context, f.root(), f.policy);
-  const review = f.aide.topics.inputStore.list().find(i => i.spec.origin === "aide:curate")!;
+  const review = f.aide.topics.inputStore.list().find(i => i.spec.origin === "aide:organize")!;
   let raced = false, rolledBack = false;
   await reconcileChief(f.context, f.execution("race", async () => {
     const resources = { ...f.resources, async commit(writes: Parameters<typeof f.resources.commit>[0]) {
@@ -271,7 +287,8 @@ test("Input collection cannot erase Chief completion demand", async t => {
 
 test("Secretary request creation retries a concurrent Chief completion without losing the workload", async t => {
   const f = await secretaryFixture(t);
-  await f.resources.patchStatus(f.root(), { weaveRevision: 1 });
+  f.policy.review.completedInputs = 4;
+  await f.resources.patchStatus(f.root(), { chiefWorkload: { completed: 4, reviewed: 0, pendingSince: new Date().toISOString() } });
   let raced = false;
   const context = { ...f.context, resources: { ...f.resources, async commit(writes: Parameters<typeof f.resources.commit>[0]) {
     if (!raced && writes.some(w => w.operation === "create" && w.type.kind === "Input")) {
@@ -351,7 +368,7 @@ test("Stow qualifies strictly above the threshold, yields to maintenance, and re
   assert.equal(await select(), undefined);
   await f.resources.patchStatus(f.root(), { agent: { ...agent, promptTokens: agent.promptTokens + 1, stowSince: new Date().toISOString() }, weaveRevision: 1, weaveSince: new Date(Date.now() - 1000).toISOString() });
   await reconcileChief(f.context, f.execution("review"), f.root(), f.policy);
-  assert.ok(f.aide.topics.inputStore.list().find(i => i.spec.origin === "aide:curate")?.status.assess?.completedAt);
+  assert.ok(f.aide.topics.inputStore.list().find(i => i.spec.origin === "aide:organize")?.status.assess?.completedAt);
   assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.origin === "aide:stow").length, 0);
   const stow = await select();
   assert.equal(stow?.spec.origin, "aide:stow");

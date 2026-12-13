@@ -68,12 +68,11 @@ export function dissolveTopicTool(store: Store, active: () => TopicResource | We
           r.replace(TOPIC_TYPE, child.metadata.name, child.spec, statusPatch(child, {
             move: { parentRef, reason }, organization: { at, reason, actorUid: actor.metadata.uid, fromUid: args.uid,
               reviewedVersion: args.child!.version, ...(!weave && { executionId, toUid: parentRef.uid }) },
-            ...changedTree(child.status, at),
+            ...(weave && changedTree(child.status, at)),
           }));
         }
         // Standard deletion validation sees the new parent and still vetoes pending deliveries, Batches and Work.
         r.requestDeletion(TOPIC_TYPE, topic.metadata.name, new Date(), "v1", { uid: args.uid, resourceVersion: topic.metadata.resourceVersion });
-        if (!weave) r.patchStatus(TOPIC_TYPE, actor.metadata.name, changedTree((actor as TopicResource).status, at));
         return { state: "deletion_requested", uid: args.uid, childUid: child?.metadata.uid, parentUid: parentRef.uid, actorUid: actor.metadata.uid, executionId };
       });
       log?.info({ ...result, reason }, "Topic group dissolved");

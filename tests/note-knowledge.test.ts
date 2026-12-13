@@ -606,7 +606,7 @@ async function completePressure(f: Awaited<ReturnType<typeof setup>>, pressure: 
   if (executionId) await f.resources.patchStatus(f.read(), { execution: { id: executionId, startedAt: new Date().toISOString() } });
   const review = await createMaintenanceInput(f.context, f.read(), new Date().toISOString(),
     await maintenanceAgenda(f.resources, []), "aide:curate", "note_pressure", { cooldownSeconds: 60, instructions: "Review pressure",
-      plan: { weaveRevision: 0, notePressure: pressure } });
+      plan: { notePressure: pressure } });
   if (executionId) await deliverInput(f.resources, f.read(), executionId, review.metadata.name);
 }
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { digest } from "../identity.ts";
-import { TOPIC_TYPE, changedTree, type TopicResource, type TopicSpec, type TopicStatus } from "./model.ts";
+import { TOPIC_TYPE, type TopicResource, type TopicSpec, type TopicStatus } from "./model.ts";
 import { externalInput } from "./activity.ts";
 import { isDomainTopic } from "./boundary.ts";
 import { commitStatus } from "../status.ts";
@@ -49,7 +49,6 @@ export async function splitTopic(resources: ResourceClient, actor: TopicResource
   const organization = OrganizationSchema.parse({ at, reason, actorUid: root.metadata.uid, executionId: root.status.execution!.id,
     reviewedVersion: args.version, toUid: parent.metadata.uid });
   await commitStatus(resources, [
-    { operation: "patchStatus", resource: root, patch: changedTree(root.status, at) },
     { operation: "create", type: TOPIC_TYPE, name: digest(id),
       spec: { id, name, parentRef, ...(parent.spec.topicKey && { topicKey: parent.spec.topicKey, primary: false }) },
       status: { receipts: [], organization, move: { parentRef, reason } } },
@@ -71,7 +70,6 @@ export async function moveTopicWithinDomain(resources: ResourceClient, actor: To
   const organization = OrganizationSchema.parse({ at, reason, actorUid: root.metadata.uid, executionId: root.status.execution!.id,
     reviewedVersion: args.version, fromUid: topic.status.move?.parentRef.uid, toUid: target.metadata.uid });
   await commitStatus(resources, [
-    { operation: "patchStatus", resource: root, patch: changedTree(root.status, at) },
     { operation: "replace", resource: topic, spec: topic.spec,
       status: { ...topic.status, organization, move: { ...topic.status.move, parentRef: resourceRef(target), reason } } },
   ]);

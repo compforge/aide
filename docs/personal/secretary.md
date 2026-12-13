@@ -29,7 +29,8 @@ Chief 忙时，秘书仍可为它准备下一批材料。兼容的 Deferred Inpu
 
 | 内部 Input | 事件或条件 | 时间与 Attention |
 | --- | --- | --- |
-| `aide:curate` | 8 条待整理 Note、10 次待回顾工作量、Weave 结构变化或 Note 容量压力均可触发 Normal | 零散 Note 或工作量等满 15 分钟也可触发 Normal。需求满对应时间阈值的两倍升 High，默认 30 分钟 |
+| `aide:curate` | 8 条待整理 Note、10 次待回顾工作量或 Note 容量压力均可触发 Normal | 零散 Note 或工作量等满 15 分钟也可触发 Normal。需求满对应时间阈值的两倍升 High，默认 30 分钟 |
+| `aide:organize` | 领域交接（`domain_change`）触发 Normal | 从最早未通知的变更起计，默认满 30 分钟为 High |
 | `aide:organize` | Topic 的直属未归集 Input、受托 Work 或子 Topic 数量超限时为 Normal | 从首次观察到持续超限开始计时，默认满 30 分钟为 High |
 | `aide:summary` | 全局每 15 分钟检查 Topic、Person、Address | 到复核时刻为 Normal，从本轮复核计时起点满 30 分钟为 High |
 | `aide:summary` / `aide:organize` | 单篇摘要超过 1500 字符时派发 summary。多篇时，Topic 派发 organize，Person 和 Address 派发 summary | Normal，同一对象的同一材料版本只派发一次此类请求 |
@@ -39,6 +40,10 @@ Chief 忙时，秘书仍可为它准备下一批材料。兼容的 Deferred Inpu
 有 `topicKey` 的 Topic 按直属业务 Input 统计 `maxUnfiledInput`，让尚未拆分的来源也有机会触发复核。无 key 的 Topic 沿用未归集 Input 统计。超限只提示 Chief 检查内容，是否[拆分](topic.md#从已有材料组织出新主题)取决于持续关注的事项。
 
 ### 材料归属复核
+
+[Weave](weave.md#整体定位) 调整领域归属时，为迁入方和仍独立的迁出方分别递增 `weaveRevision`。各领域在自己的[工作窗口](#工作窗口)内安排 `aide:organize`。窗口关闭时保留需求，迁移本身不会延长窗口。迁入方根据 `move.reason` 和当前子树判断是否继续下沉，迁出方检查剩余分组和材料。请求最多提示 8 个新挂入的直属 Topic，即使没有迁入提示也要检查当前树。
+
+同一领域派单前的多次变动可合并。成功投递后，`notifiedWeaveRevision` 只确认本次请求携带的版本，投递期间出现的新变动留给下轮。域内拆题、改挂和撤销分组不会再次触发这项交接。Curate 独立按 Note 和工作量安排。
 
 Curate 或其他参与者可以用 `comment_node` 在相关节点上留下 `purpose=move` 的建议，说明依据和建议目的地。已有容量整理候选从最近 32 个有讨论的材料节点中检查本 Topic 与直属材料，参考上次整理投递 `organizedAt` 后的意见，最多附带 8 个节点的引用和统计。Chief 重读原文和评论，按整篇 Note 的完整含义、Work 的完整职责决定归属。域内子 Topic 由 Organize 调整，跨域挂靠由 [Weave](weave.md#扫描与触发) 独立判断。
 
@@ -56,7 +61,7 @@ Curate 或其他参与者可以用 `comment_node` 在相关节点上留下 `purp
 
 ### 摘要复核
 
-Chief 在当前 domain Topic tree 内分工处理知识。Curate 从近期 Input 和 session 中提取有用信息，创建、读取、更新或退役普通 Note。Organize 将 Note 和 Work 挂到能覆盖其完整含义或职责的 Topic。Summary 维护 Topic、Person、Address 的长期认识。跨 domain 的 Topic 挂载调整由 Weave 负责。
+Chief 在当前 domain Topic tree 内分工处理知识。Curate 从近期 Input 和 session 中提取有用信息，创建、读取、更新或退役普通 Note。Organize 调整域内子题，按事件归位 Input，按完整含义和职责归位 Note 和 Work。Summary 维护 Topic、Person、Address 的长期认识。跨 domain 的 Topic 挂载调整由 Weave 负责。
 
 Topic 摘要由当前所属领域的 Chief 维护。Person（含 Me）和 Address 的摘要由多个领域共同维护。领域树内仍保留的业务 Input 以 `sender` 证明人物发言，以 `source` 证明场合使用。只被提及或列为收件人不算发言。Input 移动或 Topic 重组后按当前归属判断。Default 与其他领域遵循同一规则。
 
