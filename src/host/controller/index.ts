@@ -88,7 +88,7 @@ export interface HarnessAdapterPorts {
   runtimeId: string;
   openApproval: OpenApproval;
   log: LogSink;
-  nativeEvent: NativeEventSink;
+  nativeEvent?: NativeEventSink;
 }
 
 export interface InvocationExecutorOptions {
@@ -826,13 +826,7 @@ export class InvocationExecutor {
           this.openHarnessApproval(runtimeId, target.id, approval, context),
         log: (entry) =>
           this.options.records.log({ ...entry, harnessName: target.id }),
-        nativeEvent: (event) =>
-          this.options.records.nativeEvent(
-            target.id,
-            target.harness,
-            event,
-            runtimeId,
-          ),
+        nativeEvent: this.options.records.nativeEventSink(target.id, target.harness, runtimeId),
       });
     const runtime = { runtimeId, target, adapter, scope, sessionId };
     this.runtimes.set(key, runtime);

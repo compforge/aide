@@ -21,6 +21,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import type { ReadBackground } from "../agents/background.ts";
 import { SessionManager, type AgentSession } from "@earendil-works/pi-coding-agent";
+import { ExecutionService } from "../src/host/runtime/execution.ts";
 import { PiAdapter } from "../src/host/harness/pi/adapter.ts";
 import { createRouteAgent } from "../plugins/personal/route/agent/agent.ts";
 import { readRouteInput } from "../plugins/personal/execution/agent/read-input.ts";
@@ -54,7 +55,7 @@ import { PluginResourceStore } from "../src/host/plugin/resource/store.ts";
 import { createHarnessAdapter } from "../src/host/harness/registry.ts";
 import type { HarnessEvent, HarnessSessionReference } from "../src/host/harness/adapter.ts";
 
-type Reply = { text: string; usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number }; stop?: string; thought?: string; pause?: Promise<void> } | { tool: string; args: unknown; pause?: Promise<void> } | { error: true } | { hold: true };
+type Reply = { text: string; chunks?: readonly string[]; usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number }; stop?: string; thought?: string; pause?: Promise<void> } | { tool: string; args: unknown; pause?: Promise<void> } | { error: true } | { hold: true };
 
 function openFixtureDomain(options: Parameters<typeof domainWorld>[0] & Pick<PiAgentOptions, "cwd" | "config" | "sessionFile"> & { inputBinding?: ChiefInputBinding }) {
   return createChiefAgent(domainWorld(options), options, options.inputBinding);
@@ -412,8 +413,12 @@ async function setup(t: TestContext, respond: (request: Record<string, unknown>,
         choices: [{ index: 0, delta, finish_reason }],
       })}\n\n`);
       if ("thought" in reply) chunk({ role: "assistant", reasoning_content: reply.thought }, null);
-      chunk({ role: "assistant", ...("tool" in reply ? { content: "我来处理。", tool_calls: [{ index: 0,
-        id: `tool-${requests.length}`, type: "function", function: { name: reply.tool, arguments: JSON.stringify(reply.args) } }] } : { content: reply.text }) }, null);
+      if ("tool" in reply) {
+        chunk({ role: "assistant", content: "我来处理。", tool_calls: [{ index: 0,
+          id: `tool-${requests.length}`, type: "function", function: { name: reply.tool, arguments: JSON.stringify(reply.args) } }] }, null);
+      } else {
+        for (const content of reply.chunks ?? [reply.text]) chunk({ role: "assistant", content }, null);
+      }
       if ("pause" in reply) await reply.pause;
       chunk({}, "tool" in reply ? "tool_calls" : reply.stop ?? "stop");
       if ("usage" in reply && reply.usage) res.write(`data: ${JSON.stringify({
@@ -651,6 +656,61 @@ test("Pi streams thought and answer before completion without duplicating the fi
   const outputs = [...fixture.session.projection.messages.values()].filter((message) => message.kind === "output");
   assert.equal(outputs.filter((message) => message.role === "agent").length, 1);
   assert.equal(outputs.filter((message) => message.role === "thought").length, 1);
+});
+
+/** @case Native diagnostics are opt-in and do not duplicate cumulative Pi snapshots or alter delivery. */
+test("Pi streams the same long reply with native diagnostics disabled or enabled", { timeout: 20_000 }, async t => {
+  const chunks = Array.from({ length: 300 }, (_, i) => `Part ${i} of the model response.\n`);
+  const answer = chunks.join("");
+  const fixture = await setup(t, () => ({ text: answer, chunks }));
+  const target = { id: "fixture", harness: "pi" as const };
+  for (const traceNativeEvents of [undefined, true]) {
+    const home = join(fixture.config.cwd, traceNativeEvents ? "trace-on" : "trace-default");
+    const service = new ExecutionService(home, {
+      cwd: fixture.config.cwd, defaultHarness: target.id, harnesses: [target], resolveHarness: () => target, traceNativeEvents,
+      createAdapter(configuration, ports) {
+        assert.equal(typeof ports.nativeEvent, traceNativeEvents ? "function" : "undefined");
+        return createHarnessAdapter(configuration, { ...ports, targetConfig: { harness: "pi" }, piConfig: fixture.config.config });
+      },
+    });
+    const observed: string[] = [];
+    let final: unknown;
+    service.subscribeEvents(event => {
+      if (event.kind === "agent_message_chunk") {
+        const content = event.payload.content;
+        if (content.type === "text" && typeof content.text === "string") observed.push(content.text);
+      }
+      if (event.kind === "agent_message" && event.payload.phase === "final") final = event.payload.content;
+    });
+    try {
+      const result = await service.invoke({ pluginInstanceId: "fixture", namespace: "v1", executionId: "long-reply" }, {
+        verb: "harness", input: { title: "Long reply", prompt: "Stream an answer", timeoutMs: 5000 },
+      });
+      assert.equal(result.state, "success");
+      assert.ok(result.agent?.sessionId);
+    } finally {
+      await service.close();
+    }
+    assert.deepEqual(observed, chunks);
+    assert.deepEqual(final, [{ type: "text", text: answer }]);
+    const path = join(home, "harness-native.jsonl");
+    if (!traceNativeEvents) {
+      assert.equal(existsSync(path), false);
+      continue;
+    }
+    const raw = readFileSync(path, "utf8");
+    const events = raw.trim().split("\n").map(line => JSON.parse(line));
+    const updates = events.filter(e => e.message === "message_update");
+    const deltas = updates.map(e => e.attributes.payload).filter(e => e.type === "text_delta");
+    assert.deepEqual(deltas.map(e => e.delta), chunks);
+    assert.ok(updates.every(e => e.invocationId && e.attributes.runtimeId));
+    assert.ok(updates.every(e => {
+      const { payload } = e.attributes;
+      return !("message" in payload || "partial" in payload || "content" in payload);
+    }));
+    assert.equal(events.filter(e => e.message === "message_end" && e.attributes.payload.message.role === "assistant").length, 1);
+    assert.ok(raw.length < 500 * 1024, "trace grows with deltas, not with the sum of snapshots");
+  }
 });
 
 test("Pi answers directly without work and resumes its native history", { timeout: 20_000 }, async (t) => {

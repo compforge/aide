@@ -26,6 +26,7 @@ const { values } = parseArgs({ options: { "agent-session": { type: "string", def
 const agentSession = AgentSessionMode.parse(values["agent-session"]);
 const environment = Object.freeze({ ...process.env });
 const log = pino({ level: environment.LOG_LEVEL ?? "info" });
+const traceNativeEvents = environment.AIDE_HARNESS_NATIVE_TRACE === "1";
 const home = resolve(environment.AIDE_HOME ?? `${homedir()}/.aide`);
 const path = resolve(home, "host");
 const host = environment.AIDE_HOST ?? "0.0.0.0";
@@ -58,7 +59,7 @@ await withAsyncFileLock(path, async () => {
   try {
     const transports = new Map(Object.values(config.channels).filter(c => c.enabled).map(c => [c.appId, larkTransport(c, log.child({ appId: c.appId }))]));
     const aide: Aide = new Aide(home, {
-      usageStore, agentSession, config, connectors, connectorCatalog: await connectors.list(),
+      usageStore, agentSession, traceNativeEvents, config, connectors, connectorCatalog: await connectors.list(),
       readSession: (agent, expectedScopeRole, toolCallIds) => {
         // Historical receipts can still reference the retired harness in the same native Pi directory.
         const selected = agent.harness === "gate" ? harnesses.chief : sessionConfigs[agent.harness];
@@ -92,7 +93,7 @@ await withAsyncFileLock(path, async () => {
       }, log, new ChannelSettings(file, config, log));
       for (const { bot, channelLog } of bots)
         void bot.start().catch(() => channelLog.error("Lark channel startup failed; check credentials and network"));
-      log.info({ host, port, path, agentSession }, "Aide listening");
+      log.info({ host, port, path, agentSession, traceNativeEvents }, "Aide listening");
       await new Promise<void>((done) => {
         const stop = () => {
           process.off("SIGTERM", stop);
