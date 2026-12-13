@@ -8,9 +8,9 @@ import (
 
 // @spec The text scan budget counts inspected entries, including pages without matches.
 func (client *apiClient) search(out, hints io.Writer, op string, query map[string]any, budget int) error {
-	pageLimit := 100
+	pageLimit := 20
 	if limit, supplied := query["limit"].(int); supplied {
-		if limit < 1 || limit > pageLimit {
+		if limit < 1 || limit > 100 {
 			return fmt.Errorf("--limit must be 1..100")
 		}
 		pageLimit = limit

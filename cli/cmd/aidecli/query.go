@@ -15,7 +15,7 @@ var fsOperations = []fsOperation{
 	{"stat [PATH]", "Show metadata for an entry", "PATH defaults to /topics."},
 	{"tree [PATH]", "Show a directory tree", "PATH defaults to /topics. Text follows pages automatically. --limit counts visible entries, including the root. JSON returns one page with its continuation cursor."},
 	{"find [PATH]", "Find entries by name, kind or type", "PATH defaults to /topics. Text searches across pages up to --scan-limit."},
-	{"rg TEXT [PATH]", "Search file contents", "PATH defaults to /topics. Text searches across pages up to --scan-limit."},
+	{"rg TEXT [PATH]", "Search summaries and file contents", "PATH defaults to /topics. Use --kind Topic to search only topic summaries. Text searches across pages up to --scan-limit."},
 	{"cat PATH", "Print the complete text of a file", "Reads all pages at the same content version."},
 	{"read [PATH]", "Read one page of text", "PATH defaults to /topics. Resume with the offset and version printed for the next page."},
 }
@@ -55,11 +55,12 @@ func (o *fsOptions) bind(op string, flags *pflag.FlagSet) {
 		flags.BoolVar(&o.followLinks, "follow-links", false, "inspect the link target")
 	case "tree", "rg", "find":
 		depth := 8
-		limitHelp := "maximum entries scanned per page (1..100)"
+		limitHelp := "maximum entries scanned per page (1..100, default 20)"
 		if op == "tree" {
 			depth = 2
 			limitHelp = "maximum visible entries in text mode, or scan budget for one JSON page (1..100)"
 		} else {
+			flags.StringVar(&o.kind, "kind", "", "match a resource kind, e.g. Topic or Note")
 			flags.IntVar(&o.scanLimit, "scan-limit", 200, "maximum entries to scan in text mode")
 		}
 		flags.IntVar(&o.depth, "depth", depth, "maximum walk depth (0..16)")
@@ -67,7 +68,6 @@ func (o *fsOptions) bind(op string, flags *pflag.FlagSet) {
 		flags.BoolVar(&o.followLinks, "follow-links", false, "follow links during traversal")
 		if op == "find" {
 			flags.StringVar(&o.name, "name", "", "match a name glob")
-			flags.StringVar(&o.kind, "kind", "", "match a resource kind")
 			flags.StringVar(&o.entryType, "entry-type", "", "match an entry type")
 		}
 	case "read":

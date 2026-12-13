@@ -1,6 +1,6 @@
 import { FSQueryError } from "./fs-error.ts";
 import { decodeCursor, encodeCursor } from "./cursor.ts";
-import { entryId, walk, type DirectoryEntry, type DirectoryPage, type FindOptions, type FSQuery, type WalkOptions } from "./fs-query.ts";
+import { childPath, entryId, walk, type DirectoryEntry, type DirectoryPage, type FindOptions, type FSQuery, type WalkOptions } from "./fs-query.ts";
 import { fsChildNameIndex, fsNameSegment, type FSReadContext, type Resource, type ResourceClient, type ResourceNamespace, type ResourceOwnerReference } from "@compforge/aide-plugin";
 import type { ResourceStorage } from "./storage.ts";
 
@@ -10,6 +10,7 @@ export interface FSEntry { ref: ResourceOwnerReference; name: string; parent: st
 interface FSAccess {
   view?: string;
   includeComments?: boolean;
+  descend?(entry: DirectoryEntry, kind: string): boolean;
   project?(resource: Resource<unknown, unknown>): {
     read(): { content: unknown; version: string };
     searchText?(): string;
@@ -58,13 +59,14 @@ export class ResourceFilesystem {
     if (!definitions.length) return [];
     const types = definitions.flatMap(({ type }) => [type.apiVersion, type.kind]);
     const placeholders = definitions.map(() => "(?,?)").join(",");
+    // @why SQLite can prefer a scope-wide resource scan for key order. Drive lookups from the directory index.
     const rows = this.storage.db.prepare(`SELECT r.key,r.uid,r.data->>'$.object.kind' AS kind,
       r.data->>'$.object.apiVersion' AS apiVersion,r.data->>'$.object.metadata.name' AS id,r.data->>'$.object.metadata.resourceVersion' AS version,n.value AS label,p.value AS parent
-      FROM resource_indexes e JOIN resources r ON r.key=e.source
+      FROM resource_indexes e CROSS JOIN resources r ON r.key=e.source
       JOIN resource_indexes n ON n.source=r.key AND n.name='aide.fs.name'
       JOIN resource_indexes p ON p.source=r.key AND p.name='aide.fs.parent'
       WHERE r.scope=? AND r.data->>'$.object.metadata.namespace'=? AND (r.data->>'$.object.apiVersion',r.data->>'$.object.kind') IN (VALUES ${placeholders})
-        AND ${where} ORDER BY r.key LIMIT ?`)
+        AND ${where} ORDER BY e.source LIMIT ?`)
       .all(this.scope, this.access.namespace ?? "v1", ...types, ...args, limit);
     return rows.map(row => ({ key: String(row.key), entry: {
       entryType: this.storage.definition(this.scope, { apiVersion: String(row.apiVersion), kind: String(row.kind) }).fs!.entryType ?? "directory",
@@ -74,7 +76,7 @@ export class ResourceFilesystem {
   }
 
   entry(uid: string): FSEntry | undefined {
-    return this.rows("e.name='aide.fs.parent' AND r.uid=?", [uid], 1)[0]?.entry;
+    return this.rows("e.name='aide.fs.parent' AND e.source=(SELECT key FROM resources WHERE uid=?)", [uid], 1)[0]?.entry;
   }
 
   contains(entry: FSEntry, rootUid: string) {
@@ -103,7 +105,7 @@ export class ResourceFilesystem {
 
   private children(parent: string, after: string, match?: Match, limit = pageSize, kinds?: readonly string[], exclude = false) {
     const index = match && fsChildNameIndex(parent, match.name);
-    let where = (index ? "e.name=?" : "e.name IN ('aide.fs.parent','aide.fs.link')") + " AND e.value=? AND r.key>?";
+    let where = (index ? "e.name=?" : "e.name IN ('aide.fs.parent','aide.fs.link')") + " AND e.value=? AND e.source>?";
     const args = index ? [index.name, index.value, after] : [parent, after];
     if (kinds?.length) {
       where += " AND r.data->>'$.object.kind' " + (exclude ? "NOT IN" : "IN") + " (" + kinds.map(() => "?").join(",") + ")";
@@ -212,16 +214,27 @@ export class ResourceFilesystem {
     return { at, link, catalog: mount, virtual, segment: childSegment };
   }
 
-  private page({ at, virtual }: Resolved, after: string, limit: number): DirectoryPage {
+  /** @why Only potential collisions need per-sibling visibility checks. Include names beyond the current page. */
+  private duplicateNames(parent: string, entries: FSEntry[]) {
+    const keys = entries.map(entry => fsChildNameIndex(parent, entry.name));
+    if (!keys.length) return new Set<string>();
+    const rows = this.storage.db.prepare(`SELECT value FROM resource_indexes
+      WHERE name=? AND value IN (${keys.map(() => "?").join(",")}) GROUP BY value HAVING count(*) > 1`)
+      .all(keys[0]!.name, ...keys.map(key => key.value));
+    const duplicates = new Set(rows.map(row => row.value));
+    return new Set(entries.filter((_, i) => duplicates.has(keys[i]!.value)).map(entry => entry.name));
+  }
+
+  private page({ at, virtual }: Resolved, after: string, limit: number, project = describe): DirectoryPage {
     if (at === "/") {
       const definitions = this.catalogs();
       const catalogs = [...new Set(definitions.map(d => d.fs!.catalog!))].sort().filter(name => name > after);
       return { rows: catalogs.slice(0, limit).map(name => {
         const definition = definitions.find(d => d.fs!.catalog === name)!;
-        if (!definition.fs!.mountRoot) return { key: name, item: describe({ at: "/" + name, link: false }) };
+        if (!definition.fs!.mountRoot) return { key: name, item: project({ at: "/" + name, link: false }) };
         const roots = this.children("/" + name, "", undefined, 1);
         const root = roots.length === 1 && roots[0]!.entry;
-        return { key: name, item: root && this.visible(root) ? describe({ at: root, link: false, catalog: name }) : undefined };
+        return { key: name, item: root && this.visible(root) ? project({ at: root, link: false, catalog: name }) : undefined };
       }), more: catalogs.length > limit };
     }
     if (virtual?.type === "file" || (typeof at !== "string" && at.entryType === "file")) return { rows: [], more: false };
@@ -231,7 +244,7 @@ export class ResourceFilesystem {
     const virtuals = typeof at === "string" ? [] : this.virtuals(at, virtual?.path);
     const reserved = new Set(virtuals.map(v => v.path.split("/").at(-1)!));
     const entries = !inVirtual ? [] : virtuals
-      .map(v => ({ key: virtualKey + v.path, item: describe({ at, link: false, virtual: v }) }))
+      .map(v => ({ key: virtualKey + v.path, item: project({ at, link: false, virtual: v }) }))
       .filter(row => row.key > after).sort((a, b) => a.key < b.key ? -1 : 1);
     if (entries.length > limit) return { rows: entries.slice(0, limit), more: true };
     const parent = typeof at === "string" ? at : "@" + at.ref.uid;
@@ -239,9 +252,14 @@ export class ResourceFilesystem {
     const kinds = virtual ? folders?.[virtual.path] : folders && Object.values(folders).flat();
     const remaining = limit - entries.length;
     const rows = this.children(parent, inVirtual ? "" : after, undefined, remaining, kinds, !virtual);
-    return { rows: [...entries, ...rows.slice(0, remaining).map(({ key, entry }) => ({
-      key, item: this.visible(entry) ? describe({ at: entry, link: entry.parent !== parent, segment: this.segment(parent, entry, reserved, kinds, !virtual) }) : undefined,
-    }))], more: rows.length > remaining };
+    const page = rows.slice(0, remaining);
+    const duplicates = this.duplicateNames(parent, page.map(row => row.entry));
+    return { rows: [...entries, ...page.map(({ key, entry }) => {
+      if (!this.visible(entry)) return { key };
+      const segment = reserved.has(entry.name) || duplicates.has(entry.name)
+        ? this.segment(parent, entry, reserved, kinds, !virtual) : fsNameSegment(entry.name);
+      return { key, item: project({ at: entry, link: entry.parent !== parent, segment }) };
+    })], more: rows.length > remaining };
   }
 
   /** Project a known resource into the same named directory entry that ls would return. */
@@ -335,12 +353,23 @@ export class ResourceFilesystem {
   }
 
   private query(path: string, query: FSQuery, options: WalkOptions) {
+    // A page and its descendants share one snapshot. Resume revalidates all active ancestors.
+    const resolved = new Map<string, Resolved>();
     return this.storage.transaction(() => walk({
-      stat: path => describe(this.resolve(path)),
-      page: (path, after, limit) => this.page(this.resolve(path), after, limit),
-      text: item => {
-        const entry = this.entry((item.ref ?? item.ownerRef)!.uid);
-        if (!entry || (this.access.readable && !this.access.readable(entry))) return;
+      descend: this.access.descend,
+      stat: path => {
+        const current = this.resolve(path);
+        resolved.set(path, current);
+        return describe(current);
+      },
+      page: (path, after, limit) => this.page(resolved.get(path)!, after, limit, child => {
+        const item = describe(child);
+        resolved.set(childPath(path, item.segment), child);
+        return item;
+      }),
+      text: (item, path) => {
+        const entry = resolved.get(path)!.at;
+        if (typeof entry === "string" || this.access.readable?.(entry) === false) return;
         if (item.virtualPath) {
           const file = this.files(entry)[item.virtualPath];
           return file?.searchable ? file.read(this.context).text : undefined;
@@ -356,7 +385,9 @@ export class ResourceFilesystem {
   find(path: string, options: FindOptions = {}) {
     return this.query(path, { operation: "find", name: options.name, kind: options.kind, entryType: options.entryType }, options);
   }
-  rg(path: string, text: string, options: WalkOptions = {}) { return this.query(path, { operation: "rg", text }, options); }
+  rg(path: string, text: string, options: WalkOptions & { kind?: string } = {}) {
+    return this.query(path, { operation: "rg", text, kind: options.kind }, options);
+  }
 
   private open({ at: entry, virtual }: Resolved) {
     if (virtual) throw new Error("Virtual entries have no write operation");

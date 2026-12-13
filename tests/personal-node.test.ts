@@ -230,6 +230,7 @@ test("aidecli reads the authenticated FS from a different cwd and preserves page
   const address = server.address();
   assert.ok(address && typeof address === "object");
   await seedNotes(client, topic, [{ id: "decision", text: "routing evidence" }]);
+  await writeSummary(client, topic, { text: "routing overview" });
   const binary = join(home, "aidecli");
   const module = fileURLToPath(new URL("../cli/", import.meta.url));
   await promisify(execFile)("go", ["build", "-o", binary, "./cmd/aidecli"], { cwd: module });
@@ -247,6 +248,15 @@ test("aidecli reads the authenticated FS from a different cwd and preserves page
   });
   const listing = await run(["ls", "-l", "/topics/Example"]);
   assert.match(listing.stdout, /^symlink\s+Output\s+(.+ report body) -> \/outputs\/\1$/m);
+  const summaries = await run(["rg", "routing", "/topics", "--kind", "Topic", "--limit", "2"]);
+  assert.equal(summaries.stdout, "/topics/Example: routing overview\n");
+  for (const args of [["find"], ["rg", "routing"]]) {
+    const all = await page(...args, "/topics", "--limit", "100");
+    const topics = await page(...args, "/topics", "--kind", "Topic", "--limit", "100");
+    assert.ok(topics.scanned < all.scanned);
+    assert.equal(topics.next, null);
+    assert.deepEqual(topics.items, all.items.filter((item: { ref?: { kind: string } }) => item.ref?.kind === "Topic"));
+  }
   const search = await run(["rg", "routing evidence", "/topics/Example/notes", "--limit", "1", "--scan-limit", "5"]);
   assert.match(search.stdout, /routing evidence: routing evidence/);
   assert.equal(search.stderr, "");

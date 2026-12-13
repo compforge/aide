@@ -13,7 +13,7 @@ export const FSQuerySchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("tree"), ...walk }),
   z.strictObject({ op: z.literal("find"), ...walk, name: z.string().max(500).optional(), kind: z.string().max(100).optional(),
     entryType: z.enum(["file", "directory", "symlink"]).optional() }),
-  z.strictObject({ op: z.literal("rg"), ...walk, query: z.string().min(1).max(200).refine(text => !!text.trim()) }),
+  z.strictObject({ op: z.literal("rg"), ...walk, kind: z.string().min(1).max(100).optional(), query: z.string().min(1).max(200).refine(text => !!text.trim()) }),
   z.strictObject({ op: z.literal("read"), path, offset: z.number().int().nonnegative().optional(), expectedVersion: z.string().optional() }),
 ]);
 

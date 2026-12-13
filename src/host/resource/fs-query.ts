@@ -34,22 +34,26 @@ export interface FindOptions extends WalkOptions {
 export type FSQuery =
   | { operation: "tree" }
   | { operation: "find"; name?: string; kind?: string; entryType?: EntryType }
-  | { operation: "rg"; text: string };
+  | { operation: "rg"; text: string; kind?: string };
 
 interface Frame { segment: string; identity: string; after: string | null }
 type Row = { key: string; item?: DirectoryEntry };
 export type DirectoryPage = { rows: Row[]; more: boolean };
 interface WalkSource {
+  descend?(entry: DirectoryEntry, kind: string): boolean;
   stat(path: string): DirectoryEntry;
   page(path: string, after: string, limit: number): DirectoryPage;
-  text(entry: DirectoryEntry): string | undefined;
+  text(entry: DirectoryEntry, location: string): string | undefined;
 }
 
 export function entryId(item: DirectoryEntry) { return item.ownerRef ? JSON.stringify([item.ownerRef.uid, item.virtualPath]) : item.ref?.uid ?? "/" + item.segment; }
 function expandable(item: DirectoryEntry, follow: boolean) {
   return item.entryType === "directory" || (follow && item.entryType === "symlink" && item.targetEntryType === "directory");
 }
-function childPath(parent: string, segment: string) { return parent.endsWith("/") ? parent + segment : parent + "/" + segment; }
+export function childPath(parent: string, segment: string) { return parent.endsWith("/") ? parent + segment : parent + "/" + segment; }
+
+// A slash inside a display name is one literal character, not a path boundary for glob wildcards.
+function globName(value: string) { return value.toLowerCase().replaceAll("/", "\0"); }
 
 /** @spec Traverse one visible subtree depth-first. Budget counts inspected entries including hidden rows and misses.
  * Stored positions are live keysets. An active ancestor must still resolve inside the caller's view on resume.
@@ -61,6 +65,9 @@ export function walk(source: WalkSource, scope: string, path: string, query: FSQ
   if (!Number.isInteger(depth) || depth < 0 || depth > 16 || !Number.isInteger(limit) || limit < 1 || limit > 100)
     throw new Error("FS depth must be 0..16 and limit 1..100");
   if (query.operation === "rg" && !query.text.trim()) throw new Error("FS text query must be nonempty");
+  const kind = query.operation === "tree" ? undefined : query.kind;
+  const pattern = query.operation === "find" && query.name ? globName(query.name) : undefined;
+  const descend = (item: DirectoryEntry) => expandable(item, followLinks) && (!kind || source.descend?.(item, kind) !== false);
   const root = source.stat(path);
   const binding = JSON.stringify([scope, path, entryId(root), root.entryType, query, depth, followLinks]);
   const frames = after ? decodeCursor<Frame[]>(after, binding) : [];
@@ -69,12 +76,12 @@ export function walk(source: WalkSource, scope: string, path: string, query: FSQ
   let scanned = 0;
   function visit(item: DirectoryEntry, location: string, level: number) {
     let excerpt: string | undefined;
+    if (kind && item.ref?.kind !== kind) return;
     if (query.operation === "find") {
-      if ((query.kind && item.ref?.kind !== query.kind) || (query.entryType && item.entryType !== query.entryType)
-        || (query.name && !matchesGlob(item.name.toLowerCase(), query.name.toLowerCase()))) return;
+      if ((query.entryType && item.entryType !== query.entryType) || (pattern && !matchesGlob(globName(item.name), pattern))) return;
     } else if (query.operation === "rg") {
       if ((!item.ref && !(item.ownerRef && item.entryType === "file")) || (item.entryType === "symlink" && !followLinks)) return;
-      const text = source.text(item);
+      const text = source.text(item, location);
       const index = text?.toLowerCase().indexOf(query.text.toLowerCase()) ?? -1;
       if (index < 0) return;
       excerpt = text!.slice(Math.max(0, index - 64), index + query.text.length + 96);
@@ -84,13 +91,13 @@ export function walk(source: WalkSource, scope: string, path: string, query: FSQ
   if (!after) {
     scanned++;
     visit(root, path, 0);
-    if (depth && expandable(root, followLinks)) frames.push({ segment: "", identity: entryId(root), after: "" });
+    if (depth && descend(root)) frames.push({ segment: "", identity: entryId(root), after: "" });
   }
   const paths = [path];
   for (let i = 1; i < frames.length; i++) {
     const location = childPath(paths[i - 1]!, frames[i]!.segment);
     const current = source.stat(location);
-    if (entryId(current) !== frames[i]!.identity || !expandable(current, followLinks))
+    if (entryId(current) !== frames[i]!.identity || !descend(current))
       throw new FSQueryError("changed", "FS subtree changed; restart the query");
     paths.push(location);
   }
@@ -111,7 +118,7 @@ export function walk(source: WalkSource, scope: string, path: string, query: FSQ
     const child = childPath(location, row.item.segment);
     visit(row.item, child, frames.length);
     const identity = entryId(row.item);
-    if (frames.length < depth && expandable(row.item, followLinks)
+    if (frames.length < depth && descend(row.item)
       && !frames.some(parent => parent.identity === identity)) {
       frames.push({ segment: row.item.segment, identity, after: "" });
       paths.push(child);
