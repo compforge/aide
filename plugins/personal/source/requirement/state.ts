@@ -4,7 +4,10 @@ export interface CommentWindow { start: string; end: string; cursor?: string; pa
 export interface TrackedRequirement {
   identity: RequirementIdentity;
   fingerprint: string;
+  listFingerprint?: string;
+  nextDetailCheckAt?: string;
   retiring: boolean;
+  retireAfter?: string;
   baselineAt: string;
   commentsThrough: string;
   recent: Record<string, { fingerprint: string; at: string }>;
