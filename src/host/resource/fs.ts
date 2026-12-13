@@ -1,3 +1,4 @@
+import { fsAlias, shortLabel } from "./fs-alias.ts";
 import { FSQueryError } from "./fs-error.ts";
 import { decodeCursor, encodeCursor } from "./cursor.ts";
 import { childPath, entryId, walk, type DirectoryEntry, type DirectoryPage, type FindOptions, type FSQuery, type WalkOptions } from "./fs-query.ts";
@@ -10,6 +11,7 @@ export interface FSEntry { ref: ResourceOwnerReference; name: string; parent: st
 interface FSAccess {
   view?: string;
   includeComments?: boolean;
+  compactNames?: boolean;
   descend?(entry: DirectoryEntry, kind: string): boolean;
   project?(resource: Resource<unknown, unknown>): {
     read(): { content: unknown; version: string };
@@ -24,7 +26,7 @@ interface FSAccess {
   writer?: { client: ResourceClient; authorize(entry: FSEntry, command: unknown): void };
 }
 type Location = string | FSEntry;
-type Match = { name: string; resource?: Pick<ResourceOwnerReference, "apiVersion" | "kind" | "name"> };
+type Match = { name: string; alias?: boolean; resource?: Pick<ResourceOwnerReference, "apiVersion" | "kind" | "name"> };
 interface Virtual { path: string; type: "directory" | "file" }
 interface Resolved { at: Location; link: boolean; segment?: string; catalog?: string; virtual?: Virtual }
 function describe({ at, link, catalog, virtual, segment }: Resolved): DirectoryEntry {
@@ -106,7 +108,7 @@ export class ResourceFilesystem {
   private children(parent: string, after: string, match?: Match, limit = pageSize, kinds?: readonly string[], exclude = false) {
     const index = match && fsChildNameIndex(parent, match.name);
     let where = (index ? "e.name=?" : "e.name IN ('aide.fs.parent','aide.fs.link')") + " AND e.value=? AND e.source>?";
-    const args = index ? [index.name, index.value, after] : [parent, after];
+    const args = index ? [match?.alias ? "aide.fs.alias" : index.name, index.value, after] : [parent, after];
     if (kinds?.length) {
       where += " AND r.data->>'$.object.kind' " + (exclude ? "NOT IN" : "IN") + " (" + kinds.map(() => "?").join(",") + ")";
       args.push(...kinds);
@@ -132,19 +134,29 @@ export class ResourceFilesystem {
     const parts = segment.split(";").map(decodeURIComponent);
     if (parts.length !== 1 && parts.length !== 4) throw missing();
     const match = { name: parts[0]!, resource: parts.length === 4 ? { name: parts[1]!, kind: parts[2]!, apiVersion: parts[3]! } : undefined };
-    const rows = this.matches(parent, match, kinds, exclude);
-    const entry = rows.next();
+    let rows = this.matches(parent, match, kinds, exclude);
+    let entry = rows.next();
+    if (entry.done && !match.resource && this.access.compactNames && /@[0-9a-f]{8}$/.test(match.name)) {
+      rows = this.matches(parent, { name: match.name, alias: true }, kinds, exclude);
+      entry = rows.next();
+    }
     if (rows.next().value) throw new FSQueryError("invalid", "Ambiguous entry name; use the segment returned by ls");
     return entry.done ? undefined : entry.value;
   }
 
   private segment(parent: string, entry: FSEntry, reserved: Set<string>, kinds?: readonly string[], exclude = false) {
-    const siblings = this.matches(parent, { name: entry.name }, kinds, exclude);
-    if (!reserved.has(entry.name)) {
-      for (const sibling of siblings) {
-        if (sibling.ref.uid !== entry.ref.uid) return fsNameSegment(entry.name, entry.ref);
+    const conflicts = (match: Match) => {
+      for (const sibling of this.matches(parent, match, kinds, exclude)) {
+        if (sibling.ref.uid !== entry.ref.uid) return true;
       }
-      return fsNameSegment(entry.name);
+      return false;
+    };
+    const long = this.access.compactNames && shortLabel(entry.name) !== entry.name;
+    if (!long && !reserved.has(entry.name) && !conflicts({ name: entry.name })) return fsNameSegment(entry.name);
+    if (this.access.compactNames) {
+      const name = fsAlias(entry.name, entry.ref.uid);
+      // A literal name takes precedence, even if it looks like an alias.
+      if (!conflicts({ name }) && !conflicts({ name, alias: true })) return fsNameSegment(name);
     }
     return fsNameSegment(entry.name, entry.ref);
   }
@@ -215,14 +227,14 @@ export class ResourceFilesystem {
   }
 
   /** @why Only potential collisions need per-sibling visibility checks. Include names beyond the current page. */
-  private duplicateNames(parent: string, entries: FSEntry[]) {
-    const keys = entries.map(entry => fsChildNameIndex(parent, entry.name));
+  private duplicateNames(parent: string, names: string[]) {
+    const keys = names.map(name => fsChildNameIndex(parent, name));
     if (!keys.length) return new Set<string>();
     const rows = this.storage.db.prepare(`SELECT value FROM resource_indexes
-      WHERE name=? AND value IN (${keys.map(() => "?").join(",")}) GROUP BY value HAVING count(*) > 1`)
+      WHERE name IN (?, 'aide.fs.alias') AND value IN (${keys.map(() => "?").join(",")}) GROUP BY value HAVING count(*) > 1`)
       .all(keys[0]!.name, ...keys.map(key => key.value));
     const duplicates = new Set(rows.map(row => row.value));
-    return new Set(entries.filter((_, i) => duplicates.has(keys[i]!.value)).map(entry => entry.name));
+    return new Set(names.filter((_, i) => duplicates.has(keys[i]!.value)));
   }
 
   private page({ at, virtual }: Resolved, after: string, limit: number, project = describe): DirectoryPage {
@@ -253,11 +265,14 @@ export class ResourceFilesystem {
     const remaining = limit - entries.length;
     const rows = this.children(parent, inVirtual ? "" : after, undefined, remaining, kinds, !virtual);
     const page = rows.slice(0, remaining);
-    const duplicates = this.duplicateNames(parent, page.map(row => row.entry));
-    return { rows: [...entries, ...page.map(({ key, entry }) => {
+    const names = page.map(({ entry }) => this.access.compactNames && shortLabel(entry.name) !== entry.name
+      ? fsAlias(entry.name, entry.ref.uid) : entry.name);
+    const duplicates = this.duplicateNames(parent, names);
+    return { rows: [...entries, ...page.map(({ key, entry }, index) => {
       if (!this.visible(entry)) return { key };
-      const segment = reserved.has(entry.name) || duplicates.has(entry.name)
-        ? this.segment(parent, entry, reserved, kinds, !virtual) : fsNameSegment(entry.name);
+      const name = names[index]!;
+      const segment = reserved.has(name) || duplicates.has(name)
+        ? this.segment(parent, entry, reserved, kinds, !virtual) : fsNameSegment(name);
       return { key, item: project({ at: entry, link: entry.parent !== parent, segment }) };
     })], more: rows.length > remaining };
   }
@@ -279,7 +294,7 @@ export class ResourceFilesystem {
   }
 
   /** @spec A link exposes a primary path only when its entire ancestry is visible in the current view. */
-  private primaryPath(uid: string): string | undefined {
+  primaryPath(uid: string): string | undefined {
     const segments: string[] = [];
     const visited = new Set<string>();
     let entry = this.entry(uid);

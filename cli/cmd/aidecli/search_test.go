@@ -28,7 +28,7 @@ func TestSearchPageSize(t *testing.T) {
 		if limit != 0 {
 			query["limit"] = limit
 		}
-		if err := client.search(io.Discard, io.Discard, "find", query, 200); err != nil {
+		if err := client.search(io.Discard, io.Discard, "find", query, 200, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -57,13 +57,13 @@ func TestTextSearchBudget(t *testing.T) {
 	defer server.Close()
 	client := apiClient{origin: server.URL, httpClient: server.Client()}
 	var out, hints bytes.Buffer
-	err := client.search(&out, &hints, "rg", map[string]any{"op": "rg", "limit": 2}, 4)
+	err := client.search(&out, &hints, "rg", map[string]any{"op": "rg", "limit": 2}, 4, false)
 	if err != nil || out.String() != "/topics/Example/README.md: evidence\n" || hints.Len() != 0 {
 		t.Fatalf("complete search: stdout=%q stderr=%q error=%v", out.String(), hints.String(), err)
 	}
 	out.Reset()
 	hints.Reset()
-	err = client.search(&out, &hints, "rg", map[string]any{"op": "rg"}, 2)
+	err = client.search(&out, &hints, "rg", map[string]any{"op": "rg"}, 2, false)
 	if err != nil || out.Len() != 0 || hints.String() != "Search incomplete after scanning 2 entries. Increase --scan-limit or narrow the path.\n" {
 		t.Fatalf("bounded search: stdout=%q stderr=%q error=%v", out.String(), hints.String(), err)
 	}

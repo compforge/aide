@@ -55,6 +55,20 @@ test("FS registration backfills a projection over existing CRDs and dispatches t
   assert.throws(() => scoped.tree("/projects", { after: empty.next! }), /cursor/);
   assert.throws(() => scoped.ls("/projects", "project-19"), /cursor/);
   const path = "/projects/" + fsNameSegment("duplicate", { ...type, name: "project-00" });
+  // Old names remain readable. Short segments have to work across pages and respect the current view.
+  const compact = new ResourceFilesystem(current, "example", {} as FSReadContext, { compactNames: true });
+  const duplicates = compact.find("/projects", { name: "duplicate", limit: 100 }).items;
+  assert.equal(new Set(duplicates.map(item => item.segment)).size, 2);
+  for (const item of duplicates) {
+    assert.match(item.segment, /^duplicate@[a-f0-9]{8}$/);
+    assert.equal(compact.stat(item.path).uid, item.uid);
+  }
+  assert.equal(compact.stat(path).uid, compact.stat(duplicates[0]!.path).uid);
+  const limited = new ResourceFilesystem(current, "example", {} as FSReadContext, {
+    compactNames: true, visible: item => item.ref.name !== "project-22",
+  });
+  assert.equal(limited.ls("/projects").items[0]!.segment, "duplicate");
+  assert.throws(() => limited.stat(duplicates[1]!.path), /unavailable/);
   const info = fs.stat(path);
   assert.equal(info.entryType, "file");
   assert.equal(info.ref?.kind, "Project");
@@ -94,6 +108,14 @@ test("FS registration backfills a projection over existing CRDs and dispatches t
   assert.equal(JSON.parse(fs.read("/projects/" + segment).text).text, "project-00");
   assert.equal(reads, 1);
   assert.throws(() => fs.write("/projects/duplicate", {}), /writer/);
+
+  const alias = duplicates[0]!.segment;
+  current.write("literal", "example", { object: { ...type, metadata: { ...first.items[0]!.ref!, name: "literal", uid: "literal",
+    creationTimestamp: new Date(0).toISOString(), resourceVersion: "1", generation: 1 }, spec: { label: alias }, status: {} } });
+  assert.equal(compact.stat("/projects/" + alias).uid, "literal");
+  const qualified = compact.find("/projects", { name: "duplicate", limit: 100 }).items[0]!;
+  assert.equal(qualified.segment, segment);
+  assert.equal(compact.stat(qualified.path).uid, info.uid);
 });
 
 test("Recursive FS queries respect link cycles, live visibility and a view's search projection", t => {

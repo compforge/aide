@@ -1,7 +1,8 @@
 import { attachment } from "./move.ts";
 import { commentsFor } from "./comment.ts";
 import type { Resource, FSNode, FSVirtualFile, FSReadContext, ResourceClient, ResourceOwnerReference } from "@compforge/aide-plugin";
-import { resourceRef } from "../input/state.ts";
+import { resourceRef, type Input } from "../input/state.ts";
+import { describeInput } from "../input/printer.ts";
 import { WriterResourceSchema, noteName, noteView, type NoteResource } from "../note/model.ts";
 import { upsertNote, type NoteUpdate } from "../note/service.ts";
 import { ownerSummary, summaryText, writeSummary, type SummaryUpdate } from "../note/summary.ts";
@@ -24,14 +25,13 @@ export type NodeRef = ResourceOwnerReference;
  * use existing domain validators; parentRef is outside every write contract.
  * @link docs/personal/fs.md
  */
-export abstract class Node<R extends Resource<unknown, unknown>, W, V> implements FSNode<W> {
+export abstract class Node<R extends Resource<unknown, unknown>> implements FSNode {
   readonly ref: NodeRef;
   constructor(readonly resource: R, readonly parentRef: NodeRef | null, readonly name: string, readonly move?: FSNode["move"]) {
     this.ref = resourceRef(resource);
   }
   comments(ctx: FSReadContext) { return commentsFor(ctx.resources, this.ref.uid); }
-  abstract read(store: FSReadContext): V;
-  abstract write(client: ResourceClient, input: W): Promise<unknown>;
+  abstract read(store: FSReadContext): unknown;
 }
 
 interface SummaryWrite {
@@ -63,7 +63,7 @@ function summaryFiles(owner: TopicResource | WorkResource | PersonResource | Add
   } } };
 }
 
-export class TopicNode extends Node<TopicResource, SummaryWrite, ReturnType<typeof summary>> {
+export class TopicNode extends Node<TopicResource> {
   constructor(r: TopicResource) { super(r, r.status.move?.parentRef ?? null, topicName(r), r.status.move && attachment(r.status.move)); }
   get files() { return summaryFiles(this.resource); }
   read(store: FSReadContext) { return summary(store, this.resource); }
@@ -77,7 +77,7 @@ interface NoteWrite {
   origin?: InputOrigin;
   update: Omit<NoteUpdate, "noteId" | "subject" | "version"> & { version: string };
 }
-export class NoteNode extends Node<NoteResource, NoteWrite, ReturnType<typeof noteView>> {
+export class NoteNode extends Node<NoteResource> {
   get links() { return [...this.resource.spec.people, ...this.resource.spec.addresses]; }
   constructor(r: NoteResource) { super(r, r.status.move!.parentRef, noteName(r.spec), r.status.move); }
   read() {
@@ -94,7 +94,7 @@ function workContent(store: FSReadContext, resource: WorkResource) {
   return { citation: delegatedCitation(resource), title: resource.spec.title, instruction: resource.spec.instruction, phase: workPhase(resource),
     lastReport: resource.status.lastReport, ...summary(store, resource) };
 }
-export class WorkNode extends Node<WorkResource, SummaryWrite, ReturnType<typeof workContent>> {
+export class WorkNode extends Node<WorkResource> {
   constructor(r: WorkResource) { super(r, r.status.move!.parentRef, r.spec.title, r.status.move); }
   get files() { return summaryFiles(this.resource); }
   stat() { return { phase: workPhase(this.resource) }; }
@@ -109,7 +109,7 @@ interface OngoingWrite {
   actor: TopicResource; callId: string; version: string;
   changes: { title?: string; progress?: string; question?: string | null; outcome?: string; checkAt?: string | null };
 }
-export class OngoingNode extends Node<OngoingResource, OngoingWrite, ReturnType<typeof ongoingView>> {
+export class OngoingNode extends Node<OngoingResource> {
   constructor(r: OngoingResource) { super(r, r.status.move!.parentRef, r.spec.title, r.status.move); }
   read() { return ongoingView(this.resource); }
   searchText() { return [this.resource.spec.title, this.resource.spec.question, this.resource.status.progress, this.resource.status.closure?.outcome].filter(Boolean).join("\n"); }
@@ -118,15 +118,28 @@ export class OngoingNode extends Node<OngoingResource, OngoingWrite, ReturnType<
   }
 }
 
-export function profileNode(r: PersonResource | AddressResource): FSNode {
-  return { comments: ctx => commentsFor(ctx.resources, r.metadata.uid), name: r.spec.name, parentRef: null, files: summaryFiles(r),
-    searchText: ctx => summaryText(ctx.resources, r),
-    read: ctx => ({ name: r.spec.name, ...summary(ctx, r) }) };
+export class ProfileNode extends Node<PersonResource | AddressResource> {
+  constructor(r: PersonResource | AddressResource) { super(r, null, r.spec.name); }
+  get files() { return summaryFiles(this.resource); }
+  searchText(ctx: FSReadContext) { return summaryText(ctx.resources, this.resource); }
+  read(ctx: FSReadContext) { return { name: this.name, ...summary(ctx, this.resource) }; }
 }
-export function outputNode(r: Output): FSNode {
-  const stamp = r.metadata.creationTimestamp.slice(0, 16).replace("T", " ").replace(":", "-");
-  const preview = r.metadata.annotations?.[outputPreviewAnnotation];
-  return { comments: ctx => commentsFor(ctx.resources, r.metadata.uid), name: preview ? `${stamp} ${preview}` : r.metadata.name, parentRef: null, links: [r.spec.topic],
-    searchText: ctx => outputView(r, ctx.streams).text,
-    read: ctx => outputView(r, ctx.streams) };
+
+export class InputNode extends Node<Input> {
+  constructor(r: Input) { super(r, null, r.metadata.name); }
+  get links() { return this.resource.status.topic ? [this.resource.status.topic] : []; }
+  stat() { return { origin: this.resource.spec.origin, receivedAt: this.resource.metadata.creationTimestamp }; }
+  read() { return describeInput(this.resource); }
+  searchText() { return this.resource.spec.text; }
+}
+
+export class OutputNode extends Node<Output> {
+  constructor(r: Output) {
+    const stamp = r.metadata.creationTimestamp.slice(0, 16).replace("T", " ").replace(":", "-");
+    const preview = r.metadata.annotations?.[outputPreviewAnnotation];
+    super(r, null, preview ? `${stamp} ${preview}` : r.metadata.name);
+  }
+  get links() { return [this.resource.spec.topic]; }
+  read(ctx: FSReadContext) { return outputView(this.resource, ctx.streams); }
+  searchText(ctx: FSReadContext) { return this.read(ctx).text; }
 }

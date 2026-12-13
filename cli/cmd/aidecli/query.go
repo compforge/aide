@@ -47,10 +47,17 @@ func (o *fsOptions) bind(op string, flags *pflag.FlagSet) {
 	if op == "ls" || op == "tree" || op == "find" || op == "rg" {
 		flags.StringVar(&o.after, "after", "", "resume from a page cursor")
 	}
+	if op == "ls" || op == "find" {
+		flags.BoolVarP(&o.long, "long", "l", false, "include types, summary previews, update dates and available link targets")
+	}
+	if op == "rg" {
+		flags.BoolVarP(&o.long, "long", "l", false, "show the kind, title and excerpt above each matching path")
+	}
 	switch op {
 	case "ls":
 		flags.IntVar(&o.limit, "limit", 0, "maximum entries in text output")
-		flags.BoolVarP(&o.long, "long", "l", false, "show entry types and link destinations")
+	case "cat":
+		flags.BoolVarP(&o.long, "long", "l", false, "show summary sections, dates and available Note context")
 	case "stat":
 		flags.BoolVar(&o.followLinks, "follow-links", false, "inspect the link target")
 	case "tree", "rg", "find":
@@ -115,8 +122,13 @@ func (o *fsOptions) query(op string, flags *pflag.FlagSet, positional []string) 
 			query["limit"] = o.limit
 		}
 	}
-	if o.long && o.asJSON {
-		return nil, fmt.Errorf("use -l with text output")
+	if o.long {
+		if op == "rg" && o.asJSON {
+			return nil, fmt.Errorf("use rg -l with text output")
+		}
+		if op != "rg" {
+			query["details"] = true
+		}
 	}
 	if o.scanLimit < 1 && (op == "rg" || op == "find") {
 		return nil, fmt.Errorf("--scan-limit must be positive")

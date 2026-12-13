@@ -11,7 +11,20 @@ type fsLink struct {
 	Kind string
 }
 
+type fsDetails struct {
+	Name, UpdatedAt, Preview string
+	HasSummary               *bool
+	Nature, Subject, Writer  string
+	People                   []string
+	Parts                    []struct {
+		Name, UpdatedAt, Writer string
+		Start, End              int
+	}
+}
+
 type fsEntry struct {
+	Name            string
+	Details         *fsDetails
 	Target          *fsLink
 	TargetPath      string
 	Segment         string
@@ -24,6 +37,33 @@ type fsEntry struct {
 	Path            string
 	Depth           int
 	Excerpt         string
+}
+
+func (e fsEntry) writeListing(text *strings.Builder, label string) {
+	target, kind := e.TargetPath, e.Kind
+	if e.Target != nil {
+		kind = e.Target.Kind
+		if target == "" && e.Path == "" {
+			target = e.Target.Kind + " " + e.Target.Name
+		}
+	}
+	fmt.Fprintf(text, "%-9s %-10s %s", e.EntryType, kind, label)
+	if target != "" {
+		fmt.Fprintf(text, " -> %s", target)
+	}
+	if d := e.Details; d != nil {
+		if d.HasSummary != nil && !*d.HasSummary {
+			text.WriteString("  [no summary]")
+		}
+		if d.UpdatedAt != "" {
+			date, _, _ := strings.Cut(d.UpdatedAt, "T")
+			fmt.Fprintf(text, "  %s", date)
+		}
+		if d.Preview != "" && d.Preview != e.Name {
+			fmt.Fprintf(text, "  %s", d.Preview)
+		}
+	}
+	text.WriteByte('\n')
 }
 
 func (e fsEntry) version() string {
@@ -60,7 +100,14 @@ func (page fsPage) writeText(out, hints io.Writer, op string, long bool) error {
 			hint = fmt.Sprintf("--offset %d --expected-version '%s'", *page.NextOffset, strings.ReplaceAll(version, "'", "'\\''"))
 		}
 	case "stat":
-		fmt.Fprintf(&text, "Name: %s\nType: %s\nKind: %s\n", page.Segment, page.EntryType, page.Kind)
+		name := page.Name
+		if name == "" {
+			name = page.Segment
+		}
+		fmt.Fprintf(&text, "Name: %s\nType: %s\nKind: %s\n", strings.Join(strings.Fields(name), " "), page.EntryType, page.Kind)
+		if name != page.Segment {
+			fmt.Fprintf(&text, "Segment: %s\n", page.Segment)
+		}
 		if page.UID != "" {
 			fmt.Fprintf(&text, "UID: %s\n", page.UID)
 		}
@@ -86,30 +133,28 @@ func (page fsPage) writeText(out, hints io.Writer, op string, long bool) error {
 					fmt.Fprintln(&text, e.label())
 					continue
 				}
-				target := e.TargetPath
-				kind := e.Kind
-				if e.Target != nil {
-					kind = e.Target.Kind
-					if target == "" {
-						target = e.Target.Kind + " " + e.Target.Name
-					}
+				// Older servers qualify duplicate names with a four-part segment.
+				if name, _, qualified := strings.Cut(e.Segment, ";"); qualified && e.UID != "" {
+					e.Segment = name
+					e.writeListing(&text, e.label()+" [uid="+e.UID+"]")
+				} else {
+					e.writeListing(&text, e.label())
 				}
-				name, _, qualified := strings.Cut(e.Segment, ";")
-				e.Segment = name
-				fmt.Fprintf(&text, "%-9s %-10s %s", e.EntryType, kind, e.label())
-				if qualified && e.UID != "" {
-					fmt.Fprintf(&text, " [uid=%s]", e.UID)
-				}
-				if target != "" {
-					fmt.Fprintf(&text, " -> %s", target)
-				}
-				fmt.Fprintln(&text)
 			case "tree":
 				fmt.Fprintf(&text, "%s%s\n", strings.Repeat("  ", e.Depth), e.label())
 			case "find":
-				fmt.Fprintln(&text, e.Path)
+				if long {
+					e.writeListing(&text, e.Path)
+				} else {
+					fmt.Fprintln(&text, e.Path)
+				}
 			case "rg":
-				fmt.Fprintf(&text, "%s: %s\n", e.Path, strings.Join(strings.Fields(e.Excerpt), " "))
+				excerpt := strings.Join(strings.Fields(e.Excerpt), " ")
+				if long {
+					fmt.Fprintf(&text, "%s  %s\n  %s\n  %s\n", e.Kind, strings.Join(strings.Fields(e.Name), " "), excerpt, e.Path)
+				} else {
+					fmt.Fprintf(&text, "%s: %s\n", e.Path, excerpt)
+				}
 			}
 		}
 	}

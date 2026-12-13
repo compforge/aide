@@ -50,7 +50,7 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
       } }),
     { ...dissolveTopicTool(store, active, log), inputOrigins: ["aide:organize"] },
     tool({ name: "split_topic", inputOrigins: ["aide:organize"], label: "Split a Topic",
-      description: "Create one child for a distinct, recurring subject. Supply the parent's uid and understandingVersion from read_topic. The child inherits the source key as a routing candidate. File the relevant material separately.",
+      description: "Create one child for a distinct, recurring subject. Use a short label that distinguishes it from siblings. Leave parent context, history and scope details to the path and summary. Supply the parent's uid and understandingVersion from read_topic. The child inherits the source key as a routing candidate. File the relevant material separately.",
       parameters: Type.Object({ uid: Type.String(), version: Type.String({ minLength: 1 }), name: Type.String({ minLength: 1, maxLength: 200 }),
         reason: Type.String({ minLength: 1, maxLength: 2000 }) }, { additionalProperties: false }),
       async execute(_id, args) { return report(await splitTopic(store.client, active(), args)); } }),
