@@ -159,6 +159,7 @@ export interface ControllerOptions<TSpec, TStatus> {
 function ownedKey(key: ReconcileKey): ReconcileKey {
   const copy = {
     controllerName: key.controllerName,
+    ...(key.priority === "high" ? { priority: key.priority } : {}),
     pluginInstanceId: key.pluginInstanceId,
     namespace: key.namespace,
     resourceApiVersion: key.resourceApiVersion,
@@ -357,6 +358,7 @@ export class Controller<TSpec, TStatus> {
         ...this.scope,
         namespace: request.namespace ?? change.resource.metadata.namespace,
         resourceId: request.name,
+        priority: request.priority,
       });
       keys.set(reconcileKeyId(key), key);
     }

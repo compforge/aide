@@ -24,6 +24,8 @@ Host 在恢复资源和启动 Controller 前加载资源定义，校验、打印
 
 ResourceClient 写入在事务内完成校验、版本与索引更新，提交后发布变化。资源变化、Source、Watch、cron 和 requeueAfterMs 共用去重队列。同一 Controller 对同一资源串行，不同资源受 Controller 与 Runner 容量约束；具名 Controller 有独立的队列、锁和定时记录，共享资源更新仍需版本检查。
 
+Watch 可在 ReconcileRequest 上指定 `priority: "high"`。同一 Controller 中，等待名额的同一个 key 可原地提优，多次通知只保留一次。正在执行的 key 仍串行，优先级仅作用于下一次待执行请求。两个优先级内各自按入队顺序放行，有普通请求等待时最多连续放行 8 个高优请求。该提示不改变资源身份，不写入重试或定时记录。
+
 事件用于唤醒，Reconcile 每次读取当前事实决定是否行动。主资源的纯 status 更新不自动唤醒自身，需感知该变化的协作方显式声明 Watch。回调重试不保证外部副作用只发生一次，插件应保存接纳状态与完成凭据。
 
 Runner 的定时队列按 deadline 维护带位置索引的最小堆，每个活跃 key 只有一个条目。新增、改期和取消为 O(log n)，到期时只弹出已到期项。卸载 scope 时遍历本进程定时项。重启后从持久化的 control 状态恢复唤醒计划。

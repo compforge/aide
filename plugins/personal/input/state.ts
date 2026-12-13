@@ -1,6 +1,6 @@
 import { patchStatus } from "../status.ts";
 import type { Resource, ResourceClient, ResourceRef, Watch } from "@compforge/aide-plugin";
-import { deliveryFinished, INPUT_TYPE, type InputSpec, type InputStatus, type Attempt } from "./model.ts";
+import { deliveryFinished, inputAttention, InputAttention, INPUT_TYPE, type InputSpec, type InputStatus, type Attempt } from "./model.ts";
 import type { TopicResource } from "../topic/model.ts";
 import { readProcessingScope } from "../topic/scope.ts";
 export type Input = Readonly<Resource<InputSpec, InputStatus>>;
@@ -57,8 +57,12 @@ export function assignmentWatch(key: "assess" | "handle", kind: string): Watch {
       && previous.status.assess?.lastError === input.status.assess?.lastError
       && previous.status.assess?.completedAt === input.status.assess?.completedAt
       && previous.status.assess?.topic?.uid === input.status.assess?.topic?.uid) return [];
-    return [...new Map([input.status.assess?.topic, previous?.status.assess?.topic].filter(t => !!t)
-      .map(t => [t!.uid, { name: t!.name, namespace: t!.namespace }])).values()];
+    const assessment = input.status.assess;
+    const urgent = inputAttention(input.spec) === InputAttention.Immediate && !input.metadata.deletionTimestamp
+      && !assessment?.executionId && !deliveryFinished(assessment) && !assessment?.lastError;
+    return [...new Map([assessment?.topic, previous?.status.assess?.topic].filter(t => !!t)
+      .map(t => [t!.uid, { name: t!.name, namespace: t!.namespace,
+        ...(urgent && t!.uid === assessment?.topic?.uid ? { priority: "high" as const } : {}) }])).values()];
   };
   return { resourceType: INPUT_TYPE, handler: { create: async ({ object }) => targets(object as Input),
     update: async ({ oldObject, newObject }) => targets(newObject as Input, oldObject as Input), delete: async () => [] } };

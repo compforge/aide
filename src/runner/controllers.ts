@@ -123,10 +123,11 @@ export class Controllers {
     if (!entry.queue || entry.abort.signal.aborted) return;
     deepFreeze(change);
     const keys = new Map<string, ReconcileKey>();
-    const add = (name: string, namespace?: ResourceNamespace) => {
+    const add = (name: string, namespace?: ResourceNamespace, priority?: ReconcileKey["priority"]) => {
       if (!name?.trim()) throw new Error(`Watch ${id} returned an empty resource name`);
       const key = { ...entry.scope, resourceId: name, namespace: namespace ?? change.resource.metadata.namespace };
-      keys.set(JSON.stringify([key.namespace, name]), key);
+      const keyId = JSON.stringify([key.namespace, name]);
+      if (!keys.has(keyId) || priority === "high") keys.set(keyId, { ...key, priority });
     };
     if (change.kind !== "deleted" && (change.kind !== "status-updated" || change.oldResource?.metadata.generation !== change.resource.metadata.generation) && entry.definition.resourceType.apiVersion === change.resource.apiVersion && entry.definition.resourceType.kind === change.resource.kind) add(change.resource.metadata.name);
     try {
@@ -135,7 +136,7 @@ export class Controllers {
         const requests = change.kind === "created" ? await watch.handler.create({ object: change.resource })
           : change.kind === "deleted" ? await watch.handler.delete({ object: change.resource })
           : await watch.handler.update({ oldObject: change.oldResource!, newObject: change.resource });
-        for (const request of requests) add(request.name, request.namespace);
+        for (const request of requests) add(request.name, request.namespace, request.priority);
       }
     } catch (error) { this.log.error("Controller Watch mapping failed", { error, attributes: { controllerId: id } }); }
     for (const key of keys.values()) this.background(this.enqueue(id, key));

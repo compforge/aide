@@ -7,6 +7,8 @@ import type { Watch } from "./watch.ts";
 
 /** Identifies one primary Resource in the registering Controller's scope. */
 export interface ReconcileRequest {
+  /** Expedite pending admission for this event. Does not preempt running work or change key identity. */
+  readonly priority?: "high";
   readonly name: string;
   /** Primary Resource namespace. Defaults to the changed Resource namespace. */
   readonly namespace?: ResourceNamespace;

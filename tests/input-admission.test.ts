@@ -12,12 +12,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pino from "pino";
 import type { PluginContext, ReconcileContext, ResourceClient } from "@compforge/aide-plugin";
+import { Controllers } from "../src/runner/controllers.ts";
+import type { HostRequest } from "../src/protocol/ipc.ts";
+import { registerSecretary } from "../plugins/personal/secretary/reconcile.ts";
 import { Aide } from "../src/app.ts";
 import { fakeOptions } from "./fake-harness.ts";
 import { deliver } from "../plugins/personal/route/delivery.ts";
 import { runInput, finalizeExecution } from "../plugins/personal/execution/loop.ts";
 import { nextInputs as nextRoleInputs } from "../plugins/personal/execution/input.ts";
-import { preparedInputs as nextInputs } from "../plugins/personal/chief/queue.ts";
+import { preparedInputs as nextInputs } from "../plugins/personal/secretary/queue.ts";
 import { resourceRef, changeDelivery } from "../plugins/personal/input/state.ts";
 import { continueTopicSession, deliverInput } from "./input-state-fixture.ts";
 import { reconcileChief } from "../plugins/personal/chief/reconcile.ts";
@@ -62,10 +65,59 @@ function mockRunning(f: ReturnType<typeof fixture>, dispatch: (args: unknown) =>
   f.aide.runtime.plugins.listHarnessInvocations = () => ["a", "b", "gate"].map(id => ({ executionId: id, invocationId: `invocation-${id}`, phase: "running" })) as any;
   f.aide.runtime.plugins.executionVerbs = (() => ({ harness: dispatch })) as any;
 }
-const intake = (c: TopicResource) => ({ pluginInstanceId: "personal", namespace: c.metadata.namespace, executionId: `intake-${c.spec.id}`, resourceRef: resourceRef(c) });
+const intake = (c: TopicResource) => ({ controllerName: "secretary", pluginInstanceId: "personal", namespace: c.metadata.namespace, executionId: `intake-${c.spec.id}`, resourceRef: resourceRef(c) });
 async function running(f: ReturnType<typeof fixture>, c: TopicResource) {
   return f.resources.patchStatus(f.current(c), { execution: { id: c.spec.id, startedAt: new Date().toISOString() }, agent: { harness: "chief", sessionId: `native-${c.spec.id}` } });
 }
+
+/** @case A live Chief takes an Immediate arrival in the first free Secretary slot, even near the end of startup discovery. */
+test("Secretary promotes a pending Topic ahead of 500 background checks and steers the current invocation once", async t => {
+  const f = fixture(t), root = await f.aide.topics.ensure("a");
+  await running(f, root);
+  const calls: string[] = [], started: string[] = [];
+  mockRunning(f, async args => {
+    calls.push((args as { operation: string }).operation);
+    return { state: "success", value: { outcome: "accepted" } };
+  });
+  const blocked = Promise.withResolvers<void>(), full = Promise.withResolvers<void>();
+  const scope = intake(root);
+  const callHost = async (request: HostRequest) => {
+    if (request.method === "controller.scan") return { metadata: {}, items: [
+      ...Array.from({ length: 500 }, (_, i) => ({ name: "cold-" + i, namespace: "v1" })),
+      resourceRef(root),
+    ] };
+    if (request.method === "controller.begin") {
+      started.push(request.key.resourceId);
+      if (request.key.resourceId === root.metadata.name) return { scope, resource: f.current(root), snapshot: {} };
+      if (started.length === 4) full.resolve();
+      await blocked.promise;
+      return;
+    }
+    if (request.method === "verb.invoke" && request.request.verb === "action" && request.request.name === "submit_topic")
+      return { state: "success", value: await f.aide.personal.submitTopic(request.context, request.request.input) };
+    if (request.method === "controller.finish") return { deleted: false };
+    throw new Error("Unexpected request: " + request.method);
+  };
+  const runner = new Controllers("personal", f.resources, callHost as <T>(request: HostRequest) => Promise<T>, f.context.logger);
+  t.after(() => { blocked.resolve(); runner.close(); });
+  const id = "secretary";
+  registerSecretary({ ...f.context, controllers: { register: definition => runner.register(id, definition) } });
+  await runner.start(id, 4, { initialDelayMs: 1000, maxDelayMs: 1000 });
+  await full.promise;
+  const input = await f.input("urgent", [root], InputAttention.Immediate);
+  await assert.rejects(f.aide.personal.submitTopic({ ...scope, controllerName: "agent" },
+    { inputId: "urgent", operation: "steer" }), /Secretary Reconcile/);
+  const change = { kind: "status-updated", oldResource: { ...input, status: {} }, resource: input };
+  await runner.changed(id, change);
+  await runner.changed(id, change);
+  blocked.resolve();
+  await runner.settled();
+  assert.equal(started[4], root.metadata.name);
+  assert.equal(started.length, 501);
+  assert.deepEqual(calls, ["steer"]);
+  assert.equal(f.aide.topics.inputStore.get("urgent")!.status.assess?.executionId, "a");
+  assert.equal(f.current(root).status.assignmentRefresh, undefined);
+});
 
 /** @case Native steer and followUp must use the Chief execution ID, not the intake Reconcile execution ID. */
 test("Steer and followUp racing within Gate dispatch once and retain uncertain delivery evidence on recovery", async t => {
@@ -276,11 +328,11 @@ for (const [attention, operation] of [[InputAttention.Normal, "followUp"], [Inpu
       calls.push((args as { operation: string }).operation);
       return { state: "success", value: { outcome: "accepted" } };
     });
-    const { reconcileChiefIntake } = await import("../plugins/personal/chief/reconcile.ts");
+    const { reconcileSecretary } = await import("../plugins/personal/secretary/reconcile.ts");
     const execution = { verbs: { action: async (_name: string, args: unknown) => ({
       state: "success", value: await f.aide.personal.submitTopic(intake(root), args),
     }) } } as unknown as ReconcileContext;
-    await reconcileChiefIntake(f.context, execution, f.current(root));
+    await reconcileSecretary(f.context, execution, f.current(root));
     assert.deepEqual(calls, [operation]);
     const receipt = f.aide.topics.inputStore.get("direct")!.status.assess!;
     assert.equal(receipt.executionId, "a");

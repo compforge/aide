@@ -142,16 +142,15 @@ for (const kind of ["Topic", "Route"] as const) for (const failure of ["write fa
 /** @case Notification progress does not recursively wake the intake controller after a rejected native verb. */
 test("Chief notification bookkeeping does not wake Topic Reconcile", async t => {
   const { registerSecretary } = await import("../plugins/personal/secretary/reconcile.ts");
-  const { registerTopicObservations } = await import("../plugins/personal/topic/conditions.ts");
   const { registerChief } = await import("../plugins/personal/chief/reconcile.ts");
   const { aide } = setup(t);
   const resources = aide.runtime.plugins.resourceClient("personal");
   const topic = await aide.topics.ensure("me");
   const definitions: any[] = [];
   const context = { resources, instance: { config: {} }, controllers: { register(definition: unknown) { definitions.push(definition); } } } as unknown as PluginContext;
-  registerTopicObservations(context);
   registerChief(context);
   registerSecretary(context);
+  assert.deepEqual(definitions.map(d => d.name).sort(), ["agent", "secretary"]);
   const notified = await resources.patchStatus(topic, { notifiedWeaveRevision: 1 });
   const reverted = await resources.patchStatus(notified, { notifiedWeaveRevision: 0 });
   const changed = await resources.patchStatus(reverted, { weaveRevision: 2 });
@@ -160,7 +159,7 @@ test("Chief notification bookkeeping does not wake Topic Reconcile", async t => 
     assert.deepEqual(await watch.handler.update({ oldObject: topic, newObject: notified }), []);
     assert.deepEqual(await watch.handler.update({ oldObject: notified, newObject: reverted }), []);
     assert.deepEqual(await watch.handler.update({ oldObject: reverted, newObject: changed }),
-      definition.name === "activity" ? [] : [{ name: topic.metadata.name, namespace: "v1" }]);
+      [{ name: topic.metadata.name, namespace: "v1" }]);
   }
 });
 

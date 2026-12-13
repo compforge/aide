@@ -5,7 +5,7 @@ import { topicPolicy } from "../topic/config.ts";
 import type { PluginContext, ResourceReader } from "@compforge/aide-plugin";
 import { deliveryRetryDue, compareInputPriority, InputAttention, inputAttention } from "../input/model.ts";
 import { resourceRef, type Input } from "../input/state.ts";
-import { preparedInputs } from "../chief/queue.ts";
+import { preparedInputs } from "./queue.ts";
 import type { TopicResource } from "../topic/model.ts";
 import { isRootTopic, isProcessingRoot, isDomainTopic } from "../topic/boundary.ts";
 import { BATCH_TYPE, type Batch, type BatchSpec, type BatchStatus } from "../batch/model.ts";
@@ -49,7 +49,7 @@ export async function selectChiefIntake(context: PluginContext, initial: TopicRe
   const allowSummary = (input: Input) => input.spec.origin === "aide:summary" && input.spec.observation?.trigger === "curated_person";
   const ready = await preparedIntake(context.resources, topic, !open, interval, allowSummary);
   const first = ready.inputs[0], attention = ready.batch?.spec.attention ?? (first && inputAttention(first.spec));
-  const internal = open ? await listInternalCandidates(context, topic, policy, !!first) : { candidates: [], requeueAfterMs: interval };
+  const internal = open ? await listInternalCandidates(context, topic, policy, attention) : { candidates: [], requeueAfterMs: interval };
   const candidates: DispatchCandidate[] = [];
   if (first && attention) candidates.push({ attention, createdAt: (ready.batch ?? first).metadata.creationTimestamp, intake: ready });
   candidates.push(...internal.candidates);

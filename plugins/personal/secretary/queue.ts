@@ -29,6 +29,7 @@ export async function preparedInputs(resources: ResourceReader, owner: Readonly<
       }
       cursor = page.metadata.continue;
     } while (cursor);
+    if (attention === InputAttention.Immediate && result.length) break;
   }
   return result;
 }
