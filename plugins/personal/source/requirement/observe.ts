@@ -24,11 +24,40 @@ const keyOf = (item: RequirementIdentity) => JSON.stringify([item.category, item
 const identityOf = ({ source, category, id }: RequirementIdentity): RequirementIdentity => ({ source, category, id });
 const finished = (item: RequirementSummary) => item.state === "completed" || item.state === "closed";
 const iso = (n: number) => new Date(n).toISOString();
+const detailIntervalMs = 30 * 60_000;
+const continuationMs = 1_000;
+
+function nextDetailCheck(key: string, after: number): string {
+  // A stable slot keeps entries onboarded together from polling together.
+  const slot = Number.parseInt(digest(key).slice(0, 8), 16) % detailIntervalMs;
+  const delay = (slot - after % detailIntervalMs + detailIntervalMs) % detailIntervalMs;
+  return iso(after + (delay || detailIntervalMs));
+}
+
+function discoveryDueAt(status: RequirementSourceStatus, intervalMs: number): number {
+  return status.scan || !status.scannedThrough ? 0 : Date.parse(status.scannedThrough) + intervalMs;
+}
+
+function commentDueAt(entry: TrackedRequirement, intervalMs: number): number {
+  return entry.window || entry.retiring ? 0 : Date.parse(entry.commentsThrough) + intervalMs;
+}
+
+function nextPollDelay(status: RequirementSourceStatus, intervalMs: number, now: number): number {
+  if (status.error) return intervalMs;
+  let due = status.pending ? 0 : discoveryDueAt(status, intervalMs);
+  for (const entry of Object.values(status.tracked ?? {})) {
+    due = Math.min(due, commentDueAt(entry, intervalMs));
+    if (!entry.retiring) due = Math.min(due, entry.nextDetailCheckAt ? Date.parse(entry.nextDetailCheckAt) : 0);
+  }
+  return Math.max(continuationMs, due - now);
+}
 
 /**
  * @spec Freeze each page and Input plan before publishing. Only persisted Inputs advance observation state.
  * @spec A monotonic observation sequence preserves repeated A-B-A-B transitions; retries reuse the frozen plan.
- * @spec Comments have their own bounded time windows; work-item updated_at is not a comment watermark.
+ * @spec Comments have their own cadence and windows. Discovery and detail checks do not advance their watermark.
+ * @spec A list entry triggers a detail refresh. Absence from the assignee filter is checked by a staggered detail audit.
+ * @case tests/requirement-source.test.ts
  * @link docs/connector/requirements.md
  */
 class RequirementObservation implements TopicLocator<RequirementIdentity> {
@@ -36,7 +65,10 @@ class RequirementObservation implements TopicLocator<RequirementIdentity> {
   private readonly persons: Persons;
   private account!: RequirementAccount;
   private me: Me = { identities: [] };
-  constructor(private readonly context: Context, private resource: Source, private readonly connectors: ConnectorClient, private readonly now: string) {
+  private readonly providerCalls = { list: 0, getFromList: 0, getForAudit: 0, comments: 0 };
+  private readonly now: string;
+  constructor(private readonly context: Context, private resource: Source, private readonly connectors: ConnectorClient, private readonly clock: () => number) {
+    this.now = iso(clock());
     this.persons = new Persons(context.resources, { identities: [] });
   }
   private get tracked() { return this.resource.status.tracked ?? {}; }
@@ -72,16 +104,24 @@ class RequirementObservation implements TopicLocator<RequirementIdentity> {
   private base(identity: RequirementIdentity): SourceInput {
     return { topicKey: this.locate(identity).selector.key, source: requirementAddress(identity, this.account.scope), text: "", attention: InputAttention.Normal };
   }
-  private async snapshot(item: RequirementSummary & { description?: string }) {
-    const key = keyOf(item), previous = this.tracked[key];
+  private async refreshDetail(identity: RequirementIdentity, listFingerprint?: string) {
+    const key = keyOf(identity), previous = this.tracked[key];
+    this.providerCalls[listFingerprint ? "getFromList" : "getForAudit"]++;
+    const item = await this.connectors.requirements.get(identity);
+    const observedAt = this.clock();
     if (!previous && finished(item)) return;
     const assigned = item.assignees?.some((p) => this.resource.spec.userKeys.includes(p.key));
     if (!previous && assigned === false) return;
-    await observeRequirementPeople(this.persons, this.account, item.assignees ?? []);
     const fingerprint = digest([item.title, item.state, item.assignees, item.description]);
-    const entry: TrackedRequirement = { ...(previous ?? { identity: identityOf(item), baselineAt: this.now, commentsThrough: this.now, recent: {} }),
-      fingerprint, retiring: finished(item) || assigned === false };
-    if (previous?.fingerprint === fingerprint && previous.retiring === entry.retiring) return;
+    const retiring = finished(item) || assigned === false;
+    const entry: TrackedRequirement = { ...(previous ?? { identity: identityOf(item), baselineAt: iso(observedAt), commentsThrough: iso(observedAt), recent: {} }),
+      fingerprint, retiring, nextDetailCheckAt: nextDetailCheck(key, observedAt),
+      ...(retiring && { retireAfter: iso(observedAt) }), ...(listFingerprint && { listFingerprint }) };
+    if (previous?.fingerprint === fingerprint && previous.retiring === retiring) {
+      await this.setEntry(key, entry);
+      return;
+    }
+    await observeRequirementPeople(this.persons, this.account, item.assignees ?? []);
     const relation = this.relation();
     await this.publish(key, entry, { ...this.base(item), ...(relation ? { relation } : {}), addressObservation: { name: item.title.trim() || `${item.category} #${item.id}` }, text: `需求 ${item.id}：${item.title}\n状态：${item.state}`,
       observation: { kind: previous ? "requirement.changed" : "requirement.discovered", requirement: item, ...(previous ? { previousFingerprint: previous.fingerprint } : {}) } });
@@ -94,6 +134,7 @@ class RequirementObservation implements TopicLocator<RequirementIdentity> {
     }
     if (!scan.page) {
       try {
+        this.providerCalls.list++;
         const page = await this.connectors.requirements.list(this.resource.spec.source, { assigneeUserKeys: this.resource.spec.userKeys,
           updatedAfter: scan.start, updatedBefore: scan.end, cursor: scan.cursor });
         scan = { ...scan, page };
@@ -105,7 +146,11 @@ class RequirementObservation implements TopicLocator<RequirementIdentity> {
       await this.save({ scan });
     }
     for (const item of scan.page!.items) {
-      if (!this.tracked[keyOf(item)] && !finished(item)) await this.snapshot(await this.connectors.requirements.get(item));
+      const entry = this.tracked[keyOf(item)];
+      if (entry?.retiring || (!entry && finished(item))) continue;
+      const assigneeKeys = item.assignees?.map(user => user.key).sort();
+      const listFingerprint = digest([item.updatedAt, item.title, item.state, assigneeKeys]);
+      if (entry?.listFingerprint !== listFingerprint) await this.refreshDetail(item, listFingerprint);
     }
     if (scan.page!.nextCursor) {
       if (scan.page!.nextCursor === scan.cursor) throw new Error("Requirement pagination did not advance");
@@ -115,11 +160,12 @@ class RequirementObservation implements TopicLocator<RequirementIdentity> {
   private async comments(key: string) {
     let entry = this.tracked[key]!;
     if (!entry.window) {
-      entry = { ...entry, window: { start: iso(Date.parse(entry.commentsThrough) - 60_000), end: this.now } };
+      entry = { ...entry, window: { start: iso(Date.parse(entry.commentsThrough) - 60_000), end: entry.retireAfter ?? this.now } };
       await this.setEntry(key, entry);
     }
     let window = entry.window!;
     if (!window.page) {
+      this.providerCalls.comments++;
       const page = await this.connectors.requirements.comments(entry.identity, { start: window.start, end: window.end, cursor: window.cursor });
       window = { ...window, page }; entry = { ...entry, window }; await this.setEntry(key, entry);
     }
@@ -143,7 +189,7 @@ class RequirementObservation implements TopicLocator<RequirementIdentity> {
     if (window.page!.nextCursor) {
       if (window.page!.nextCursor === window.cursor) throw new Error("Comment pagination did not advance");
       await this.setEntry(key, { ...entry, window: { start: window.start, end: window.end, cursor: window.page!.nextCursor } });
-    } else if (entry.retiring) await this.setEntry(key);
+    } else if (entry.retiring && Date.parse(window.end) >= Date.parse(entry.retireAfter ?? window.end)) await this.setEntry(key);
     else {
       const { window: _, ...rest } = entry;
       await this.setEntry(key, { ...rest, commentsThrough: window.end,
@@ -155,25 +201,43 @@ class RequirementObservation implements TopicLocator<RequirementIdentity> {
     this.account = await this.connectors.requirements.identity(this.resource.spec.source);
     this.me = { identities: this.resource.spec.me ? [{ provider: this.account.provider, scope: this.account.scope, id: this.resource.spec.me.userKey }] : [] };
     if (this.resource.status.scope !== this.account.scope) await this.save({ scope: this.account.scope, tracked: {}, scan: null, scannedThrough: null });
-    // Existing work remains observable after completion or reassignment removes it from discovery queries.
-    const existing = Object.keys(this.tracked);
+    const now = Date.parse(this.now);
     const failures: string[] = [];
-    try { await this.discover(); } catch (error) { if (this.resource.status.pending) throw error; failures.push(String(error)); }
-    for (const key of [...new Set([...existing, ...Object.keys(this.tracked)])]) {
-      try {
-        const entry = this.tracked[key]; if (!entry) continue;
-        if (existing.includes(key) && !entry.retiring && !entry.window) await this.snapshot(await this.connectors.requirements.get(entry.identity));
-        await this.comments(key);
-      } catch (error) { failures.push(`${key}: ${String(error)}`); }
-      if (this.resource.status.pending) break;
+    if (discoveryDueAt(this.resource.status, this.resource.spec.intervalMs) <= now) {
+      try { await this.discover(); }
+      catch (error) { if (this.resource.status.pending) throw error; failures.push(String(error)); }
+    }
+    // Seed existing checkpoints without relisting history or issuing a burst of detail calls on upgrade.
+    const tracked = this.tracked;
+    const unscheduled = Object.entries(tracked).filter(([, entry]) => !entry.retiring && !entry.nextDetailCheckAt);
+    if (unscheduled.length) {
+      await this.save({ tracked: { ...tracked, ...Object.fromEntries(unscheduled.map(([key, entry]) =>
+        [key, { ...entry, nextDetailCheckAt: nextDetailCheck(key, now) }])) } });
+    }
+    for (const [key, entry] of Object.entries(this.tracked)) {
+      if (!entry.retiring && entry.nextDetailCheckAt && Date.parse(entry.nextDetailCheckAt) <= now) {
+        try { await this.refreshDetail(entry.identity); }
+        catch (error) {
+          if (this.resource.status.pending) throw error;
+          failures.push(key + " details: " + String(error));
+        }
+      }
+      if (commentDueAt(this.tracked[key]!, this.resource.spec.intervalMs) <= now) {
+        try { await this.comments(key); }
+        catch (error) {
+          if (this.resource.status.pending) throw error;
+          failures.push(key + " comments: " + String(error));
+        }
+      }
     }
     if (failures.length) throw new Error(`Requirement observation incomplete: ${failures.join("; ")}`);
     await this.save({ lastObservedAt: this.now, error: null });
-    this.context.logger.info("Requirement observation completed", { attributes: { watchId: this.resource.spec.id, tracked: Object.keys(this.tracked).length, scanPending: Boolean(this.resource.status.scan) } });
+    this.context.logger.info("Requirement observation completed", { attributes: { watchId: this.resource.spec.id, tracked: Object.keys(this.tracked).length,
+      scanPending: Boolean(this.resource.status.scan), ...this.providerCalls } });
   }
 }
-export async function observeRequirements(context: Context, resource: Source, connectors: ConnectorClient, now = new Date().toISOString()): Promise<void> {
-  await new RequirementObservation(context, resource, connectors, now).run();
+export async function observeRequirements(context: Context, resource: Source, connectors: ConnectorClient, clock: () => number = Date.now): Promise<void> {
+  await new RequirementObservation(context, resource, connectors, clock).run();
 }
 export function registerSources(context: PluginContext): void {
   const watches = (context.instance.config.watches ?? []) as Watch[];
@@ -193,8 +257,7 @@ export function registerSources(context: PluginContext): void {
         if (current) await patchStatus(context.resources, current, { error: error instanceof Error ? error.message : String(error) });
       }
       const latest = await context.resources.get<Watch, RequirementSourceStatus>({ ...SOURCE_TYPE, ...resource.metadata });
-      const unfinished = latest?.status.scan || latest?.status.pending || Object.values(latest?.status.tracked ?? {}).some((e) => e.window);
-      return { requeueAfterMs: unfinished && !latest?.status.error ? 1000 : resource.spec.intervalMs };
+      if (latest) return { requeueAfterMs: nextPollDelay(latest.status, resource.spec.intervalMs, Date.now()) };
     },
   });
 }
