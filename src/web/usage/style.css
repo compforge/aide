@@ -12,6 +12,8 @@ th, td { text-align: right; padding: 9px 12px; font-size: .86rem; border-bottom:
 th { background: #edf1e8 }
 th:first-child, td:first-child { text-align: left }
 tr:last-child td { border-bottom: 0 }
+.weave-decisions { margin: 0; padding: 0; list-style: none; text-align: left; white-space: normal; min-width: 14rem }
+.weave-decisions li + li { margin-top: 5px }
 #calls { scroll-margin-top: 100px }
 td a, #calls a { color: #305b43 }
 #calls button { margin: 8px 6px 0 0 }
