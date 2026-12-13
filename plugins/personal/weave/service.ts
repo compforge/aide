@@ -9,7 +9,7 @@ import { TOPIC_TYPE, type TopicResource, type TopicSpec, type TopicStatus } from
 import { resourceRef } from "../input/state.ts";
 import { candidateVersion } from "./candidates.ts";
 import { GroupSchema, type WeaveResource } from "./model.ts";
-import { decisionTopic, type TopicDecision } from "../topic/organization-receipt.ts";
+import { decisionTopic, type TopicDecision } from "../topic/organization.ts";
 
 /**
  * @spec Weave can compare any branch but hands it to a domain directly. Chief Organize chooses its position inside the domain.

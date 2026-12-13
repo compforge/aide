@@ -16,7 +16,7 @@ import { isInternalInput } from "../../input/model.ts";
 import { contentVersion } from "../../context-write.ts";
 import { notes } from "../../note/query.ts";
 import { topicPersons } from "../../topic/persons.ts";
-import { decisionTopic, type TopicDecision } from "../../topic/organization-receipt.ts";
+import { decisionTopic, type TopicDecision } from "../../topic/organization.ts";
 import { moveMaterial, moveTopicWithinDomain, splitTopic } from "../../topic/organize.ts";
 import type { Logger } from "pino";
 import { Type, type TSchema } from "typebox";

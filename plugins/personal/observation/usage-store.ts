@@ -1,7 +1,7 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { chmodSync } from "node:fs";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import { TopicDecisionsSchema, type TopicDecision } from "../topic/organization-receipt.ts";
+import { TopicDecisionsSchema, type TopicDecision } from "../topic/organization.ts";
 import type { UsageFilter } from "./usage.ts";
 
 export const usageRoles = ["gate", "route", "chief", "weave", "task", "routine"] as const;

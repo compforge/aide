@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { observeEntries } from "../agents/pi/usage.ts";
-import type { TopicDecision } from "../plugins/personal/topic/organization-receipt.ts";
+import type { TopicDecision } from "../plugins/personal/topic/organization.ts";
 import { UsageStore } from "../plugins/personal/observation/usage-store.ts";
 
 test("Usage HTTP serves the role dashboard, scoped SessionView and per-call detail", async t => {

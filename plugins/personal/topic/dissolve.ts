@@ -6,7 +6,7 @@ import { statusPatch } from "../status.ts";
 import { candidateVersion } from "../weave/candidates.ts";
 import { separationCoolingDown } from "../weave/config.ts";
 import type { WeaveResource } from "../weave/model.ts";
-import { decisionTopic, type TopicDecision } from "./organization-receipt.ts";
+import { decisionTopic, type TopicDecision } from "./organization.ts";
 import type { Store } from "../work/store.ts";
 import { isDomainTopic } from "./boundary.ts";
 import { isPrimaryTopic, TOPIC_TYPE, changedTree, type TopicResource, type TopicSpec, type TopicStatus } from "./model.ts";

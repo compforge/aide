@@ -12,7 +12,7 @@ import type { Manager } from "../../../../src/host/plugin/manager.ts";
 import type { Store } from "../../work/store.ts";
 import { createWeaveAgent } from "./agent.ts";
 import { WEAVE_TYPE, type WeaveStatus } from "../model.ts";
-import type { TopicDecision } from "../../topic/organization-receipt.ts";
+import type { TopicDecision } from "../../topic/organization.ts";
 import { groupTopics, keepDomain } from "../service.ts";
 const keepParameters = Type.Object({ uid: Type.String(), reviewVersion: Type.String(), reason: Type.Optional(Type.String({ minLength: 1, maxLength: 2000 })) });
 const result = ({ decisions, ...value }: { decisions: TopicDecision[] }) => ({
