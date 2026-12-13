@@ -1,4 +1,3 @@
-import { topicName, type TopicResource } from "../topic/model.ts";
 import { ParentRationaleSchema } from "../topic/ref.ts";
 import { PersonRefSchema } from "../person/model.ts";
 import type { Resource } from "@compforge/aide-plugin";
@@ -26,13 +25,3 @@ export interface WeaveStatus extends LoopStatus {
   review?: z.infer<typeof WeaveReviewScopeSchema>;
 }
 export type WeaveResource = Resource<Record<string, never>, WeaveStatus>;
-
-const decisionTopicSchema = z.object({ id: z.string(), name: z.string() });
-export const WeaveDecisionsSchema = z.array(z.discriminatedUnion("action", [
-  z.object({ action: z.enum(["move", "promote", "group"]), topic: decisionTopicSchema, parent: decisionTopicSchema }),
-  z.object({ action: z.literal("keep"), topic: decisionTopicSchema }),
-  z.object({ action: z.literal("dissolve"), topic: decisionTopicSchema }),
-])).max(8);
-export type WeaveDecision = z.infer<typeof WeaveDecisionsSchema>[number];
-
-export const decisionTopic = (topic: TopicResource) => ({ id: topic.spec.id, name: topicName(topic) });

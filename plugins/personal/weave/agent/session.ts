@@ -11,11 +11,12 @@ import type { ExecutionScope } from "../../../../src/protocol/verbs.ts";
 import type { Manager } from "../../../../src/host/plugin/manager.ts";
 import type { Store } from "../../work/store.ts";
 import { createWeaveAgent } from "./agent.ts";
-import { WEAVE_TYPE, type WeaveDecision, type WeaveStatus } from "../model.ts";
+import { WEAVE_TYPE, type WeaveStatus } from "../model.ts";
+import type { TopicDecision } from "../../topic/organization-receipt.ts";
 import { groupTopics, keepDomain } from "../service.ts";
 const keepParameters = Type.Object({ uid: Type.String(), reviewVersion: Type.String(), reason: Type.Optional(Type.String({ minLength: 1, maxLength: 2000 })) });
-const result = ({ decisions, ...value }: { decisions: WeaveDecision[] }) => ({
-  content: [{ type: "text" as const, text: JSON.stringify(value) }], details: { weaveDecisions: decisions },
+const result = ({ decisions, ...value }: { decisions: TopicDecision[] }) => ({
+  content: [{ type: "text" as const, text: JSON.stringify(value) }], details: { topicDecisions: decisions },
 });
 export function weaveSession(scope: ExecutionScope, config: PiConfig, store: Store, plugins: Manager, maxChars: number, persons?: Persons, log?: import("pino").Logger): PiSessionFactory {
   const ref = scope.resourceRef;

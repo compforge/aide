@@ -1,4 +1,3 @@
-import { moveTopicWithinDomain } from "../plugins/personal/topic/organize.ts";
 import { dissolveTopicTool } from "../plugins/personal/topic/dissolve.ts";
 import { appendComment, commentsFor } from "../plugins/personal/node/comment.ts";
 import { NodeDirectory } from "../plugins/personal/node/directory.ts";
@@ -971,9 +970,14 @@ test("Weave hands a deep branch to a domain and both Chiefs organize their own t
       since: f.refresh(domain).status.weaveSince, incomingTopicUids: domain === b ? [branch.metadata.uid] : [] });
   }
   const chief = await f.resources.patchStatus(f.refresh(b), { execution: execution("organize") });
-  const placed = await moveTopicWithinDomain(f.resources, chief, { ...inspected(f.refresh(branch)),
-    parentUid: match.metadata.uid, reason: "Library services covers borrowing rules" });
-  assert.equal(placed.status.move?.parentRef.uid, match.metadata.uid);
+  const move = topicTools(f.aide.personal.store, () => chief).find(t => t.name === "move_topic")!;
+  const place = () => move.execute("move", { ...inspected(f.refresh(branch)),
+    parentUid: match.metadata.uid, reason: "Library services covers borrowing rules" }, undefined, undefined, {} as never);
+  const { details } = await place();
+  assert.deepEqual(details, { topicDecisions: [{ action: "move",
+    topic: { id: branch.spec.id, name: branch.spec.name }, parent: { id: match.spec.id, name: match.spec.name } }] });
+  assert.equal(f.refresh(branch).status.move?.parentRef.uid, match.metadata.uid);
+  assert.deepEqual((await place()).details, {});
   assert.equal(f.refresh(b).status.weaveRevision, 1, "local filing must not request another handoff");
 });
 
@@ -985,7 +989,14 @@ test("Organize dissolves only its own redundant descendants and preserves a sour
   const source = await ensureSourceTopic(f.resources, "chat:stable", "Chat");
   const child = await f.resources.replace(source, source.spec, { ...source.status, move: { parentRef: resourceRef(group) } });
   await f.resources.patchStatus(root, { execution: execution("organize") });
-  const tool = topicTools(store, () => f.refresh(root)).find(t => t.name === "dissolve_topic")!;
+  const tools = topicTools(store, () => f.refresh(root));
+  const split = tools.find(t => t.name === "split_topic")!;
+  const created = await split.execute("split", { ...inspected(f.refresh(root)), reason, name: "New subject" },
+    undefined, undefined, {} as never);
+  const newTopic = JSON.parse((created.content[0] as { text: string }).text) as TopicResource;
+  assert.deepEqual(created.details, { topicDecisions: [{ action: "split",
+    topic: { id: newTopic.spec.id, name: "New subject" }, parent: { id: root.spec.id, name: "root" } }] });
+  const tool = tools.find(t => t.name === "dissolve_topic")!;
   assert.deepEqual(tool.inputOrigins, ["aide:organize"]);
   const dissolve = (topic: TopicResource, sole?: TopicResource) =>
     tool.execute("exit", { ...inspected(topic), reason, child: sole && inspected(sole) }, undefined, undefined, {} as never);
@@ -1004,7 +1015,11 @@ test("Organize dissolves only its own redundant descendants and preserves a sour
   const current = f.refresh(child);
   const moved = await f.resources.replace(current, current.spec, { ...current.status, move: { parentRef: resourceRef(empty) } });
   await assert.rejects(dissolve(empty, child), /sole child/);
-  await dissolve(empty, moved);
+  const resolved = await dissolve(empty, moved);
+  assert.deepEqual(resolved.details, { topicDecisions: [
+    { action: "dissolve", topic: { id: empty.spec.id, name: empty.spec.name } },
+    { action: "move", topic: { id: moved.spec.id, name: moved.spec.name }, parent: { id: root.spec.id, name: "root" } },
+  ] });
   assert.equal(store.topics.resource(empty.spec.id), undefined);
   assert.equal(f.refresh(root).status.weaveRevision, root.status.weaveRevision);
   const promoted = store.topics.byKey("chat:stable")!;
@@ -1041,7 +1056,7 @@ test("Weave dissolves a reviewed domain only after current Chief release, retain
   await assert.rejects(dissolve(), /release current/);
   await release();
   const dissolved = await dissolve();
-  assert.deepEqual(dissolved.details.weaveDecisions?.map(decision => decision.action), ["dissolve", "move"]);
+  assert.deepEqual(dissolved.details.topicDecisions.map(decision => decision.action), ["dissolve", "move"]);
   assert.equal(store.topics.resource(group.spec.id), undefined);
   assert.ok(isDomainTopic(f.refresh(a)));
   assert.equal(f.refresh(nested).status.move!.parentRef.uid, a.metadata.uid);

@@ -53,7 +53,8 @@ export async function splitTopic(resources: ResourceClient, actor: TopicResource
       spec: { id, name, parentRef, ...(parent.spec.topicKey && { topicKey: parent.spec.topicKey, primary: false }) },
       status: { receipts: [], organization, move: { parentRef, reason } } },
   ]);
-  return (await resources.get<TopicSpec, TopicStatus>({ ...TOPIC_TYPE, namespace: "v1", name: digest(id) }))!;
+  const topic = (await resources.get<TopicSpec, TopicStatus>({ ...TOPIC_TYPE, namespace: "v1", name: digest(id) }))!;
+  return { topic, parent };
 }
 
 export async function moveTopicWithinDomain(resources: ResourceClient, actor: TopicResource,
@@ -64,7 +65,7 @@ export async function moveTopicWithinDomain(resources: ResourceClient, actor: To
     throw new Error("Move a child Topic to another parent within this domain");
   if (understandingVersion(topic, await readNotes(resources, topic.metadata.uid, "subject")) !== args.version)
     throw new Error("Topic understanding changed; read again");
-  if (topic.status.move?.parentRef.uid === target.metadata.uid) return topic;
+  if (topic.status.move.parentRef.uid === target.metadata.uid) return { topic, parent: target, changed: false };
   const reason = ParentRationaleSchema.parse(args.reason);
   const at = new Date().toISOString();
   const organization = OrganizationSchema.parse({ at, reason, actorUid: root.metadata.uid, executionId: root.status.execution!.id,
@@ -73,7 +74,8 @@ export async function moveTopicWithinDomain(resources: ResourceClient, actor: To
     { operation: "replace", resource: topic, spec: topic.spec,
       status: { ...topic.status, organization, move: { ...topic.status.move, parentRef: resourceRef(target), reason } } },
   ]);
-  return (await resources.get<TopicSpec, TopicStatus>(resourceRef(topic)))!;
+  const moved = (await resources.get<TopicSpec, TopicStatus>(resourceRef(topic)))!;
+  return { topic: moved, parent: target, changed: true };
 }
 export async function moveMaterial(resources: ResourceClient, actor: TopicResource, args: { kind: "Input" | "Task" | "Routine"; id: string; topicUid: string; reason: string }) {
   const { root, topics } = await scope(resources, actor);

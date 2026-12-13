@@ -16,6 +16,7 @@ import { isInternalInput } from "../../input/model.ts";
 import { contentVersion } from "../../context-write.ts";
 import { notes } from "../../note/query.ts";
 import { topicPersons } from "../../topic/persons.ts";
+import { decisionTopic, type TopicDecision } from "../../topic/organization-receipt.ts";
 import { moveMaterial, moveTopicWithinDomain, splitTopic } from "../../topic/organize.ts";
 import type { Logger } from "pino";
 import { Type, type TSchema } from "typebox";
@@ -26,13 +27,16 @@ import type { TopicResource } from "../../topic/model.ts";
 import { understandingVersion } from "../../topic/tree.ts";
 import { readTopicInScope } from "../../topic/scope.ts";
 import { contextPage } from "../../background.ts";
-const result = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }], details: {} });
+const result = (value: unknown, decisions: TopicDecision[] = []) => ({
+  content: [{ type: "text" as const, text: JSON.stringify(value) }],
+  details: decisions.length ? { topicDecisions: decisions } : {},
+});
 const tool = <T extends TSchema>(definition: ChiefToolDefinition<T>): ChiefToolDefinition<T> => definition;
 /** Root agents may inspect their own subtree, never expand unrelated trees into automatic context. */
 export function topicTools(store: Store, active: () => TopicResource, log?: Logger, origin?: () => InputOrigin): ChiefToolDefinition[] {
-  const report = (resource: { kind: string; metadata: { uid: string }; status: unknown }) => {
+  const report = (resource: { kind: string; metadata: { uid: string }; status: unknown }, decisions?: TopicDecision[]) => {
     log?.info({ kind: resource.kind, uid: resource.metadata.uid, organization: (resource.status as { organization?: unknown }).organization }, "Chief organization applied");
-    return result(resource);
+    return result(resource, decisions);
   };
   return [...directoryTools(store, "domain", active).map(t => ({ ...t, inputOrigins: INPUT_ORIGINS })),
     { ...commentTool(store, active, "domain"), inputOrigins: INPUT_ORIGINS },
@@ -53,11 +57,17 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
       description: "Create one child for a distinct, recurring subject. Use a short label that distinguishes it from siblings. Leave parent context, history and scope details to the path and summary. Supply the parent's uid and understandingVersion from read_topic. The child inherits the source key as a routing candidate. File the relevant material separately.",
       parameters: Type.Object({ uid: Type.String(), version: Type.String({ minLength: 1 }), name: Type.String({ minLength: 1, maxLength: 200 }),
         reason: Type.String({ minLength: 1, maxLength: 2000 }) }, { additionalProperties: false }),
-      async execute(_id, args) { return report(await splitTopic(store.client, active(), args)); } }),
+      async execute(_id, args) {
+        const { topic, parent } = await splitTopic(store.client, active(), args);
+        return report(topic, [{ action: "split", topic: decisionTopic(topic), parent: decisionTopic(parent) }]);
+      } }),
     tool({ name: "move_topic", inputOrigins: ["aide:organize"], label: "Move a Topic within this domain",
       description: "Move a child Topic to another parent in this domain. Read the child with read_node and supply its contentVersion. The subtree and its materials move together.",
       parameters: Type.Object({ uid: Type.String(), parentUid: Type.String(), version: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }) }),
-      async execute(_id, args) { return report(await moveTopicWithinDomain(store.client, active(), args)); } }),
+      async execute(_id, args) {
+        const { topic, parent, changed } = await moveTopicWithinDomain(store.client, active(), args);
+        return report(topic, changed ? [{ action: "move", topic: decisionTopic(topic), parent: decisionTopic(parent) }] : []);
+      } }),
     tool({ name: "move_input", inputOrigins: ["aide:organize"], label: "Move Input", description: "Move an Input's current ownership within this tree. Finish any admitted assessment first. Facts, routing history and processing receipts remain intact.",
       parameters: Type.Object({ inputId: Type.String(), topicUid: Type.String(), reason: Type.String({ minLength: 1, maxLength: 2000 }) }),
       async execute(_id, args) { return report(await moveMaterial(store.client, active(), { ...args, id: args.inputId, kind: "Input" })); } }),

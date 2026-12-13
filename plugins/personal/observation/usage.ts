@@ -71,13 +71,15 @@ export function usageReport(store: UsageStore, filter: UsageFilter, now = Date.n
   const sessions = [...bySession].map(([id,g]) => ({ id, role: identities.get(id)!, ...g.result() }))
     .sort((a,b) => b.total-a.total).slice(0,20);
   // A model filter selects matching sessions, independently of the token ranking.
-  const weaveChanges = filter.role === "weave"
-    ? [...store.weaveChanges(since, now, filter.model || filter.provider ? new Set(bySession.keys()) : undefined)]
+  const changes = filter.role === "weave" || filter.role === "chief"
+    ? [...store.topicChanges(filter.role, since, now, filter.model || filter.provider ? new Set(bySession.keys()) : undefined)]
     : undefined;
   return { since, until: now, minutes: [...minuteTotals].sort(([a], [b]) => a - b).map(([at, tokens]) => ({ at, tokens })), routeInputs, tokensPerRouteInput: routeInputs && (route.covered || route.auxiliaryTokens) ? route.total / routeInputs : null,
     // Expose the retired role only when the requested window includes historical calls.
     roles: [...roles].filter(([role, data]) => role !== "gate" || data.sessions.size > 0).map(([role,g]) => ({ role, ...g.result() })),
     origins: [...byOrigin].map(([origin,g]) => ({ origin, ...g.result() })),
-    models, modelOptions, sessions, weaveChanges };
+    models, modelOptions, sessions,
+    weaveChanges: filter.role === "weave" ? changes : undefined,
+    chiefChanges: filter.role === "chief" ? changes : undefined };
 }
 export type UsageReport = ReturnType<typeof usageReport>;

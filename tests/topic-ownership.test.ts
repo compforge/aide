@@ -151,7 +151,7 @@ test("Chief can move a child Topic within its domain while Weave requires a doma
     uid: t.metadata.uid, version: understandingVersion(t), reason,
   })), name: "Combined", summary: "Related work" }, 4000), /one subtree per domain/);
   await assert.rejects(moveTopicWithinDomain(f.resources, f.root(), { ...args, parentUid: outside.metadata.uid }), /within this domain/);
-  const moved = await moveTopicWithinDomain(f.resources, f.root(), args);
+  const { topic: moved } = await moveTopicWithinDomain(f.resources, f.root(), args);
   assert.equal(moved.metadata.uid, child.metadata.uid);
   assert.equal(moved.status.move?.parentRef.uid, target.metadata.uid);
   assert.deepEqual(moved.spec.parentRef, child.spec.parentRef);

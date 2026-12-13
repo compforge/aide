@@ -5,7 +5,8 @@ import { notes } from "../note/query.ts";
 import { statusPatch } from "../status.ts";
 import { candidateVersion } from "../weave/candidates.ts";
 import { separationCoolingDown } from "../weave/config.ts";
-import { decisionTopic, type WeaveDecision, type WeaveResource } from "../weave/model.ts";
+import type { WeaveResource } from "../weave/model.ts";
+import { decisionTopic, type TopicDecision } from "./organization-receipt.ts";
 import type { Store } from "../work/store.ts";
 import { isDomainTopic } from "./boundary.ts";
 import { isPrimaryTopic, TOPIC_TYPE, changedTree, type TopicResource, type TopicSpec, type TopicStatus } from "./model.ts";
@@ -73,16 +74,13 @@ export function dissolveTopicTool(store: Store, active: () => TopicResource | We
         }
         // Standard deletion validation sees the new parent and still vetoes pending deliveries, Batches and Work.
         r.requestDeletion(TOPIC_TYPE, topic.metadata.name, new Date(), "v1", { uid: args.uid, resourceVersion: topic.metadata.resourceVersion });
-        const decisions: WeaveDecision[] = [];
-        if (weave) {
-          decisions.push({ action: "dissolve", topic: decisionTopic(topic) });
-          const parent = child && store.topics.byRef(parentRef);
-          if (child && parent) decisions.push({ action: "move", topic: decisionTopic(child), parent: decisionTopic(parent) });
-        }
+        const decisions: TopicDecision[] = [{ action: "dissolve", topic: decisionTopic(topic) }];
+        const parent = child && store.topics.byRef(parentRef);
+        if (child && parent) decisions.push({ action: "move", topic: decisionTopic(child), parent: decisionTopic(parent) });
         return { state: "deletion_requested", uid: args.uid, childUid: child?.metadata.uid, parentUid: parentRef.uid, actorUid: actor.metadata.uid, executionId, decisions };
       });
       log?.info({ ...result, reason }, "Topic group dissolved");
-      return { content: [{ type: "text" as const, text: JSON.stringify(result) }], details: decisions.length ? { weaveDecisions: decisions } : {} };
+      return { content: [{ type: "text" as const, text: JSON.stringify(result) }], details: { topicDecisions: decisions } };
     },
   };
 }

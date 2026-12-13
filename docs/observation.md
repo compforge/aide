@@ -58,5 +58,5 @@ Route、Chief、Weave、Task、Routine 运行时，Host 在 Pi 追加带用量�
 - 每条原生 Assistant 响应计一次可观测调用，包括有用量的失败响应。窗口按原生记录时间确定。有用量的调用数除以可观测调用数表示覆盖率，缺失或全零 usage 的响应保留在分母中。provider 未返回记录的尝试无法从 Session 还原。
 - Input、Output、Cache read、Cache write 使用 Pi 适配器归一化的计数。单次输入规模为 Input 加 Cache read 和 Cache write，P50、P95 取有计数的响应。压缩、分支摘要和缓存预热等原生辅助记录中显式报告的用量也计入 token 总量，另列辅助 token。单条摘要可能涵盖多次请求，辅助记录单独展示类型。模型未记录时显示 unknown。
 - Chief 在 provider 请求准备阶段标记当前任务来源，Host 记录响应时把该来源一并写入 SQLite。不同业务渠道均归入普通 Input。混合来源和无法归属的调用单列。
-- Weave 详情分为「Session 用量」和「变更」。变更按回执时间倒序展示所选窗口内的迁移、提升为独立领域、新建分组和撤销分组，覆盖全部 Session。选择模型后只看窗口内有该模型调用的 Session。一次成功操作计一次，列出涉及的 Topic 和新父题，可打开原生 SessionView。保留原挂靠、失败调用和缺少回执的历史操作不计入变更。
+- Weave 和 Chief 详情分为「Session 用量」和「变更」。Weave 记录迁移、提升为独立领域、新建分组和撤销分组。Chief 记录 Organize 新建子题、域内迁移和撤销分组。变更按回执时间倒序列出所选窗口内最近 20 次成功操作，包含涉及的 Topic 和新父题。选择模型后只看窗口内有该模型调用的 Session。点击 Session ID 可切到「Session 用量」查看该 Session 的调用明细。变更记录从首次收到成功的结构调整回执开始积累。
 - Route 的分母取窗口内成功的 route_input 回执，按 Input ID 去重。平均值为同一窗口 Route 的已观测 tokens 除以成功路由的 Input 数。跨窗口推进会影响该比值，按模型筛选时只展示模型本身的用量。
