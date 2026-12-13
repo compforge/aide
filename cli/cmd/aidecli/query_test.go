@@ -60,6 +60,7 @@ func TestQueryArguments(t *testing.T) {
 	}{
 		{"ls", nil, map[string]any{"op": "ls", "path": "/"}},
 		{"ls", []string{"/topics"}, map[string]any{"op": "ls", "path": "/topics"}},
+		{"rg", []string{"decision", "--kind", "Topic"}, map[string]any{"op": "rg", "query": "decision", "kind": "Topic"}},
 		{"tree", nil, map[string]any{"op": "tree"}},
 		{"rg", []string{"--depth", "2", "--", "--after", "/topics"}, map[string]any{"op": "rg", "query": "--after", "path": "/topics", "depth": 2}},
 		{"find", []string{"--name", "*决定*", "/topics", "--entry-type=file"}, map[string]any{"op": "find", "path": "/topics", "name": "*决定*", "entryType": "file"}},

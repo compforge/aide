@@ -9,6 +9,31 @@ import (
 	"testing"
 )
 
+func TestSearchPageSize(t *testing.T) {
+	for _, limit := range []int{0, 100} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var query struct{ Limit int }
+			want := limit
+			if want == 0 {
+				want = 20
+			}
+			if err := json.NewDecoder(r.Body).Decode(&query); err != nil || query.Limit != want {
+				t.Errorf("page size = %d, want %d, error %v", query.Limit, want, err)
+			}
+			io.WriteString(w, `{"items":[],"next":null}`)
+		}))
+		defer server.Close()
+		client := apiClient{origin: server.URL, httpClient: server.Client()}
+		query := map[string]any{"op": "find"}
+		if limit != 0 {
+			query["limit"] = limit
+		}
+		if err := client.search(io.Discard, io.Discard, "find", query, 200); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestTextSearchBudget(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var query struct {

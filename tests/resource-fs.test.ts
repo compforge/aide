@@ -35,6 +35,13 @@ test("FS registration backfills a projection over existing CRDs and dispatches t
   assert.equal(first.items.length, 20);
   assert.equal(second.items.length, 3);
   assert.equal(second.next, null);
+  let visibilityChecks = 0;
+  const unique = new ResourceFilesystem(current, "example", {} as FSReadContext, {
+    visible(entry) { visibilityChecks++; return entry.ref.name !== "project-22"; },
+  });
+  assert.equal(unique.ls("/projects").items[0]?.segment, "duplicate");
+  // Only the cross-page duplicate needs another visibility check.
+  assert.ok(visibilityChecks <= first.items.length + 2);
   const scoped = new ResourceFilesystem(current, "example", {} as FSReadContext, {
     view: "limited", visible: entry => entry.ref.name > "project-19",
   });
@@ -64,6 +71,9 @@ test("FS registration backfills a projection over existing CRDs and dispatches t
   assert.equal(new Set(seen).size, 24);
   assert.ok(seen.includes(path));
   assert.equal(fs.find("/projects", { name: "*PLICATE", kind: "Project", depth: 1, limit: 100 }).items.length, 2);
+  for (const name of ["*进度*", "*进度/a*", "*进度?a*"]) {
+    assert.deepEqual(fs.find("/projects", { name }).items.map(item => item.path), ["/projects/@进度%2Fa%25%3Bb"]);
+  }
   assert.equal(searches, 0);
   const page = fs.rg("/projects", "PROJECT-22", { limit: 3, depth: 1 });
   assert.ok(page.next);
@@ -102,10 +112,11 @@ test("Recursive FS queries respect link cycles, live visibility and a view's sea
       creationTimestamp: new Date(0).toISOString(), resourceVersion: "1", generation: 1 }, spec: { parent, links: [...links] }, status: {} } });
   }
   const ctx = { resources: {} as FSReadContext["resources"], streams: { reader() { throw new Error("unused"); } } };
-  let hidden = "";
-  const fs = new ResourceFilesystem(store, "example", ctx, { view: "limited", visible: e => e.ref.uid !== hidden,
+  let hidden = "", checks = 0;
+  const fs = new ResourceFilesystem(store, "example", ctx, { view: "limited", visible(e) { checks++; return e.ref.uid !== hidden; },
     project: () => ({ read: () => ({ version: "public-1", content: "public" }) }) });
   const paths = fs.tree("/groups", { followLinks: true, depth: 5 }).items.map(i => i.path);
+  assert.equal(checks, paths.length - 1);
   assert.deepEqual(paths, ["/groups", "/groups/a", "/groups/a/b", "/groups/a/b/a", "/groups/a/b/c", "/groups/a/b/c/b"]);
   assert.deepEqual(fs.find("/groups", { entryType: "symlink" }).items.map(i => i.target?.uid), ["a", "b"]);
   assert.equal(fs.read("/groups/a").text, "public");

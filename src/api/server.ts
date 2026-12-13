@@ -284,8 +284,17 @@ export function webServer(aide: WebQueries, log: Logger, call: (request: WebRequ
         }
         const q = FSQuerySchema.safeParse(await body(request));
         if (!q.success) { json(response, 400, { error: "Invalid FS query", fields: q.error.issues.map(issue => issue.path.join(".")) }); return; }
-        try { json(response, 200, queryFS(aide.topics, q.data)); }
-        catch (error) {
+        const started = performance.now();
+        try {
+          const result = queryFS(aide.topics, q.data);
+          const queryMs = Math.round(performance.now() - started);
+          const attributes = { op: q.data.op, queryMs, scanned: "scanned" in result ? result.scanned : undefined,
+            returned: "items" in result ? result.items.length : undefined };
+          if (queryMs >= 500) log.warn(attributes, "Slow Web FS query"); else log.debug(attributes, "Web FS queried");
+          json(response, 200, result);
+        } catch (error) {
+          log.debug({ op: q.data.op, queryMs: Math.round(performance.now() - started),
+            code: error instanceof FSQueryError ? error.code : "error" }, "Web FS query failed");
           if (error instanceof URIError) json(response, 400, { error: "Invalid FS path encoding" });
           else if (error instanceof FSQueryError) json(response, { invalid: 400, unavailable: 404, changed: 409 }[error.code], { error: error.message });
           else throw error;

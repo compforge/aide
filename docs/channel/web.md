@@ -211,21 +211,24 @@ curl --fail-with-body http://127.0.0.1:7433/fs/query -H "Authorization: Bearer $
 ```sh
 aidecli fs ls /topics
 aidecli fs tree /topics --depth 2
-aidecli fs find /topics --name '*路由*'
+aidecli fs find /topics --kind Topic --name '*路由*'
+aidecli fs rg '路由决策' /topics --kind Topic
 aidecli fs rg '路由决策' /topics
 aidecli fs cat '/topics/开发/README.md'
 ```
 
-省略路径时，`aidecli fs ls` 默认列根目录 `/`。文本模式下，`ls` 默认自动续页并列出当前目录的全部直属条目。用 `aidecli fs ls /persons --limit 20` 最多输出 20 个可见条目。`ls` 每行输出一个可用于拼接路径的 segment，目录以斜杠结尾。加 `-l` 可查看条目类型及软链接在当前视图中的目标路径；只有资源引用可用时，显示目标资源的类型和名称。同名条目额外显示 UID，可用普通 `ls` 获取能直接用于后续操作的路径段。`cat PATH` 自动续读并输出完整正文，续页时核对版本。读取期间内容有变化时，命令报错，可重新执行。文本 `find` 和 `rg` 会自动扫描最多 200 个条目，使用 `--scan-limit` 调整总扫描预算。预算耗尽且仍有后续条目时，标准错误会提示结果不完整。文本 `tree` 自动续页，按指定深度展示子树（默认 2 层）。用 `tree --limit N` 最多展示 N 个可见条目，根节点计入其中。`read` 按页输出，有下一页时在标准错误给出续页参数。需要单页完整响应（含游标）的脚本可加 `--json`，例如 `aidecli fs ls / --json`。原查询带 `--after <next>` 继续列举或搜索，读取长文时用 `--offset <nextOffset> --expected-version <contentVersion>`。命令出错时向标准错误输出原因并返回非零状态。
+省略路径时，`aidecli fs ls` 默认列根目录 `/`。文本模式下，`ls` 默认自动续页并列出当前目录的全部直属条目。用 `aidecli fs ls /persons --limit 20` 最多输出 20 个可见条目。`ls` 每行输出一个可用于拼接路径的 segment，目录以斜杠结尾。加 `-l` 可查看条目类型及软链接在当前视图中的目标路径；只有资源引用可用时，显示目标资源的类型和名称。同名条目额外显示 UID，可用普通 `ls` 获取能直接用于后续操作的路径段。`cat PATH` 自动续读并输出完整正文，续页时核对版本。读取期间内容有变化时，命令报错，可重新执行。文本 `find` 和 `rg` 默认每页扫描 20 个条目，用 `--limit` 调整单页扫描量。两者默认自动扫描最多 200 个条目，使用 `--scan-limit` 调整总扫描预算。预算耗尽且仍有后续条目时，标准错误会提示结果不完整。文本 `tree` 自动续页，按指定深度展示子树（默认 2 层）。用 `tree --limit N` 最多展示 N 个可见条目，根节点计入其中。`read` 按页输出，有下一页时在标准错误给出续页参数。需要单页完整响应（含游标）的脚本可加 `--json`，例如 `aidecli fs ls / --json`。原查询带 `--after <next>` 继续列举或搜索，读取长文时用 `--offset <nextOffset> --expected-version <contentVersion>`。命令出错时向标准错误输出原因并返回非零状态。
 
 | op | 参数及返回 |
 |---|---|
 | ls | 返回直属条目和 next，使用返回的 segment 拼接子路径 |
 | stat | 检查条目元信息，followLinks 可选 |
 | tree | 枚举子树路径，可给 depth、limit、followLinks |
-| find | 在 tree 的范围内按 name 通配符、kind、entryType 查找 |
-| rg | 在同一范围内按 query 做字面文本搜索，返回路径和摘录 |
+| find | 按 name 通配符、kind、entryType 查找。name 匹配原始显示名，通配符可匹配名称中的 `/` |
+| rg | 按 query 做字面文本搜索，返回路径和摘录。可用 kind 限定资源类型，如 `Topic` 只搜话题摘要，`Note` 只搜普通笔记 |
 | read | 读取正文。使用 nextOffset 作为下一页 offset，并传回 contentVersion 作为 expectedVersion |
+
+用 `find --kind Topic` 按名称找话题，或用 `rg --kind Topic` 搜摘要。两者都会跳过 `notes/` 下的材料。选中话题后，按返回路径读取 `README.md`，再到 `notes/` 核对证据。
 
 列举和搜索用同一查询加 `after=next` 续页，空页也可能带 next。无效参数或游标返回 400，访问未获准返回 403，不可见或不存在的路径返回 404，续读版本变化返回 409。
 

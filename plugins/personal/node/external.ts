@@ -20,6 +20,8 @@ export function externalDirectory(topics: TopicStore) {
     view: "external-personal",
     catalog: name => name === "topics" || name === "persons" || name === "outputs",
     virtual: (owner, path) => hasExternalNotes(owner.ref.kind) && (path === "notes" || path === "README.md"),
+    // The external notes directory contains only Note files, including Person links.
+    descend: (entry, kind) => entry.virtualPath !== "notes" || kind === NOTE_TYPE.kind,
     visible(entry) {
       if (hasExternalNotes(entry.ref.kind) || entry.ref.kind === OUTPUT_TYPE.kind) return true;
       if (entry.ref.kind !== NOTE_TYPE.kind) return false;

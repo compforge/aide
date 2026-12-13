@@ -56,11 +56,15 @@ func run(args []string, in io.Reader, out io.Writer) error {
   /topics    Browse topics and search notes about decisions and ongoing work.
   /outputs   Find and read messages and reports produced by Aide.
 
-List a person or topic directory to find its summary (README.md) and related notes.
-Use the path returned by ls or find, including any suffix that distinguishes names.`,
+Find a topic by name or search its summary with rg --kind Topic. Read README.md
+for context, then search notes/ for evidence. Use the returned path exactly,
+including escaped characters and any suffix that distinguishes names.`,
 		Example: `  aidecli fs ls /
   aidecli fs find /persons --depth 1 --name '*Alex*'
-  aidecli fs rg 'release decision' /topics`,
+  aidecli fs find /topics --kind Topic --name '*Release*'
+  aidecli fs rg 'release decision' /topics --kind Topic
+  aidecli fs cat '/topics/Release/README.md'
+  aidecli fs rg 'rollback' '/topics/Release/notes'`,
 		Args: cobra.NoArgs,
 		RunE: groupHelp,
 	}
