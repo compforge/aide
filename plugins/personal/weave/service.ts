@@ -11,6 +11,7 @@ import { candidateVersion } from "./candidates.ts";
 import { GroupSchema, type WeaveResource } from "./model.ts";
 
 /**
+ * @spec Weave can compare any branch but hands it to a domain directly. Chief Organize chooses its position inside the domain.
  * @spec Grouping changes only parent relationships. Existing Chief executions drain naturally; Input and Work ownership never moves.
  * @spec Version guards fence concurrent grouping and understanding changes, without freezing intake or waiting for Work.
  * @link docs/personal/topic.md
@@ -25,7 +26,9 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
   if (review?.kind === "domains" && group.parent === null) throw new Error("Domain review groups existing domains");
   const selection = await resolveTopicGroup(resources, group);
   const { children, target, changes } = selection;
-  if (review?.kind === "domains" && (children.some(t => !isDomainTopic(t)) || target && !isDomainTopic(target)))
+  if (group.parent && target && !isDomainTopic(target))
+    throw new Error("Choose a domain directly under Gate. Chief Organize chooses the parent inside that domain");
+  if (review?.kind === "domains" && children.some(t => !isDomainTopic(t)))
     throw new Error("Domain review groups existing domains");
   if (review?.kind === "placement") {
     const selected = children.find(t => t.metadata.uid === review.topicUid)!;
@@ -43,12 +46,6 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
   }
   if (changes.some(topic => separationCoolingDown(topic)) || changes.length && target && separationCoolingDown(target))
     throw new Error("Topic organization is cooling down; respect the recorded boundary and retry later");
-  if (review?.kind === "placement" && group.parent && target && changes.length) {
-    const [currentDomain, targetDomain] = await Promise.all([readProcessingOwner(resources, resourceRef(changes[0]!)),
-      readProcessingOwner(resources, resourceRef(target))]);
-    if (!currentDomain || !targetDomain) throw new Error("Topic processing owner changed");
-    if (currentDomain.metadata.uid === targetDomain.metadata.uid) throw new Error("Chief Organize moves Topics within their own domain");
-  }
   const parent = await commitTopicGroup(resources, selection, { actorUid: weave.metadata.uid,
     fence: { operation: "patchStatus", resource: weave, patch: {} },
     summary: group.parent === undefined ? { maxChars, text: group.summary!, people: group.people } : undefined });

@@ -175,7 +175,7 @@ export function registerWeave(context: PluginContext) {
           topicUid: target.metadata.uid, workload: !!candidate!.workload, priority: candidate!.priority, since: candidate!.since, commentCount: candidate!.comments?.count ?? 0 } });
         const fresh = await releasePreviousSession(context, execution, owner);
         const instruction = review.kind === "placement"
-          ? "Read the selected Topic and its comments with read_node. Compare its current subject and responsibilities with related Topics in /topics, including peers under Gate. Check a redundant domain for dissolution. Keep it, move it across domains, promote it to a domain, or group it with related Topics from other domains under a new common domain. Confirm an unchanged placement with keep_domain."
+          ? "Read the selected Topic and its comments with read_node. Compare its current subject and responsibilities with related Topics in /topics, including peers under Gate. Check a redundant domain for dissolution. Keep it, move it directly under another domain, promote it to a domain, or group it with related Topics from other domains under a new common domain. Confirm an unchanged placement with keep_domain."
           : "The number of domains exceeds the soft target. Compare subjects across /topics, including domains outside this batch. Group related domains first. Consider Default if available for independent subjects needing little attention, or dissolve a redundant domain. Confirm independent domains that should stay.";
         const completed = await runInput(context, execution, fresh, "weave",
           { customType: "aide.topic-directory", details: { scope: review.kind, topicUids: page.items.map(t => t.uid) },

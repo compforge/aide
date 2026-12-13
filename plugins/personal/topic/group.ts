@@ -62,9 +62,11 @@ export async function commitTopicGroup(resources: ResourceClient, selection: Awa
     if (manual && !changes.length) return parent;
     const at = new Date().toISOString();
     const owners = new Map<string, TopicResource>();
-    for (const topic of [...changes, ...(changes.length && group.parent ? [parent] : [])]) {
+    for (const topic of [...changes, ...(manual && changes.length && group.parent ? [parent] : [])]) {
       const owner = await readProcessingOwner(resources, resourceRef(topic));
       if (!owner) throw new Error("Topic processing owner changed");
+      if (!manual && owner.metadata.uid === parent.metadata.uid)
+        throw new Error("Chief Organize moves Topics within their own domain");
       if (owner.metadata.uid !== parent.metadata.uid && !children.some(c => c.metadata.uid === owner.metadata.uid))
         owners.set(owner.metadata.uid, owner);
     }
@@ -80,7 +82,7 @@ export async function commitTopicGroup(resources: ResourceClient, selection: Awa
           status: { ...resource.status, move: moved ? move : revised ? {
             ...move, reviewedContentVersion: version,
           } : resource.status.move,
-            ...(moved && { reviewCheckedAt: null, idleReviewCount: 0, idleReviewReset: null, idleSince: at, ...changedTree(resource.status, at),
+            ...(moved && { reviewCheckedAt: null, idleReviewCount: 0, idleReviewReset: null, idleSince: at, ...(group.parent === null && changedTree(resource.status, at)),
               organization: { at, ...actor, reviewedVersion: version,
                 fromUid: resource.status.move?.parentRef.uid, ...(group.parent !== null && { toUid: parent.metadata.uid }), reason } }) } };
       }),

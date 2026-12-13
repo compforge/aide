@@ -19,7 +19,7 @@ export interface TopicStatus extends ResourceContext {
   lastInputAt?: string;
   organizeSince?: string;
   organizedAt?: string;
-  /** The first outstanding structure change and its acknowledgement survive Input retention. */
+  /** Domain handoffs are acknowledged on Organize delivery. Local Chief edits do not request another handoff. */
   weaveSince?: string;
   weaveRevision?: number;
   notifiedWeaveRevision?: number;

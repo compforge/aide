@@ -6,7 +6,7 @@ import { isResourceVersionConflict, type PluginContext, type ResourceReader, typ
 import { INPUT_TYPE, InputAttention } from "../input/model.ts";
 import { DELEGATED_WORK_TYPES } from "../work/resources.ts";
 import { TOPIC_TYPE, type TopicResource } from "../topic/model.ts";
-import { topicPolicy } from "../topic/config.ts";
+import { topicPolicy, type TopicPolicy } from "../topic/config.ts";
 
 /** Only inspect enough indexed matches to distinguish <= threshold from > threshold. */
 async function thresholdCount(resources: ResourceReader, type: ResourceType, name: string, value: string, threshold: number, namespace: TopicResource["metadata"]["namespace"]) {
@@ -51,6 +51,24 @@ export async function maintenanceAgenda(resources: ResourceReader, topics: reado
   const reason = candidates.length ? "organize_capacity" : "review";
   return { reason, thresholds: { maxUnfiledInput: policy.maxUnfiledInput, maxWork: policy.maxWork, maxChildren: policy.maxChildren },
     affectedTopics: candidates.length, topics: candidates, countsAreLowerBounds: true };
+}
+
+/** @spec Both affected domains inspect their current scope. The receiving Chief chooses any deeper placement.
+ * @why The current tree identifies arrivals even when several transfers share one review.
+ * @link docs/personal/secretary.md#材料归属复核
+ * @case tests/weave.test.ts
+ */
+export function domainChangeCandidate(context: PluginContext, topic: TopicResource, topics: readonly TopicResource[], policy: TopicPolicy, now: number) {
+  const { weaveRevision, notifiedWeaveRevision = 0, weaveSince } = topic.status;
+  if (!weaveRevision || weaveRevision <= notifiedWeaveRevision) return;
+  const createdAt = weaveSince ?? new Date(now).toISOString();
+  const attention = reviewAttention(createdAt, policy.review.idleSeconds * 1000, now);
+  const incomingTopicUids = topics.filter(t => t.status.move?.parentRef.uid === topic.metadata.uid
+    && t.status.organization?.toUid === topic.metadata.uid && t.status.organization.at >= createdAt && !t.status.organization.executionId)
+    .slice(0, 8).map(t => t.metadata.uid);
+  const facts = { reason: "domain_change" as const, weaveRevision, since: createdAt, incomingTopicUids };
+  return { attention, createdAt, dispatch: () => tryCreateMaintenanceInput(context, topic, new Date().toISOString(), facts,
+    "aide:organize", facts.reason, undefined, policy, digest([facts.reason, weaveRevision]), attention) };
 }
 
 /** Every Topic checks only direct capacity; the assigned root performs the requested work. */

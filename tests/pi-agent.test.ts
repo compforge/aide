@@ -1999,11 +1999,12 @@ test("Weave queues a review Input after busy Chief business without mixing tools
   assert.equal(notices.length, 0);
   assert.equal(fixture.requests.length, 1, "maintenance must wait for business");
   release(); await aide.settled();
-  assert.match(JSON.stringify(fixture.requests.at(-1)!.messages), /Topic structure changed/);
+  assert.match(JSON.stringify(fixture.requests.at(-1)!.messages), /domain_change/);
+  assert.ok((fixture.requests.at(-1)!.tools as { function: { name: string } }[]).some(tool => tool.function.name === "move_topic"));
   assert.equal(aide.invocations().filter(i => i.topicId === "parent").length, 2, "maintenance gets its own idle turn");
   assert.equal(aide.topics.resource("parent")!.status.notifiedWeaveRevision, 1);
   assert.equal(summaryText(aide.topics.resources, aide.topics.resource("parent")!), "");
-  assert.ok(aide.topics.inputStore.list().find(i => i.spec.origin === "aide:curate")!.status.assess?.completedAt);
+  assert.ok(aide.topics.inputStore.list().find(i => i.spec.origin === "aide:organize")!.status.assess?.completedAt);
   const state = aide.runtime.executions.view(aide.invocations().map(i => i.invocationId));
   assert.equal([...state.harnessInputs.values()].filter(i => i.delivery === "followUp").length, 0);
   assert.ok(aide.topics.inputStore.get("first")!.status.assess?.executionId);
@@ -2046,7 +2047,7 @@ for (const arrival of ["source", "handoff"] as const) test(`${arrival} joins a r
       chiefSession: aide.chiefSession(ports.scope, fixture.config.config) }) }, pino({ level: "silent" }));
   t.after(async () => { release(); await aide.close(); });
   const topic = await aide.topics.ensure("me");
-  await aide.runtime.plugins.resourceClient("personal").patchStatus(topic, { weaveRevision: 1, lastInputAt: new Date().toISOString() });
+  await aide.runtime.plugins.resourceClient("personal").patchStatus(topic, { chiefWorkload: { completed: 10, reviewed: 0 }, lastInputAt: new Date().toISOString() });
   await aide.start();
   for (let i = 0; i < 300 && !fixture.requests.length; i++) await Bun.sleep(10);
   assert.equal(fixture.requests.length, 1);

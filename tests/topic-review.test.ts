@@ -212,7 +212,8 @@ test(`${changed} maintenance is selected from Topic data`, async t => {
   }
   await f.run({ review: backoff });
   assert.equal(f.calls.length, 1);
-  assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.origin === "aide:curate").length, 1);
+  const origin = changed === "structure" ? "aide:organize" : "aide:curate";
+  assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.origin === origin).length, 1);
 });
 
 test("Material pressure creates a bounded organization Input even without pending assessments", async t => {

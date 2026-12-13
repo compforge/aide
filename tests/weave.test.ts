@@ -1,3 +1,4 @@
+import { moveTopicWithinDomain } from "../plugins/personal/topic/organize.ts";
 import { dissolveTopicTool } from "../plugins/personal/topic/dissolve.ts";
 import { appendComment, commentsFor } from "../plugins/personal/node/comment.ts";
 import { NodeDirectory } from "../plugins/personal/node/directory.ts";
@@ -305,7 +306,7 @@ test("Domain Chief admits urgent and observed business as separate bounded tasks
 });
 
 
-test("Unfinished synthesis retries one review Input without refreshing business activity", async t => {
+test("Unfinished domain organization retries one Organize Input without refreshing business activity", async t => {
   const f = fixture(t); await f.initialize();
   const a = await ensureSourceTopic(f.resources, "retry:a", "A"), b = await ensureSourceTopic(f.resources, "retry:b", "B");
   const lastInputAt = new Date().toISOString();
@@ -323,17 +324,17 @@ test("Unfinished synthesis retries one review Input without refreshing business 
   await selectChiefIntake(f.context, f.aide.topics.resource(root.id)!);
   await reconcileChief(f.context, execution, f.aide.topics.resource(root.id)!);
   assert.equal(prompts, 1);
-  assert.equal(f.aide.topics.resource(root.id)!.status.maintenanceChecks?.["aide:curate"]?.attempts, 1);
-  const pending = f.aide.topics.inputStore.list().find(i => i.spec.origin === "aide:curate")!;
+  assert.equal(f.aide.topics.resource(root.id)!.status.maintenanceChecks?.["aide:organize"]?.attempts, 1);
+  const pending = f.aide.topics.inputStore.list().find(i => i.spec.origin === "aide:organize")!;
   await f.resources.patchStatus(pending, { assess: { ...pending.status.assess, errorAt: "2000-01-01T00:00:00.000Z" } });
   await selectChiefIntake(f.context, f.aide.topics.resource(root.id)!);
   await reconcileChief(f.context, execution, f.aide.topics.resource(root.id)!);
   assert.equal(prompts, 2);
   assert.equal(f.aide.topics.resource(root.id)!.status.lastInputAt, lastInputAt);
-  assert.equal(f.aide.topics.resource(root.id)!.status.maintenanceChecks?.["aide:curate"]?.attempts, 1);
+  assert.equal(f.aide.topics.resource(root.id)!.status.maintenanceChecks?.["aide:organize"]?.attempts, 1);
   assert.equal(f.aide.topics.inputStore.list().length, 1);
   assert.equal(f.aide.topics.inputStore.list()[0]!.metadata.uid, pending.metadata.uid);
-  assert.ok(f.aide.topics.inputStore.list().every(i => i.spec.origin === "aide:curate"));
+  assert.ok(f.aide.topics.inputStore.list().every(i => i.spec.origin === "aide:organize"));
 });
 
 /** @case Grouping retains recent matters with their stable identities instead of moving progress into parent summary. */
@@ -939,6 +940,40 @@ const inspected = (topic: TopicResource) => ({ uid: topic.metadata.uid, version:
 const reason = "The only remaining branch covers the entire responsibility";
 const execution = (id: string) => ({ id, startedAt: new Date().toISOString() });
 
+test("Weave hands a deep branch to a domain and both Chiefs organize their own trees", async t => {
+  const f = fixture(t); await f.initialize();
+  const a = await f.aide.topics.ensure("a"), b = await f.aide.topics.ensure("b");
+  const oldParent = await createChildTopic(f.resources, a, { name: "Events", reason }, "events");
+  const branch = await createChildTopic(f.resources, oldParent, { name: "Book loans", reason }, "loans");
+  const match = await createChildTopic(f.resources, b, { name: "Library services", reason }, "library");
+  await f.resources.patchStatus(a, { lastInputAt: new Date().toISOString() });
+  const owner = await f.resources.patchStatus(await f.weave(), { review: { kind: "placement",
+    topicUid: branch.metadata.uid, candidateVersion: candidateVersion(branch) } });
+  const transfer = (parent: TopicResource) => groupTopics(f.resources, owner, {
+    topics: [{ ...inspected(branch), reason: "Borrowing rules belong with library services" }], parent: inspected(f.refresh(parent)),
+  }, 4000);
+  await assert.rejects(transfer(match), /domain directly under Gate/);
+  await assert.rejects(transfer(a), /Chief Organize/);
+  await transfer(b);
+  assert.equal(f.refresh(branch).status.move?.parentRef.uid, b.metadata.uid);
+  assert.equal(f.refresh(branch).status.move?.reason, "Borrowing rules belong with library services");
+  const next = async (domain: TopicResource) => (await selectChiefIntake(f.context, f.refresh(domain))).intake?.inputs[0];
+  assert.equal(await next(b), undefined, "a transfer alone does not open a work window");
+  await f.resources.patchStatus(f.refresh(b), { lastInputAt: new Date().toISOString() });
+  for (const domain of [a, b]) {
+    const input = await next(domain);
+    assert.equal(input?.spec.origin, "aide:organize");
+    assert.equal(input?.spec.observation?.trigger, "domain_change");
+    assert.deepEqual(input?.spec.observation?.facts, { reason: "domain_change", weaveRevision: 1,
+      since: f.refresh(domain).status.weaveSince, incomingTopicUids: domain === b ? [branch.metadata.uid] : [] });
+  }
+  const chief = await f.resources.patchStatus(f.refresh(b), { execution: execution("organize") });
+  const placed = await moveTopicWithinDomain(f.resources, chief, { ...inspected(f.refresh(branch)),
+    parentUid: match.metadata.uid, reason: "Library services covers borrowing rules" });
+  assert.equal(placed.status.move?.parentRef.uid, match.metadata.uid);
+  assert.equal(f.refresh(b).status.weaveRevision, 1, "local filing must not request another handoff");
+});
+
 test("Organize dissolves only its own redundant descendants and preserves a source child", async t => {
   const f = fixture(t), store = f.aide.personal.store;
   const root = await f.aide.topics.ensure("root"), outside = await f.aide.topics.ensure("outside");
@@ -968,6 +1003,7 @@ test("Organize dissolves only its own redundant descendants and preserves a sour
   await assert.rejects(dissolve(empty, child), /sole child/);
   await dissolve(empty, moved);
   assert.equal(store.topics.resource(empty.spec.id), undefined);
+  assert.equal(f.refresh(root).status.weaveRevision, root.status.weaveRevision);
   const promoted = store.topics.byKey("chat:stable")!;
   assert.equal(promoted.metadata.uid, child.metadata.uid);
   assert.equal(promoted.status.move!.parentRef.uid, root.metadata.uid);

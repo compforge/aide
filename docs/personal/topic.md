@@ -110,7 +110,9 @@ Organize 按实际内容分别归位 Input、Note 和 Work，共性材料留在�
 | 改变的关系 | 谁来调整 | 保留什么 |
 | --- | --- | --- |
 | 材料挂到 Topic | Route 确定 Input 初始去向，Chief Organize 整理域内 Input、Note 和 Work | 材料身份、来源和已有回执 |
-| Topic 挂到 Topic | Gate 执行 Me 的明确指令。自主整理时，Chief Organize 调整域内子题，Weave 负责跨域迁移、聚合和提升 | 被移动节点的 UID、来源 key、子树和材料的直接归属 |
+| Topic 挂到 Topic | Gate 按 Me 的明确指令改挂。Weave 从全树寻找相关 Topic，跨域迁移只挂到领域根，也可创建共同领域或提升子树。Chief Organize 决定域内位置 | 被移动节点的 UID、来源 key、子树和材料的直接归属 |
+
+跨域变更后，迁入方和仍独立的迁出方分别收到[归属复核请求](secretary.md#材料归属复核)。域内位置合适时，Chief 可以保留现状。
 
 假设归组前，读者交流群还是独立 domain，它的 Chief 创建了一个 Task。归组后，原 Task 和群消息仍在该子题。未拆分时，下一条带同一 key 的 Input 也到这里，由社区图书馆的 Chief 接手。它能查看原 Task，无需重建。原始地址、回复坐标与 [Output 投递](output.md) 保持独立。
 

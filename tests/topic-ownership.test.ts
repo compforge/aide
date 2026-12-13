@@ -157,6 +157,7 @@ test("Chief can move a child Topic within its domain while Weave requires a doma
   assert.deepEqual(moved.spec.parentRef, child.spec.parentRef);
   assert.equal(moved.status.move?.reason, reason);
   assert.equal(moved.status.organization?.executionId, "chief");
+  assert.equal(f.root().status.weaveRevision, undefined);
   await assert.rejects(moveTopicWithinDomain(f.resources, f.root(), { uid: target.metadata.uid,
     parentUid: child.metadata.uid, version: understandingVersion(target), reason }), /parent cycle/);
 });
@@ -178,7 +179,7 @@ test("Detaching preserves a subtree, releases its root responsibility and preven
   const f = await fixture(t), child = await f.child();
   await f.resources.patchStatus(child, { idleReviewCount: 3, reviewCheckedAt: new Date().toISOString() });
   const grandchild = await createChildTopic(f.resources, f.root(), { parentUid: child.metadata.uid, name: "Details", reason: "Group details" }, "grandchild");
-  await assert.rejects(moveTopic(f.resources, f.root(), { uid: child.metadata.uid, parentUid: grandchild.metadata.uid, reason: "Cycle" }), /cycle/);
+  await assert.rejects(moveTopicWithinDomain(f.resources, f.root(), { uid: child.metadata.uid, parentUid: grandchild.metadata.uid, version: understandingVersion(child), reason: "Cycle" }), /cycle/);
   const independent = await moveTopic(f.resources, f.root(), { uid: child.metadata.uid, parentUid: null, reason: "Distinct sustained responsibility" });
   assert.equal(independent.status.move?.parentRef.name, digest("gate"));
   assert.equal(independent.status.idleReviewCount, 0);
@@ -306,7 +307,7 @@ test("Transaction ancestry checks reject two competing edge changes that would f
     await f.resources.replace(b, b.spec, { ...b.status, move: { parentRef: resourceRef(a) } });
     return f.resources.commit(writes);
   } };
-  await assert.rejects(moveTopic(resources, f.root(), { uid: a.metadata.uid, parentUid: b.metadata.uid, reason: "Group" }), /cycle/);
+  await assert.rejects(moveTopicWithinDomain(resources, f.root(), { uid: a.metadata.uid, parentUid: b.metadata.uid, version: understandingVersion(a), reason: "Group" }), /cycle/);
   assert.equal((await f.resources.get<TopicResource["spec"], TopicResource["status"]>(resourceRef(a)))!.status.move!.parentRef.uid, f.root().metadata.uid);
 });
 

@@ -11,7 +11,9 @@ import type { ReviewPreparation } from "./review.ts";
 import { chiefWorkload } from "../topic/workload.ts";
 import { digest } from "../identity.ts";
 import { followupInputId, type OngoingResource } from "../ongoing/model.ts";
+import { pendingDomainChange, type DomainChange } from "../input/review.ts";
 import type { DistributionFacts } from "./distribution.ts";
+type MaintenanceAgenda = Awaited<ReturnType<typeof maintenanceAgenda>> | DistributionFacts | DomainChange;
 class ObsoleteMaintenanceRequest extends Error {}
 type MaintenanceOrigin = "aide:curate" | "aide:followup" | "aide:organize";
 
@@ -27,7 +29,7 @@ const maintenanceTask: Record<MaintenanceOrigin, string> = {
  * @link docs/personal/secretary.md#容量与维护请求
  */
 export async function createMaintenanceInput(context: Pick<PluginContext, "resources" | "logger">, topic: Readonly<TopicResource>, dueAt: string,
-  agenda: Awaited<ReturnType<typeof maintenanceAgenda>> | DistributionFacts, origin: MaintenanceOrigin = "aide:curate", trigger: "capacity" | "material_distribution" | "idle" | "workload" | "understanding" | "note_pressure" | "notes_changed" | "question_due" | "ongoing_check_due" | "work_input" = "idle", preparation?: { notes?: NoteResource[]; ongoing?: OngoingResource; materials?: readonly Input[]; plan?: ReviewPreparation; instructions: string; cooldownSeconds: number }, fingerprint = digest(agenda), attention = InputAttention.Normal, reusePending = true) {
+  agenda: MaintenanceAgenda, origin: MaintenanceOrigin = "aide:curate", trigger: "capacity" | "material_distribution" | "idle" | "workload" | "domain_change" | "note_pressure" | "notes_changed" | "question_due" | "ongoing_check_due" | "work_input" = "idle", preparation?: { notes?: NoteResource[]; ongoing?: OngoingResource; materials?: readonly Input[]; plan?: ReviewPreparation; instructions: string; cooldownSeconds: number }, fingerprint = digest(agenda), attention = InputAttention.Normal, reusePending = true) {
   if (origin === "aide:followup" && (!preparation?.ongoing || !preparation.materials?.length && !followupInputId(preparation.ongoing))) throw new ObsoleteMaintenanceRequest();
   const target = resourceRef(topic);
   const check = trigger === "material_distribution" ? trigger : origin;
@@ -39,6 +41,7 @@ export async function createMaintenanceInput(context: Pick<PluginContext, "resou
       if (!fresh || fresh.metadata.resourceVersion !== preparation.ongoing.metadata.resourceVersion) throw new ObsoleteMaintenanceRequest();
     }
     if (!current || current.metadata.deletionTimestamp) throw new Error("Maintenance Topic no longer exists");
+    if ("weaveRevision" in agenda && !pendingDomainChange(current, agenda.weaveRevision)) throw new ObsoleteMaintenanceRequest();
     if (trigger === "material_distribution" && current.status.maintenanceChecks?.material_distribution?.fingerprint === fingerprint)
       throw new ObsoleteMaintenanceRequest();
     const pending = await context.resources.page<InputSpec, InputStatus>(INPUT_TYPE, {
@@ -51,14 +54,14 @@ export async function createMaintenanceInput(context: Pick<PluginContext, "resou
     const materials = preparation?.materials ?? [];
     const consumesCheck = scheduledMatter && !scheduledMatter.status.followupInputId && dueAt === scheduledMatter.status.nextCheckAt;
     const requestKey = [topic.metadata.uid, dueAt];
-    if (preparation?.notes || trigger === "material_distribution") requestKey.push(fingerprint);
+    if (preparation?.notes || trigger === "material_distribution" || trigger === "domain_change") requestKey.push(fingerprint);
     const inputId = scheduledMatter ? (consumesCheck ? followupInputId(scheduledMatter)! : fingerprint) : `${origin.slice(5)}-${digest(requestKey)}`;
     const at = new Date().toISOString();
     const spec: InputSpec = {
       origin, originId: "personal.topic", originRef: target, topicId: topic.spec.id, attention,
       text: `${maintenanceTask[origin]} Target Topic: ${topic.metadata.uid}. Recheck current state before acting. Act within existing authority; this is not a new user request; ${origin === "aide:followup" ? "Ask Me privately if a consequential fact is still missing." : origin === "aide:curate" ? "Maintain existing mandates. Base new Work on the original business Input or source Note or Work. Keep this review silent." : "Do not communicate or hand off business Work."} Work on at most 8 materials or 8 direct children this round.\nFacts: ${JSON.stringify(agenda)}\n${instructions}`,
       observation: { ...(preparation?.notes ? { notes: preparation.notes.map(note => ({ noteId: note.metadata.name, version: noteVersion(note) })) } : {}), ...(scheduledMatter ? { ongoingId: scheduledMatter.metadata.name, ongoingUid: scheduledMatter.metadata.uid, ...(materials.length ? { inputIds: materials.map(i => i.metadata.name) } : {}) } : {}), dueAt, triggeredAt: at, facts: agenda, trigger, ...(origin === "aide:curate" && !preparation?.notes ? { review: {
-        completed: chiefWorkload(current).completed, weaveRevision: maintenance?.weaveRevision ?? 0,
+        completed: chiefWorkload(current).completed,
         pressure: (maintenance?.notePressure ?? []).map(({ uid, pressure }) => ({ uid, version: pressure.version })),
       } } : {}) },
     };
@@ -126,7 +129,7 @@ export async function createMaintenanceInput(context: Pick<PluginContext, "resou
 
 /** Pending requests stay single-flight. Newly attached material can wake Chief after the prior delivery settles. */
 export async function tryCreateMaintenanceInput(context: Pick<PluginContext, "resources" | "logger">, topic: Readonly<TopicResource>, dueAt: string,
-  agenda: Awaited<ReturnType<typeof maintenanceAgenda>> | DistributionFacts, origin: MaintenanceOrigin, trigger: Parameters<typeof createMaintenanceInput>[5],
+  agenda: MaintenanceAgenda, origin: MaintenanceOrigin, trigger: Parameters<typeof createMaintenanceInput>[5],
   preparation: Parameters<typeof createMaintenanceInput>[6], policy: TopicPolicy, fingerprint: string, attention = InputAttention.Normal) {
   const current = await context.resources.get<TopicResource["spec"], TopicResource["status"]>(resourceRef(topic));
   if (!current || current.metadata.deletionTimestamp) return;
