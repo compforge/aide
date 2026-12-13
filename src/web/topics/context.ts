@@ -1,4 +1,4 @@
-import { commentButton } from "../shared/comments.ts";
+import { commentButton, commentMeta } from "../shared/comments.ts";
 import { renderNoteClassification } from "../shared/note-classification.ts";
 import type { topicSummary, browseTopicNotes } from "../../api/topic.ts";
 import { request } from "../shared/http.ts";
@@ -47,8 +47,17 @@ export function createTopicContextPanel(topicId: string | null, signal: AbortSig
     updateMarkdown(summary, text || "尚未形成话题摘要。");
     summary.classList.toggle("muted", !text);
     renderNoteClassification(summary, context.summaryNote);
-    summary.querySelector(".node-comment")?.remove();
-    if (topicId && context.uid) summary.append(commentButton("Topic", { id: topicId, uid: context.uid }, topicId));
+    summary.querySelector(".topic-discussion")?.remove();
+    if (!topicId || !context.uid) return;
+    const { discussion } = context;
+    const block = element("aside", undefined, "topic-discussion");
+    const button = commentButton("Topic", { id: topicId, uid: context.uid }, context.title);
+    if (discussion) {
+      button.textContent = `查看评论 (${discussion.count})`;
+      block.append(commentMeta(discussion.latest), element("p", discussion.latest.text));
+    }
+    block.append(button);
+    summary.prepend(block);
   }
   /** @spec Poll the selected Note page; failed navigation preserves the displayed page and retries the requested page. */
   function renderRecent(result: ReturnType<typeof browseTopicNotes>) {

@@ -3,7 +3,7 @@ import "./style.css";
 import { mountMentions } from "./mentions.ts";
 import { mountGateList } from "./list.ts";
 import type { GateWorkItem } from "../../../plugins/personal/topic/global-browse.ts";
-import { noteCard, workCard } from "./cards.ts";
+import { commentCard, noteCard, workCard } from "./cards.ts";
 import { mountWorkInput } from "./work-input.ts";
 import type { Note } from "../../../plugins/personal/note/model.ts";
 import type { Approval } from "../../api/types.ts";
@@ -20,10 +20,12 @@ const lifetime = new AbortController(), signal = lifetime.signal;
 let timer: ReturnType<typeof setInterval> | undefined;
 let ready = false, polling = false;
 const topicId = "gate", query = "?topicId=" + topicId;
+const comments = mountGateList("comments", signal, commentCard);
 const notes = mountGateList("notes", signal, noteCard);
 const work = mountGateList<GateWorkItem>("work", signal, item => workCard(item, openWorkInput));
 const openWorkInput = mountWorkInput(signal, () => void work.refresh());
 function refreshList() {
+  if (tabs.current() === "tab-comments") void comments.refresh();
   if (tabs.current() === "tab-notes") void notes.refresh();
   if (tabs.current() === "tab-work") void work.refresh();
 }

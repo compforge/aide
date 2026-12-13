@@ -4,7 +4,9 @@ import { test } from "node:test";
 import { secretaryFixture } from "./secretary-fixture.ts";
 import { NodeDirectory } from "../plugins/personal/node/directory.ts";
 import { commentTool } from "../plugins/personal/node/tools.ts";
-import { appendComment, commentsFor, commentPressure, commentLifetime } from "../plugins/personal/node/comment.ts";
+import { readCommentFields, appendComment, commentsFor, commentPressure, commentLifetime } from "../plugins/personal/node/comment.ts";
+import { topicSummary } from "../src/api/topic.ts";
+import { browseGateComments } from "../plugins/personal/topic/global-browse.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
 import { summaryCandidate } from "../plugins/personal/secretary/summary.ts";
 import { InputAttention } from "../plugins/personal/input/model.ts";
@@ -83,4 +85,45 @@ test("Move comments rank an existing capacity review without creating one or res
   appendComment(store, resourceRef(input), "follow", { text: "Consider the new evidence", author: { kind: "person" } });
   assert.equal(await (await organizationCandidate(f.context, f.root(), policy))?.dispatch(), undefined);
   assert.equal(f.aide.topics.inputStore.list().filter(i => i.spec.origin === "aide:organize").length, 1);
+});
+
+test("Short comments count code points and Agent previews leave long history intact", async t => {
+  const f = await secretaryFixture(t), store = f.aide.topics.resources, owner = resourceRef(f.root());
+  const text = "🌱".repeat(100), long = text + "补充";
+  const author = { kind: "agent" as const, role: "Chief", uid: owner.uid, executionId: "test" };
+  assert.throws(() => appendComment(store, owner, "long", { text: text + "字", author }), /100/);
+  appendComment(store, owner, "legacy", { text: long, author: { kind: "legacy" } });
+  appendComment(store, owner, "short", { text, author });
+  const original = commentsFor(store, owner.uid);
+  assert.deepEqual(original.map(c => c.text), [long, text]);
+  const expected = [{ ...original[0], text: text + "…", truncated: true }, original[1]];
+  const directory = new NodeDirectory(f.aide.personal.store, "domain", f.root());
+  const page = directory.read(".");
+  assert.deepEqual("comments" in page && page.comments, expected);
+  assert.deepEqual((await readCommentFields(f.resources, owner.uid)).comments, expected);
+  assert.deepEqual(commentsFor(store, owner.uid), original);
+});
+
+test("Gate pages distinct discussions by latest retained comment across node kinds", async t => {
+  const f = await secretaryFixture(t), store = f.aide.topics.resources;
+  const topic = resourceRef(f.root()), input = resourceRef(await f.input("example"));
+  const now = Date.now(), author = { kind: "person" as const };
+  const add = (node: typeof topic, text: string, age: number) =>
+    appendComment(store, node, text, { text, author }, new Date(now - age).toISOString());
+  add(topic, "old", commentLifetime);
+  add(topic, "earlier", 1000);
+  add(input, "question", 500);
+  add(topic, "latest", 10);
+  const first = browseGateComments(store.storage, { pageSize: 1 }, now);
+  assert.equal(first.total, 2);
+  assert.equal(first.items[0]!.count, 2);
+  assert.equal(first.items[0]!.latest.text, "latest");
+  assert.equal(first.items[0]!.target.uid, topic.uid);
+  const overview = topicSummary(f.aide.topics, f.root().spec.id);
+  assert.ok(overview.uid);
+  assert.equal(overview.discussion?.count, 2);
+  assert.deepEqual(overview.discussion?.latest, first.items[0]!.latest);
+  assert.equal(browseGateComments(store.storage, { pageSize: 1, page: 2 }, now).items[0]!.target.uid, input.uid);
+  assert.equal(browseGateComments(store.storage, { kind: "Input" }, now).total, 1);
+  assert.equal(browseGateComments(store.storage, {}, now + commentLifetime).total, 0);
 });

@@ -48,3 +48,17 @@ main.gate-main { display: flex; max-width: 1440px; }
 .summary-icon { position: relative; flex: none; color: #496651; }
 .summary-icon svg { width: 1.05em; height: 1.05em; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .summary-icon:is(:hover, :focus)::after { content: attr(data-tooltip); position: absolute; z-index: 1; top: 100%; left: 0; width: max-content; max-width: min(16rem, 75vw); padding: 4px 8px; border-radius: 4px; background: #294634; color: white; font-size: .8rem; overflow-wrap: anywhere; }
+
+#panel-comments { max-width: 960px; width: 100%; margin-inline: auto; }
+.discussion { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; padding: 15px 4px 18px; border-top: 1px solid #d8dfd5; }
+.discussion-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.discussion-title span { color: #53645a; font-size: 13px; }
+.discussion-title a, .discussion-title strong { color: #20342b; font-weight: 600; overflow-wrap: anywhere; text-decoration: none; }
+.discussion-title a:hover { text-decoration: underline; }
+.discussion .comment-meta, .discussion p { grid-column: 1 / -1; }
+.discussion .comment-meta { margin-top: 8px; }
+@media (max-width: 540px) {
+  .discussion-title { display: grid; gap: 3px; }
+  .discussion { align-items: start; }
+  .discussion .node-comment { font-size: 13px; padding: 6px 8px; }
+}

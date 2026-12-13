@@ -35,11 +35,11 @@
       <h3>原定发送</h3><dl id="output-intent"></dl>
       <section aria-labelledby="output-comments-heading">
         <h3 id="output-comments-heading">评论</h3>
-        <div id="output-comments-list"></div>
+        <div id="output-comments-list" class="comment-history"></div>
         <form id="output-comment-form">
           <label for="output-comment-text">评论对节点参与者可见，供后续处理时参考。需要办理请单独交办。</label>
-          <textarea id="output-comment-text" rows="3" maxlength="2000" required></textarea>
-          <button type="submit">提交评论</button>
+          <textarea id="output-comment-text" rows="3" placeholder="写下建议、纠正或补充…" required></textarea>
+          <div class="comment-actions"><span id="output-comment-count" class="comment-counter"></span><button type="submit">发表评论</button></div>
           <span id="output-comment-notice" role="status"></span>
         </form>
       </section>

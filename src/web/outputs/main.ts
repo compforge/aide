@@ -1,4 +1,4 @@
-import { renderComments, submitComment } from "../shared/comments.ts";
+import { bindCommentCounter, renderComments, submitComment } from "../shared/comments.ts";
 import { copyText } from "../shared/clipboard.ts";
 import { plainCitationText, webCitationText } from "../../stream/citations.ts";
 import { updateMarkdown } from "../shared/markdown.ts";
@@ -135,12 +135,14 @@ function renderConversation(detail: OutputDetailView) {
 }
 let commentTarget = '';
 function renderOutputComments(detail: OutputDetailView) {
+  $('output-comments-heading').textContent = `评论 (${detail.comments.length})`;
   renderComments($('output-comments-list'), detail.comments);
   if (commentTarget === detail.uid) return;
   commentTarget = detail.uid;
   const form = $<HTMLFormElement>('output-comment-form'), text = $<HTMLTextAreaElement>('output-comment-text');
   const button = form.querySelector('button')!, notice = $('output-comment-notice');
   text.value = notice.textContent = '';
+  const updateCount = bindCommentCounter(text, $('output-comment-count'));
   button.disabled = text.readOnly = false;
   let draft: { text: string; key: string } | undefined;
   form.onsubmit = async event => {
@@ -157,6 +159,7 @@ function renderOutputComments(detail: OutputDetailView) {
       if (form.onsubmit !== submitting) return;
       draft = undefined;
       text.value = '';
+      updateCount();
       notice.textContent = '评论已保存，供后续处理时参考。';
       void refresh();
     } catch (error) {

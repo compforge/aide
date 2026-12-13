@@ -1,10 +1,11 @@
+import { COMMENTS_TYPE, CommentKind, commentLifetime, discussionPreview, retainedComments, type CommentStatus, type CommentTarget } from "../node/comment.ts";
 import type { ResourceStorage } from "../../../src/host/resource/storage.ts";
 import { pageBounds, pageSize, type PageQuery } from "../browse.ts";
 import { NOTE_TYPE, noteName, type NoteResource, type NoteSpec } from "../note/model.ts";
 import { ONGOING_TYPE, ongoingView, type OngoingResource } from "../ongoing/model.ts";
 import { ROUTINE_TYPE } from "../routine/model.ts";
 import { TASK_TYPE } from "../task/model.ts";
-import { TOPIC_TYPE } from "./model.ts";
+import { TOPIC_TYPE, type TopicResource } from "./model.ts";
 import type { WorkResource } from "../work/resources.ts";
 import { workDueAt, workPhase } from "../work/status.ts";
 
@@ -87,3 +88,41 @@ export function browseGateWork(storage: ResourceStorage, query: GateWorkQuery) {
 }
 export type GateNoteItem = ReturnType<typeof browseGateNotes>["items"][number];
 export type GateWorkItem = ReturnType<typeof browseGateWork>["items"][number];
+
+/** @spec One row per live discussion, using the current FS name even after a move or rename.
+ * @why Only the requested page needs comment bodies. The materials index repeats some targets.
+ * @link docs/channel/web.md#节点评论
+ * @case tests/gate.test.ts
+ */
+export function browseGateComments(storage: ResourceStorage, query: PageQuery & { kind?: CommentTarget["kind"] }, now = Date.now()) {
+  const size = pageSize(query);
+  const kinds = query.kind ? [query.kind] : CommentKind.options;
+  const args = [COMMENTS_TYPE.apiVersion, COMMENTS_TYPE.kind, ...kinds, new Date(now - commentLifetime).toISOString()];
+  const matches = `FROM resource_ordered_indexes p INDEXED BY resource_ordered_lookup
+    JOIN resources r ON r.uid = p.resource_name AND r.scope = p.scope AND r.kind = 'aide.dev/' || p.index_value
+    WHERE p.scope = 'personal' AND p.api_version = ? AND p.kind = ? AND p.index_name = 'recent'
+      AND p.index_value IN (${kinds.map(() => "?").join(",")}) AND p.namespace = 'v1' AND p.order_key > ?
+      AND ${field("r", "metadata.deletionTimestamp")} IS NULL AND ${field("r", "status.retired")} IS NULL`;
+  return storage.transaction(() => {
+    const total = Number(storage.db.prepare(`SELECT count(*) AS n ${matches}`).get(...args)!.n);
+    const bounds = pageBounds(total, size, query.page);
+    const rows = storage.db.prepare(`WITH page AS MATERIALIZED (
+      SELECT p.source, p.order_key, r.key, p.index_value AS kind ${matches}
+      ORDER BY p.order_key DESC, r.key LIMIT ? OFFSET ?)
+      SELECT page.kind, r.data, thread.data AS thread FROM page JOIN resources r ON r.key = page.key
+        JOIN resources thread ON thread.key = page.source ORDER BY page.order_key DESC, page.key`)
+      .all(...args, size, (bounds.page - 1) * size);
+    const items = rows.map(row => {
+      const owner = storage.decode("personal", String(row.data)).object;
+      const thread = storage.decode("personal", String(row.thread)).object;
+      const comments = retainedComments((thread.status as CommentStatus).items, now);
+      const kind = CommentKind.parse(row.kind);
+      const { uid, name } = owner.metadata;
+      const id = kind === "Topic" ? (owner as TopicResource).spec.id : name;
+      const title = storage.definition("personal", owner).fs?.open(owner)?.name ?? name;
+      return { target: { kind, uid, id }, title, ...discussionPreview(comments)! };
+    });
+    return { ...bounds, items };
+  });
+}
+export type GateCommentItem = ReturnType<typeof browseGateComments>["items"][number];

@@ -54,12 +54,26 @@ button:disabled { opacity: .5; cursor: wait; } button:focus-visible, textarea:fo
 /* Classification belongs to the Note body and stays at its lower left. */
 .note-classification { display: block; margin-top: 10px; color: #68776c; font-size: 12px; line-height: 1.5; font-weight: 400; text-align: left; }
 
-.node-comments { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); border: 1px solid #d8dfd5; border-radius: 12px; padding: 20px; color: #20342b; overflow-wrap: anywhere; }
-.node-comments::backdrop { background: rgb(21 37 26 / 35%); }
-.node-comments form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+
+button.node-comment, .comment-heading button { border-radius: 7px; padding: 6px 12px; color: #27543b; background: #e3ecdf; font-size: 14px; }
+button.node-comment:hover, .comment-heading button:hover { background: #d3e4ce; }
+.node-comments { width: min(540px, calc(100vw - 28px)); max-height: calc(100dvh - 28px); border: 1px solid #d8dfd5; border-radius: 16px; padding: 22px; color: #20342b; overflow-wrap: anywhere; box-shadow: 0 14px 56px #162a2033; }
+.node-comments::backdrop { background: rgb(21 37 26 / 38%); }
+.node-comments form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .node-comments h2, .node-comments p { margin: 0; }
-.node-comments textarea { width: 100%; resize: vertical; }
-.node-comments form > div:last-child { display: flex; justify-content: flex-end; gap: 8px; }
-.comment-history { max-height: 35vh; overflow: auto; }
-.comment-history article { border-bottom: 1px solid #d8dfd5; margin-bottom: 8px; }
-.comment-history p { margin: 4px 0 8px; white-space: pre-wrap; }
+.node-comments h2 { font-size: 19px; line-height: 1.4; }
+.node-comments small, .comment-counter, .comment-heading { color: #53645a; font-size: 13px; }
+.node-comments textarea, #output-comment-text { width: 100%; resize: vertical; padding: 10px; border-radius: 8px; font: inherit; line-height: 1.5; border: 1px solid #bbcbbd; }
+.comment-actions, .comment-heading { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px; }
+.comment-actions button { padding: 9px 16px; font-size: 14px; }
+.comment-counter { font-variant-numeric: tabular-nums; }
+.comment-counter.over-limit { color: #a0362a; font-weight: 600; }
+.node-comments [role=status]:empty { display: none; }
+.comment-history { max-height: 40dvh; overflow: auto; overscroll-behavior: contain; border-block: 1px solid #d8dfd5; }
+.comment-history article, .comment-history > p { padding: 14px 6px; }
+.comment-history article + article { border-top: 1px solid #e5ebe2; }
+.comment-history p, .discussion p { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; }
+.comment-history summary { margin-top: 6px; font-size: 13px; color: #285f43; cursor: pointer; }
+.comment-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px; color: #607164; font-size: 13px; }
+.comment-meta strong { color: #28573f; font-size: 14px; }
+.comment-meta span { color: #73521b; background: #fbf1d9; border-radius: 5px; padding: 2px 6px; font-size: 12px; }

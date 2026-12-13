@@ -1,5 +1,5 @@
-import { commentButton } from "../shared/comments.ts";
-import type { GateNoteItem, GateWorkItem } from "../../../plugins/personal/topic/global-browse.ts";
+import { commentButton, commentMeta } from "../shared/comments.ts";
+import type { GateCommentItem, GateNoteItem, GateWorkItem } from "../../../plugins/personal/topic/global-browse.ts";
 import { element } from "../shared/dom.ts";
 import { workStatusLabels } from "../shared/work-status.ts";
 
@@ -76,4 +76,21 @@ export function workCard(item: GateWorkItem, openWorkInput: (item: GateWorkItem)
     if (item.nextAt) card.append(element("p", "下次：" + new Date(item.nextAt).toLocaleString(), "muted"));
   }
   return card;
+}
+
+export function commentCard({ target, title, latest, count }: GateCommentItem) {
+  const { kind, id, uid } = target;
+  const href = kind === "Topic" ? topicUrl(id)
+    : kind === "Note" ? "/gate?" + new URLSearchParams({ note: uid })
+    : kind === "Person" ? "/people?" + new URLSearchParams({ person: id, uid })
+    : kind === "Address" ? "/addresses?" + new URLSearchParams({ name: id, uid })
+    : kind === "Input" ? "/inputs?" + new URLSearchParams({ input: id, uid })
+    : kind === "Output" ? "/outputs?" + new URLSearchParams({ output: id, uid }) : undefined;
+  const row = element("article", undefined, "discussion");
+  const heading = element("div", undefined, "discussion-title");
+  heading.append(element("span", kind), href ? link(title, href) : element("strong", title));
+  const open = commentButton(kind, target, title);
+  open.textContent = `查看评论 (${count})`;
+  row.append(heading, open, commentMeta(latest), element("p", latest.text));
+  return row;
 }
