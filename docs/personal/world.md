@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | Knowledge | 自己的 Summary Note 随轮加载，普通 Note 先看名称和目录，需要原文时用 ID 读取。Work 记录仍需履行的责任。 | Topic、Note、Work |
 | Session / History | 同一职责可以续接原生会话。新 session 从资源恢复当前认识，按需回看事实、答复与办理回执。 | 承担职责的 Topic、Route、Task 或 Routine 的 `status.agent.sessionId`，以及 Input / Output 等资源 |
-| I/O tools | Route 可以提交分派，领域 Chief 可以处理领域工作，Gate 可以读跨领域证据并维护全局 Routine。调用时按当前 execution 和目标资源校验。 | Harness 按角色和资源绑定的工具 |
+| I/O tools | Route 可以提交分派，领域 Chief 可以处理领域工作，Gate 可以读跨领域证据、维护全局 Routine，并[按 Me 的指令调整主题树](topic.md#按-me-的指令调整主题树)。调用时按当前 execution 和目标资源校验。 | Harness 按角色和资源绑定的工具 |
 
 [World 接口](../../plugins/personal/execution/world.ts) 在 Host 按 owner UID 装配。Route、Topic、Task 和 Routine 各自保存 session。秘书为根及直属 Topic 选活，Chief 进入所选 Topic 的 World。Host 根据 Topic 在树上的位置装配 World，绑定该 Topic 的 session、背景读取、职责说明和 I/O。Chief 接受装配好的 World。首次接活、恢复会话以及同一会话收到新 Input，都走相同的 Chief 入口。[Topic World 装配](../../plugins/personal/topic/world.ts) · [Chief 入口](../../plugins/personal/chief/agent/agent.ts)
 

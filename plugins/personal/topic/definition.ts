@@ -31,6 +31,7 @@ import { ResourceRefSchema } from "../topic/ref.ts";
 import { BATCH_TYPE } from "../batch/model.ts";
 import { INPUT_TYPE, type InputSpec, type InputStatus } from "../input/model.ts";
 import { DELEGATED_WORK_TYPES, type WorkResource } from "../work/resources.ts";
+import { repositoryFromTopicKey } from "../source/pull-request/topic.ts";
 import { understandingVersion } from "./tree.ts";
 /** @spec Default is a system-owned singleton; ordinary Topics cannot adopt or relinquish that role.
  * @why Only creation checks the singleton index; updates preserve the reserved immutable identity.
@@ -67,7 +68,7 @@ function validateDefault(resource: Readonly<TopicResource>, context: ResourceVal
 }
 export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
   fs: { directories: topicDirectories, catalog: "topics", mountRoot: true, open: r => new TopicNode(r) },
-  type: TOPIC_TYPE, statusForWrite: moveStatusForWrite, indexVersion: 20,
+  type: TOPIC_TYPE, statusForWrite: moveStatusForWrite, indexVersion: 21,
   schema: { spec: z.object({ maxNotes: z.number().int().min(1).max(999).optional(), id: z.string(), address: AddressRefSchema.optional(), name: z.string().optional(), default: z.boolean().optional(),
     people: PersonRefsSchema(1000).optional(), review: TopicReviewSchema.optional(), topicKey: z.string().min(1).max(500).optional(), parentRef: ResourceRefSchema.optional() }).strict(),
     status: z.object({ move: MoveSchema.extend({
@@ -127,6 +128,11 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
   indexes: { weaveRootName: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default ? [topicName(r)] : [],
     liveId: r => r.metadata.deletionTimestamp ? [] : [r.spec.id], domain: r => !r.metadata.deletionTimestamp && !isRootTopic(r) ? ["domain"] : [], address: r => !r.metadata.deletionTimestamp && r.spec.address ? [r.spec.address.uid] : [], uid: r => [r.metadata.uid], default: r => r.spec.default && !r.metadata.deletionTimestamp ? ["default"] : [],
     topicKey: r => r.metadata.deletionTimestamp || !r.spec.topicKey ? [] : [r.spec.topicKey],
+    repository: r => {
+      const path = !r.metadata.deletionTimestamp && repositoryFromTopicKey(r.spec.topicKey)?.path.toLowerCase();
+      if (!path) return [];
+      return path.includes("/") ? [path, path.slice(path.lastIndexOf("/") + 1)] : [path];
+    },
     liveParent: r => !r.metadata.deletionTimestamp && r.status.move?.parentRef ? [r.status.move!.parentRef.uid] : [],
     parent: r => r.status.move?.parentRef ? [r.status.move!.parentRef.uid] : [], weaveRoot: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default ? ["root"] : [], root: r => !r.metadata.deletionTimestamp && isDomainTopic(r) ? ["root"] : [] },
   orderedIndexes: {

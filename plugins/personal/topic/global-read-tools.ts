@@ -11,7 +11,9 @@ import type { Store } from "../work/store.ts";
 import { TOPIC_TYPE, type TopicSpec, type TopicStatus } from "./model.ts";
 import { ownerSummary } from "../note/summary.ts";
 import { noteDirectory } from "../note/directory.ts";
-import { listNotes } from "../note/query.ts";
+import { repositoryFromTopicKey } from "../source/pull-request/topic.ts";
+import { understandingVersion } from "./tree.ts";
+import { listNotes, notes } from "../note/query.ts";
 import { readNote } from "../note/service.ts";
 import { inputPrinter } from "../input/printer.ts";
 import { INPUT_TYPE, type InputSpec, type InputStatus } from "../input/model.ts";
@@ -32,17 +34,31 @@ export const topicURL = (id: string) => id === "gate" ? "/gate" : `/?topic=${enc
  * @link docs/personal/world.md
  */
 export function gateReadTools(store: Store, active: () => unknown): ToolDefinition[] {
-  const topic = (uid: string) => {
-    const value = store.resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE, { matchIndex: { name: "uid", value: uid } })[0];
+  const topic = (id: string, index: "uid" | "liveId" = "uid") => {
+    const [value, other] = store.resources.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: 2, matchIndex: { name: index, value: id } }).items;
+    if (other) throw new Error("Ambiguous Topic ID; choose the intended resource UID");
     if (!value || value.metadata.deletionTimestamp) throw new Error("Topic is unavailable");
     return value;
   };
   const tools: ToolDefinition[] = [
-    tool({ name: "read_topic", label: "Read Topic", description: "Read any Topic's summary and Note directory in text pages. Use read_note for bodies and list_notes for further discovery. Current progress may require Work or Input evidence.",
-      parameters: Type.Object({ uid: text, offset }),
-      async execute(_id, { uid, offset = 0 }) {
-        const value = topic(uid);
-        return snapshotResult({ kind: "topic", uid, version: value.metadata.resourceVersion }, { ...commentFields(store.resources, uid, offset), uid, url: topicURL(value.spec.id), ...pageText({ ...value.spec, ...await readTopicMaterialCounts(store.client, value),
+    tool({ name: "find_repository_topics", label: "Find repository Topics",
+      description: "Find live Topics bound to a Forge repository by exact repository name or complete path, ignoring case. Follow continue. Check forge and path before choosing among matches.",
+      parameters: Type.Object({ repository: text, continue: Type.Optional(text) }),
+      async execute(_id, args) {
+        const page = await store.client.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: 20, continue: args.continue,
+          matchIndex: { name: "repository", value: args.repository.trim().toLowerCase() } });
+        return result({ items: page.items.map(t => ({ uid: t.metadata.uid, topicId: t.spec.id, name: t.spec.name,
+          ...repositoryFromTopicKey(t.spec.topicKey) })), continue: page.metadata.continue });
+      } }),
+    tool({ name: "read_topic", label: "Read Topic", description: "Read a Topic by exactly one of topicId (Web ID) or uid (resource UID). Returns current placement, understandingVersion, summary and Note directory. Use read_note for bodies and list_notes for further discovery. Current progress may require Work or Input evidence.",
+      parameters: Type.Object({ uid: Type.Optional(text), topicId: Type.Optional(text), offset }),
+      async execute(_id, { uid: requestedUid, topicId, offset = 0 }) {
+        if (!!requestedUid === !!topicId) throw new Error("Specify exactly one of uid or topicId");
+        const value = requestedUid ? topic(requestedUid) : topic(topicId!, "liveId");
+        const uid = value.metadata.uid;
+        return snapshotResult({ kind: "topic", uid, version: value.metadata.resourceVersion }, { ...commentFields(store.resources, uid, offset), uid,
+          topicId: value.spec.id, parentUid: value.status.move?.parentRef.uid, topicKey: value.spec.topicKey,
+          understandingVersion: understandingVersion(value, notes(store.resources, uid, "subject")), url: topicURL(value.spec.id), ...pageText({ ...value.spec, ...await readTopicMaterialCounts(store.client, value),
           ...ownerSummary(store.resources, value),
           notes: noteDirectory(store.resources.storage, uid), lastInputAt: value.status.lastInputAt }, offset) });
       } }),

@@ -36,7 +36,7 @@ export interface TopicWorldDependencies {
 export function topicWorld(topic: TopicResource, sessionId: string | undefined, active: () => TopicResource,
   dependencies: TopicWorldDependencies, currentTask: () => ChiefInputTask | undefined): World {
   const { store, plugins, log, persons, mailSender, connectors, policy } = dependencies;
-  if (isRootTopic(topic)) return rootWorld(topic, sessionId, active, store, plugins, log, persons, mailSender);
+  if (isRootTopic(topic)) return rootWorld(topic, sessionId, active, store, plugins, log, persons, mailSender, currentTask);
   const topicId = topic.spec.id;
   const inputOrigin = () => currentTask()?.origin ?? "chief";
   const confirm = async (input: NoteConfirmation) => {

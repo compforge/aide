@@ -1,7 +1,7 @@
 import { repositoryId } from "@compforge/aide-connector/forge";
 import { workInputClassification } from "../../disclosure.ts";
 import { patchStatus } from "../../status.ts";
-import type { TopicLocator } from "../../topic/locator.ts";
+import { repositoryTopics } from "./topic.ts";
 import { InputAttention } from "../../input/model.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { ConnectorClient, PluginContext, PullRequestSnapshot, Resource } from "@compforge/aide-plugin";
@@ -23,16 +23,6 @@ export type { PullRequestSourceStatus } from "./state.ts";
 type Context = Pick<PluginContext, "resources" | "logger">;
 type Source = Resource<PullRequestSourceSpec, PullRequestSourceStatus>;
 const iso = (n: number) => new Date(n).toISOString();
-
-/**
- * @spec Pull requests in one Forge repository share a Topic; PR baselines retain their full identities.
- * @why Repository context accumulates across merges while different repositories and Forges remain distinct.
- * @case tests/pull-request-source.test.ts
- * @link docs/connector/forge.md#pullrequestsource快照与-input
- */
-export const repositoryTopics = {
-  locate: ({ forge, path }) => ({ selector: { kind: "key" as const, key: `forge:${JSON.stringify([forge.name, path])}` }, name: path }),
-} satisfies TopicLocator<PullRequestSnapshot["repository"]>;
 
 /**
  * @spec A frozen observation and Input are durable before its baseline advances. Repeated transitions keep separate occurrence IDs.

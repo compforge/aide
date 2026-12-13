@@ -1,3 +1,6 @@
+import { rootWorld } from "../plugins/personal/topic/root-world.ts";
+import { ensureSourceTopic } from "../plugins/personal/topic/tree.ts";
+import type { ChiefInputTask } from "../plugins/personal/chief/agent/input-tools.ts";
 import { seedNotes } from "./fixtures/notes.ts";
 import { upsertNote } from "../plugins/personal/note/service.ts";
 import { writeSummary } from "../plugins/personal/note/summary.ts";
@@ -182,6 +185,82 @@ test("Gate Web with no domain candidates streams replies, deduplicates and resum
   assert.ok(replacement); assert.notEqual(replacement, gate.status.agent?.sessionId);
   assert.equal(await sendGate("again"), replacement);
   assert.equal(gateCalls, 4);
+});
+
+/** @case Me groups two Web Topic IDs, then moves a renamed repository by its immutable source key. */
+test("Gate groups, relocates and promotes whole subtrees only for a current direct instruction", async t => {
+  const home = mkdtempSync(join(tmpdir(), "aide-gate-tree-"));
+  const aide = new Aide(home, fakeOptions({ async execute() { throw new Error("No Work"); } }, home), log);
+  t.after(async () => { await aide.close(); rmSync(home, { recursive: true, force: true }); });
+  const store = aide.personal.store, resources = store.client;
+  const gate = await aide.topics.ensure("gate"), ref = resourceRef(gate);
+  const executionId = "gate-tree", at = new Date().toISOString();
+  await resources.patchStatus(gate, { execution: { id: executionId, startedAt: at } });
+  const input = aide.topics.inputStore.submit("gate", "instruction", {
+    origin: "channel", originId: "web", relation: "sent", source: webAddress("gate"), topicId: "gate", text: "Group the two Topics"
+  }, { initialTopic: ref, topic: ref, route: { completedAt: at, result: { topics: [ref], reason: "Gate" } }, assess: { topic: ref, executionId } });
+  const inputId = input.metadata.name;
+  const task: ChiefInputTask = { executionId, origin: "channel", inputs: [{ origin: "channel", text: input.spec.text, id: inputId }] };
+  const world = rootWorld(gate, undefined, () => aide.topics.resource("gate")!, store, aide.runtime.plugins, log,
+    aide.persons, aide.personal.mailSender, () => task);
+  const call = async (name: string, args: unknown) => {
+    const response = await world.io.tools.find(t => t.name === name)!.execute("call", args, undefined, undefined, {} as never);
+    return JSON.parse((response.content[0] as { text: string }).text);
+  };
+  const read = async (topicId: string) => {
+    const view = await call("read_topic", { topicId });
+    return { uid: view.uid as string, version: view.understandingVersion as string };
+  };
+  const move = (topics: Awaited<ReturnType<typeof read>>[], parent: unknown, id = inputId) =>
+    call("group_topics", { inputId: id, topics, parent, reason: "Shared responsibility" });
+  const key = 'forge:["example","tools/atlas"]';
+  const repo = await ensureSourceTopic(resources, key, "Initial change", "Library maintenance");
+  const other = await aide.topics.ensure("other"), target = await aide.topics.ensure("target");
+  const a = await read(repo.spec.id), b = await read(other.spec.id), dest = await read(target.spec.id);
+  assert.equal(a.uid, repo.metadata.uid);
+  assert.notEqual(a.uid, repo.spec.id);
+  await assert.rejects(move([a], dest, "history"), /current Gate delivery/);
+  await assert.rejects(move([a], { newDomain: "Lonely" }), /at least two/);
+  const blocked = await resources.create(TOPIC_TYPE, { name: "blocked", spec: { id: "blocked", name: "Library maintenance",
+    parentRef: resourceRef(other) }, status: { receipts: [] } });
+  const bad = await read("blocked");
+  assert.equal(bad.uid, blocked.metadata.uid);
+  await assert.rejects(move([a, bad], { newDomain: "Conflicting" }), /already exists under this parent/);
+  assert.equal(aide.topics.byKey(key)!.status.move?.parentRef.uid, ref.uid);
+  assert.ok(!aide.topics.list().some(t => t.name === "Conflicting"));
+  const grouped = await move([a, b], { newDomain: "Libraries" });
+  const parent = aide.topics.resource(grouped.parentId)!;
+  assert.equal(parent.status.move?.parentRef.uid, ref.uid);
+  assert.equal(parent.spec.name, "Libraries");
+  for (const child of [repo, other]) {
+    const value = aide.topics.resource(child.spec.id)!;
+    assert.equal(value.status.move?.parentRef.uid, parent.metadata.uid);
+    assert.equal(value.status.organization?.gateInputUid, input.metadata.uid);
+    assert.equal(value.status.organization?.actorUid, gate.metadata.uid);
+  }
+  await assert.rejects(move([a], dest), /understanding changed/);
+  await ensureSourceTopic(resources, 'forge:["mirror","books/atlas"]', "Mirror", "Mirror");
+  const hits = await call("find_repository_topics", { repository: "ATLAS" });
+  assert.deepEqual(hits.items.map((i: { forge: string }) => i.forge).sort(), ["example", "mirror"]);
+  const exact = await call("find_repository_topics", { repository: "tools/atlas" });
+  assert.equal(exact.items.length, 1);
+  const found = await call("read_topic", { uid: exact.items[0].uid });
+  assert.equal(found.topicKey, key);
+  const source = { uid: found.uid, version: found.understandingVersion };
+  await assert.rejects(move([await read(grouped.parentId)], source), /cycle/);
+  await move([source], dest);
+  assert.equal(aide.topics.byKey(key)!.status.move?.parentRef.uid, dest.uid);
+  const moved = await read(repo.spec.id);
+  assert.equal((await move([moved], await read("target"))).moves[0].moved, false);
+  await move([moved], null);
+  assert.equal(aide.topics.byKey(key)!.status.move?.parentRef.uid, ref.uid);
+  const latest = aide.topics.byKey(key)!;
+  // A tool that already read a valid directive cannot commit after Gate has relinquished that execution.
+  await resources.patchStatus(aide.topics.resource("gate")!, { execution: null });
+  await assert.rejects(resources.replace(latest, latest.spec, { ...latest.status, move: { parentRef: resourceRef(target) },
+    organization: { ...latest.status.organization!, fromUid: ref.uid, toUid: dest.uid, reviewedVersion: (await read(repo.spec.id)).version } }), /original Input/);
+  await assert.rejects(move([await read(repo.spec.id)], dest), /original Input/);
+  assert.equal(aide.topics.byKey(key)!.status.move?.parentRef.uid, ref.uid);
 });
 
 test("Gate read tools discover multiple roots and enforce the active owner on every call", async t => {
