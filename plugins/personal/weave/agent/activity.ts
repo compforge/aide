@@ -2,7 +2,7 @@ import type { ResourceType } from "@compforge/aide-plugin";
 import { INPUT_TYPE } from "../../input/model.ts";
 import { NOTE_TYPE } from "../../note/model.ts";
 import { ONGOING_TYPE } from "../../ongoing/model.ts";
-import { TOPIC_TYPE, type TopicResource } from "../../topic/model.ts";
+import { isPrimaryTopic, TOPIC_TYPE, type TopicResource } from "../../topic/model.ts";
 import { isDomainTopic } from "../../topic/boundary.ts";
 import { knowledgeReleased } from "../../topic/retention.ts";
 import { DELEGATED_WORK_TYPES } from "../../work/resources.ts";
@@ -21,7 +21,7 @@ export function weaveActivity(store: Store, topic: TopicResource) {
     FROM tree t JOIN resource_page_indexes i ON i.index_value=t.uid JOIN resources r ON r.key=i.source
     WHERE i.scope=? AND i.api_version=? AND i.kind='Input' AND i.index_name='businessTopic' AND r.created>=?`)
     .get(uid, r.scope, TOPIC_TYPE.apiVersion, uid, r.scope, INPUT_TYPE.apiVersion, new Date(Date.now() - activityWindowMs).toISOString());
-  return { domain: isDomainTopic(topic), hasTopicKey: !!topic.spec.topicKey, hasAddress: !!topic.spec.address,
+  return { domain: isDomainTopic(topic), hasTopicKey: !!topic.spec.topicKey, primary: isPrimaryTopic(topic), hasAddress: !!topic.spec.address,
     childCount: count(TOPIC_TYPE, "liveParent"), lastInputAt: topic.status.lastInputAt,
     directInputCount: count(INPUT_TYPE, "businessTopic"), directNoteCount: count(NOTE_TYPE, "recentSubject"),
     directWorkCount: DELEGATED_WORK_TYPES.reduce((n, type) => n + count(type, "liveTopic"), count(ONGOING_TYPE, "liveTopic")),

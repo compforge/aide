@@ -11,7 +11,7 @@ import { pageBounds, pageSize, type PageQuery } from "../browse.ts";
 
 export interface TopicBrowseQuery extends PageQuery { parentId?: string; q?: string; selectedId?: string }
 export interface TopicListItem {
-  id: string; uid: string; revision: number; name: string; topicKey?: string; parentUid?: string;
+  id: string; uid: string; revision: number; name: string; topicKey?: string; primary?: boolean; parentUid?: string;
   review: TopicReview; default: boolean; preview: string; updatedAt: string; taskCount: number; routineCount: number; ongoingCount: number; childCount: number; noteCount: number;
 }
 const field = (alias: string, path: string) => `json_extract(${alias}.data, '$.object.${path}')`;
@@ -38,7 +38,7 @@ const visibleParent = `CASE WHEN ${field("t", "status.move.parentRef.name")} = '
 const selection = `t.key, t.uid, t.created, ${field("t", "spec.id")} AS id, ${visibleParent} AS parentUid,
   coalesce(${field("t", "spec.default")}, 0) AS isDefault, ${field("t", "status.lastInputAt")} AS lastInputAt`;
 const columns = `t.key, t.uid, t.created, ${field("t", "spec.id")} AS id, ${field("t", "metadata.resourceVersion")} AS revision,
-  ${field("t", "spec.name")} AS name, ${field("t", "spec.topicKey")} AS topicKey,
+  ${field("t", "spec.name")} AS name, ${field("t", "spec.topicKey")} AS topicKey, ${field("t", "spec.primary")} AS isPrimary,
   ${visibleParent} AS parentUid, coalesce(${field("t", "spec.default")}, 0) AS isDefault,
   ${field("t", "spec.review")} AS review, ${field("t", "status.lastInputAt")} AS lastInputAt`;
 const order = "updatedAt DESC, id ASC, uid ASC";
@@ -75,7 +75,7 @@ export function browseTopics(store: TopicStore, query: TopicBrowseQuery = {}) {
         WHERE i.name = 'assessPending' AND i.value = ? AND ${activeInput} ORDER BY r.created, r.key LIMIT 1`).get(row.uid as string) : undefined;
       return { id: row.id as string, uid: row.uid as string, revision: Number(row.revision),
         name: row.name as string || initialTopicName(pending?.text as string ?? "") || "未命名会话",
-        ...(row.topicKey ? { topicKey: row.topicKey as string } : {}), ...(row.parentUid ? { parentUid: row.parentUid as string } : {}),
+        ...(row.topicKey ? { topicKey: row.topicKey as string, primary: row.isPrimary !== 0 } : {}), ...(row.parentUid ? { parentUid: row.parentUid as string } : {}),
         review: topicReview(row.review ? JSON.parse(row.review as string) : undefined), default: Boolean(row.isDefault),
         childCount: childCounts.get(row.uid as string) ?? 0,
         noteCount: noteCounts.get(row.uid as string) ?? 0,

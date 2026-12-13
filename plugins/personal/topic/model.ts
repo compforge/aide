@@ -8,7 +8,7 @@ export const TOPIC_TYPE = { apiVersion: "aide.dev/v1alpha5", kind: "Topic" } as 
 export const DEFAULT_TOPIC_ID = "default";
 export const GATE_TOPIC_ID = "gate";
 export interface TopicSpec { maxNotes?: number; address?: import("../address/model.ts").AddressRef; id: string; name?: string; default?: boolean; review?: TopicReview;
-  people?: import("../person/model.ts").PersonRefs; topicKey?: string; parentRef?: ResourceRef & { uid: string } }
+  people?: import("../person/model.ts").PersonRefs; topicKey?: string; primary?: boolean; parentRef?: ResourceRef & { uid: string } }
 export interface TopicStatus extends ResourceContext {
   move?: import("../node/move.ts").Move & { reviewedContentVersion?: string };
   notePressure?: import("../note/pressure.ts").NotePressure;
@@ -43,6 +43,9 @@ export function changedTree(status: TopicStatus, at: string) {
   return { weaveRevision: revision + 1, weaveSince: outstanding ? status.weaveSince ?? at : at };
 }
 export type TopicResource = Resource<TopicSpec, TopicStatus>;
+/** @spec A key's original Topic remains its fallback across moves. Existing single bindings predate the flag. */
+export const isPrimaryTopic = (topic: Pick<TopicResource, "spec">) => !!topic.spec.topicKey && topic.spec.primary !== false;
+
 export function topicName(topic: TopicResource): string {
   return topic.spec.name || topic.spec.id || topic.metadata.name;
 }

@@ -9,7 +9,7 @@ import { recentActivity } from "./route/activity.ts";
 import { createHash } from "node:crypto";
 import type { Store } from "./work/store.ts";
 import type { TopicResource } from "./topic/model.ts";
-import { GATE_TOPIC_ID, TOPIC_TYPE } from "./topic/model.ts";
+import { GATE_TOPIC_ID, isPrimaryTopic, TOPIC_TYPE } from "./topic/model.ts";
 import { toWork, type WorkResource } from "./work/resources.ts";
 import type { ContextView } from "./context.ts";
 
@@ -59,6 +59,15 @@ export function contextPage<T, U = T>(items: T[], offset = 0, limit = 20, projec
 export function topicPage<T>(topics: readonly TopicResource[], project: (topic: TopicResource) => T, offset = 0, limit = 20) {
   const catalog = topics.map(t => ({ uid: t.metadata.uid, name: t.spec.name, version: understandingVersion(t), lastInputAt: t.status.lastInputAt, organization: t.status.organization }));
   return contextPage(catalog, offset, limit, (_entry, index) => project(topics[index]!));
+}
+
+/** @spec A keyed Input sees its own candidate set, independent of domain boundaries and directory order.
+ * @link docs/personal/route.md#接纳与确定性规则
+ */
+export function sourceCandidates(store: Store, key: string, offset: number) {
+  const topics = store.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE,
+    { matchIndex: { name: "topicKey", value: key } });
+  return topicPage(topics, topic => ({ ...candidatePreview(store, topic), primary: isPrimaryTopic(topic) }), offset);
 }
 
 export function routePreview(store: Store) {

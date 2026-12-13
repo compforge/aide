@@ -81,12 +81,12 @@ export function understandingVersion(topic: TopicResource, notes: readonly impor
  * @link docs/personal/topic.md#topiclocator-能力
  */
 export async function ensureSourceTopic(resources: ResourceClient, key: string, text: string, name?: string): Promise<TopicResource> {
-  const find = async () => (await resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE, { matchIndex: { name: "topicKey", value: key } }))[0];
+  const find = async () => (await resources.list<TopicSpec, TopicStatus>(TOPIC_TYPE, { matchIndex: { name: "primaryKey", value: key } }))[0];
   const current = await find();
   if (current) return current;
   const id = randomUUID();
   try {
-    return await createInferredTopic(resources, { name: digest(id), spec: { id, topicKey: key, name: initialTopicName(name?.trim() || text) },
+    return await createInferredTopic(resources, { name: digest(id), spec: { id, topicKey: key, primary: true, name: initialTopicName(name?.trim() || text) },
       status: { receipts: [] } });
   } catch (error) {
     if (!String(error).includes("Topic key already exists")) throw error;

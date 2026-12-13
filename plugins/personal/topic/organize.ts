@@ -1,4 +1,6 @@
-import { changedTree, type TopicResource, type TopicSpec, type TopicStatus } from "./model.ts";
+import { randomUUID } from "node:crypto";
+import { digest } from "../identity.ts";
+import { TOPIC_TYPE, changedTree, type TopicResource, type TopicSpec, type TopicStatus } from "./model.ts";
 import { externalInput } from "./activity.ts";
 import { isDomainTopic } from "./boundary.ts";
 import { commitStatus } from "../status.ts";
@@ -23,11 +25,41 @@ async function scope(resources: ResourceClient, actor: TopicResource) {
     throw new Error("Organization requires the active domain Chief");
   return { root, topics };
 }
-export async function moveTopicWithinDomain(resources: ResourceClient, actor: TopicResource,
-  args: { uid: string; parentUid: string; version: string; reason: string }) {
+async function activeDomain(resources: ResourceClient, actor: TopicResource) {
   const root = await resources.get<TopicSpec, TopicStatus>(resourceRef(actor));
   if (!root || !isDomainTopic(root) || !root.status.execution || root.status.execution.id !== actor.status.execution?.id)
     throw new Error("Organization requires the active domain Chief");
+  return root;
+}
+
+/** @spec Split one sustained subject at a time. The source keeps its fallback and all original receipts.
+ * @why The organization writer and the parent are checked again in the creation transaction.
+ * @link docs/personal/topic.md#从已有材料组织出新主题
+ * @case tests/route.test.ts
+ */
+export async function splitTopic(resources: ResourceClient, actor: TopicResource,
+  args: { uid: string; version: string; name: string; reason: string }) {
+  const root = await activeDomain(resources, actor);
+  const parent = await readTopicInScope(resources, root, args.uid);
+  if (!parent) throw new Error("Split Topic is outside this domain");
+  const name = args.name.trim();
+  if (!name) throw new Error("A split Topic needs a name");
+  const reason = ParentRationaleSchema.parse(args.reason);
+  const at = new Date().toISOString(), id = randomUUID(), parentRef = resourceRef(parent);
+  const organization = OrganizationSchema.parse({ at, reason, actorUid: root.metadata.uid, executionId: root.status.execution!.id,
+    reviewedVersion: args.version, toUid: parent.metadata.uid });
+  await commitStatus(resources, [
+    { operation: "patchStatus", resource: root, patch: changedTree(root.status, at) },
+    { operation: "create", type: TOPIC_TYPE, name: digest(id),
+      spec: { id, name, parentRef, ...(parent.spec.topicKey && { topicKey: parent.spec.topicKey, primary: false }) },
+      status: { receipts: [], organization, move: { parentRef, reason } } },
+  ]);
+  return (await resources.get<TopicSpec, TopicStatus>({ ...TOPIC_TYPE, namespace: "v1", name: digest(id) }))!;
+}
+
+export async function moveTopicWithinDomain(resources: ResourceClient, actor: TopicResource,
+  args: { uid: string; parentUid: string; version: string; reason: string }) {
+  const root = await activeDomain(resources, actor);
   const [topic, target] = await Promise.all([readTopicInScope(resources, root, args.uid), readTopicInScope(resources, root, args.parentUid)]);
   if (!topic?.status.move?.parentRef || topic.metadata.uid === root.metadata.uid || !target)
     throw new Error("Move a child Topic to another parent within this domain");
@@ -36,7 +68,7 @@ export async function moveTopicWithinDomain(resources: ResourceClient, actor: To
   if (topic.status.move?.parentRef.uid === target.metadata.uid) return topic;
   const reason = ParentRationaleSchema.parse(args.reason);
   const at = new Date().toISOString();
-  const organization = OrganizationSchema.parse({ at, reason, actorUid: root.metadata.uid, executionId: root.status.execution.id,
+  const organization = OrganizationSchema.parse({ at, reason, actorUid: root.metadata.uid, executionId: root.status.execution!.id,
     reviewedVersion: args.version, fromUid: topic.status.move?.parentRef.uid, toUid: target.metadata.uid });
   await commitStatus(resources, [
     { operation: "patchStatus", resource: root, patch: changedTree(root.status, at) },

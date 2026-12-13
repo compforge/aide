@@ -1,3 +1,4 @@
+import { sourceCandidates } from "../../background.ts";
 import { commentFields } from "../../node/comment.ts";
 import { isGateInput } from "../../input/conversation.ts";
 import { recentInvitations } from "../../input/invitations.ts";
@@ -21,7 +22,7 @@ function evidencePage(materials: readonly Input[], offset: number, sourceIds = f
  * @link docs/personal/route.md#工具与完成条件
  * @case tests/pi-agent.test.ts
  */
-export function readRouteInput(store: Store, executionId: string, id: string | undefined, offset: number) {
+export function readRouteInput(store: Store, executionId: string, id: string | undefined, offset: number, candidateOffset = 0) {
   const inputs = store.topics.inputStore;
   if (id === undefined) {
     const pending = inputs.query("routeExecutionPending", executionId);
@@ -32,7 +33,8 @@ export function readRouteInput(store: Store, executionId: string, id: string | u
   if (!input || input.metadata.deletionTimestamp || input.status.route?.executionId !== executionId)
     throw new Error("Input has not been admitted to this Route execution");
   const gate = isGateInput(input) && input.status.initialTopic && store.topics.byRef(input.status.initialTopic);
-  return { ...(gate && { recentInvitations: recentInvitations(store, gate) }), inputId: id, batch: batchForInput(store.resources, input), attention: inputAttention(input.spec),
+  return { ...(input.spec.topicKey && { sourceCandidates: sourceCandidates(store, input.spec.topicKey, candidateOffset) }),
+    ...(gate && { recentInvitations: recentInvitations(store, gate) }), inputId: id, batch: batchForInput(store.resources, input), attention: inputAttention(input.spec),
     status: input.status.route, uid: input.metadata.uid, ...commentFields(store.resources, input.metadata.uid, offset), ...evidencePage([input], offset) };
 }
 

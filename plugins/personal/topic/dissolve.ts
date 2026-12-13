@@ -8,7 +8,7 @@ import { separationCoolingDown } from "../weave/config.ts";
 import type { WeaveResource } from "../weave/model.ts";
 import type { Store } from "../work/store.ts";
 import { isDomainTopic } from "./boundary.ts";
-import { TOPIC_TYPE, changedTree, type TopicResource, type TopicSpec, type TopicStatus } from "./model.ts";
+import { isPrimaryTopic, TOPIC_TYPE, changedTree, type TopicResource, type TopicSpec, type TopicStatus } from "./model.ts";
 import { ParentRationaleSchema } from "./ref.ts";
 import { knowledgeReleased } from "./retention.ts";
 import { understandingVersion } from "./tree.ts";
@@ -27,7 +27,7 @@ export function dissolveTopicTool(store: Store, active: () => TopicResource | We
   const version = (topic: TopicResource) => understandingVersion(topic, notes(r, topic.metadata.uid));
   return {
     name: "dissolve_topic", label: "Dissolve a redundant Topic",
-    description: "Remove a redundant grouping with no source identity or outstanding responsibilities. Supply uid and version from read_node (contentVersion) for Weave or read_topic (understandingVersion) for Chief. Include child with its uid and version exactly when there is one child. It moves up one level. Explain why the group adds no value and why the new placement fits. Knowledge requires current Chief release.",
+    description: "Remove a redundant grouping with no primary source binding or outstanding responsibilities. Supply uid and version from read_node (contentVersion) for Weave or read_topic (understandingVersion) for Chief. Include child with its uid and version exactly when there is one child. It moves up one level. Explain why the group adds no value and why the new placement fits. Knowledge requires current Chief release.",
     parameters,
     async execute(_id: string, args: Static<typeof parameters>) {
       const reason = ParentRationaleSchema.parse(args.reason);
@@ -39,7 +39,7 @@ export function dissolveTopicTool(store: Store, active: () => TopicResource | We
           || live.status.execution?.id !== executionId || live.metadata.resourceVersion !== actor.metadata.resourceVersion)
           throw new Error("Topic dissolution requires the current execution");
         const topic = r.storage.getByUid<TopicSpec, TopicStatus>(r.scope, TOPIC_TYPE, args.uid);
-        if (!topic?.status.move || topic.metadata.deletionTimestamp || topic.spec.default || topic.spec.topicKey || topic.spec.address)
+        if (!topic?.status.move || topic.metadata.deletionTimestamp || topic.spec.default || isPrimaryTopic(topic) || topic.spec.address)
           throw new Error("Gate, Default, sources and unavailable Topics cannot be dissolved");
         const parentRef = topic.status.move.parentRef;
         const weave = actor.kind === "Weave";

@@ -8,7 +8,7 @@ import { Type, type TSchema } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { isRootTopic } from "./boundary.ts";
 import type { Store } from "../work/store.ts";
-import { TOPIC_TYPE, type TopicSpec, type TopicStatus } from "./model.ts";
+import { isPrimaryTopic, TOPIC_TYPE, type TopicSpec, type TopicStatus } from "./model.ts";
 import { ownerSummary } from "../note/summary.ts";
 import { noteDirectory } from "../note/directory.ts";
 import { repositoryFromTopicKey } from "../source/pull-request/topic.ts";
@@ -48,7 +48,7 @@ export function gateReadTools(store: Store, active: () => unknown): ToolDefiniti
         const page = await store.client.page<TopicSpec, TopicStatus>(TOPIC_TYPE, { limit: 20, continue: args.continue,
           matchIndex: { name: "repository", value: args.repository.trim().toLowerCase() } });
         return result({ items: page.items.map(t => ({ uid: t.metadata.uid, topicId: t.spec.id, name: t.spec.name,
-          ...repositoryFromTopicKey(t.spec.topicKey) })), continue: page.metadata.continue });
+          primary: isPrimaryTopic(t), ...repositoryFromTopicKey(t.spec.topicKey) })), continue: page.metadata.continue });
       } }),
     tool({ name: "read_topic", label: "Read Topic", description: "Read a Topic by exactly one of topicId (Web ID) or uid (resource UID). Returns current placement, understandingVersion, summary and Note directory. Use read_note for bodies and list_notes for further discovery. Current progress may require Work or Input evidence.",
       parameters: Type.Object({ uid: Type.Optional(text), topicId: Type.Optional(text), offset }),
@@ -57,7 +57,7 @@ export function gateReadTools(store: Store, active: () => unknown): ToolDefiniti
         const value = requestedUid ? topic(requestedUid) : topic(topicId!, "liveId");
         const uid = value.metadata.uid;
         return snapshotResult({ kind: "topic", uid, version: value.metadata.resourceVersion }, { ...commentFields(store.resources, uid, offset), uid,
-          topicId: value.spec.id, parentUid: value.status.move?.parentRef.uid, topicKey: value.spec.topicKey,
+          topicId: value.spec.id, parentUid: value.status.move?.parentRef.uid, topicKey: value.spec.topicKey, primary: isPrimaryTopic(value),
           understandingVersion: understandingVersion(value, notes(store.resources, uid, "subject")), url: topicURL(value.spec.id), ...pageText({ ...value.spec, ...await readTopicMaterialCounts(store.client, value),
           ...ownerSummary(store.resources, value),
           notes: noteDirectory(store.resources.storage, uid), lastInputAt: value.status.lastInputAt }, offset) });

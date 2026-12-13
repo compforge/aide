@@ -58,13 +58,25 @@ Web Gate 单聊没有合适领域时可留在 Gate，其他无合适归属的输
 
 ### TopicLocator 能力
 
-外部来源能提供稳定的定位线索。比如 Lark 群、群内话题或仓库可以有自己的 `topicKey`。Channel 或 Source 的 [TopicLocator](../../plugins/personal/topic/locator.ts) 只从入站事实中提取线索。入站先按 Input 身份去重，[Route](route.md) 再按 key 复用或创建 Topic。并发接纳同一 key 时只绑定一个可接纳实例。来源建议的名称只用于新建时展示。
+外部来源能提供稳定的定位线索。比如 Lark 群、群内话题或仓库可以有自己的 `topicKey`。Channel 或 Source 的 [TopicLocator](../../plugins/personal/topic/locator.ts) 只从入站事实中提取线索。每条 Input 最多携带一个 key。入站先按 Input 身份去重，再由 [Route](route.md#接纳与确定性规则) 确定唯一归属。
+
+同一 key 可以对应多个 Topic，其中恰有一个 primary。首次接纳时创建的 Topic 标记 `spec.primary: true`，负责接收共性问题和无法细分的消息。并发创建由事务保证唯一。已有的单一来源绑定沿用 primary 身份。来源建议的名称只用于新建时展示。
 
 显式选中已有 Topic 时可以给 `topicId`。缺少精确线索时，由 Route 根据入口、已有上下文和候选领域确定归属。Web 的 `/gate` 是全局对话入口。Lark 单聊与群内提及按来源定位，回复仍使用原聊天的坐标。[单聊交办与回复](chief.md#单聊中的交办与回复)
 
 ### 从已有材料组织出新主题
 
-Chief 可以在本域内为逐渐独立的事项创建子题。Weave 可以为不同领域中的相关分支建立共同父题。判断归属时看当前内容，不能仅凭当初由谁创建。已有来源 key 仍定位到原节点。
+同一来源反复讨论不同事项，且各自积累认识有助于后续判断时，Chief Organize 先查看现有子题。需要新子题时，读取父题的 `understandingVersion`，用 `split_topic` 一次创建一个子题。子题获得独立 ID 和 UID。有来源的父题把 key 传给子题，子题标记 `primary: false`。没有来源的父题拆分后，子题也没有 key。
+
+```text
+读者交流群       key1  primary
+├── 图书续借     key1
+└── 读书会报名   key1
+```
+
+Organize 按实际内容分别归位 Input、Note 和 Work，共性材料留在原题。明确询问报名的消息可以直接进入“读书会报名”。同时涉及两件事且难以确定主旨的消息由“读者交流群”承接。Weave 可以把报名子题改挂到活动领域，三个 Topic 仍是同一来源的候选。
+
+方向重新合并时，先把仍有用的材料归到保留的 Topic，再按[撤销分组](#撤销分组)的规则退出冗余子题。只剩 primary 后，新消息恢复直接投递。
 
 ## 主题认识与汇总
 
@@ -100,7 +112,7 @@ Chief 可以在本域内为逐渐独立的事项创建子题。Weave 可以为�
 | 材料挂到 Topic | Route 确定 Input 初始去向，Chief Organize 整理域内 Input、Note 和 Work | 材料身份、来源和已有回执 |
 | Topic 挂到 Topic | Gate 执行 Me 的明确指令。自主整理时，Chief Organize 调整域内子题，Weave 负责跨域迁移、聚合和提升 | 被移动节点的 UID、来源 key、子树和材料的直接归属 |
 
-假设归组前，读者交流群还是独立 domain，它的 Chief 创建了一个 Task。归组后，原 Task 和群消息仍在该子题。下一条带同一 key 的 Input 也到这里，由社区图书馆的 Chief 接手。它能查看原 Task，无需重建。原始地址、回复坐标与 [Output 投递](output.md) 保持独立。
+假设归组前，读者交流群还是独立 domain，它的 Chief 创建了一个 Task。归组后，原 Task 和群消息仍在该子题。未拆分时，下一条带同一 key 的 Input 也到这里，由社区图书馆的 Chief 接手。它能查看原 Task，无需重建。原始地址、回复坐标与 [Output 投递](output.md) 保持独立。
 
 组织变更在事务中检查执行归属、版本、祖先链和环。移动普通子树时要核验子树内在途办理和工作。独立领域被挂到其他节点下时，旧 Chief 的已有执行可以自然收尾，随后由新领域接手。未领取 Input 的负责人随结构变化重新分派，已领取或完成的回执保留实际办理事实，避免重复消费。[域内整理](../../plugins/personal/topic/organize.ts) · [交接校验](../../plugins/personal/topic/organization.ts) · [Input 分派](input.md#挂载分派与执行)
 
@@ -133,7 +145,7 @@ Gate 根据当前原话区分询问、建议与执行指令。工具限定本次
 
 复核当前来源身份、知识和责任。长期静默、没有孩子、只剩一个孩子或摘要重复都只是线索。一份仍能指导交付决策的共同方法就可能值得保留这个父题。
 
-`dissolve_topic` 只处理当前职责范围内的分组。Weave 在挂靠复核中仅可撤销选中的 domain，在领域复核中可撤销已查看的 domain。Chief 仅在 `aide:organize` 中撤销本域后代。Gate、Default、带 `topicKey` 或绑定 Address 的 Topic 受保护。要先归位直属业务 Input。有知识时，Chief 在 Curate 中通过 `release_topic` 确认当前版本已无独立价值或已妥善沉淀。
+`dissolve_topic` 只处理当前职责范围内的分组。Weave 在挂靠复核中仅可撤销选中的 domain，在领域复核中可撤销已查看的 domain。Chief 仅在 `aide:organize` 中撤销本域后代。Gate、Default、承担 primary 职责或绑定 Address 的 Topic 受保护。要先归位直属业务 Input。有知识时，Chief 在 Curate 中通过 `release_topic` 确认当前版本已无独立价值或已妥善沉淀。
 
 对于 A → B → C，读完 B 和唯一孩子 C 后，提交各自的 UID、认识版本与调整理由。工具在同一事务中将 C 挂到 A 下并申请删除 B，若 A 是 Gate，C 就成为独立领域。没有孩子时只申请删除，多个孩子须先分别处理。未完成的投递、Batch、在途执行、Task、Routine、开放的 Ongoing 或同名冲突等阻碍都会使整笔操作回滚。成功后由 Host 完成删除。[撤销实现](../../plugins/personal/topic/dissolve.ts)
 
@@ -141,7 +153,7 @@ Gate 根据当前原话区分询问、建议与执行指令。工具限定本次
 
 容量不足时按最后业务活动时间检查叶子，没有业务活动时使用创建时间。Gate、Default 以及持有会话、执行、错误或子节点的 Topic 受保护。待处理的 Input、归属该主题的 Task 或 Routine、开放的 Ongoing 也会阻止回收。有知识的叶子需要 Chief 针对当前 `reclamationVersion` 记录释放理由，知识内容或归属变化后重新核验。删除事务重查依赖，没有安全候选时底座拒绝超限写入。[回收校验](../../plugins/personal/topic/retention.ts) · [资源容量与释放](../plugin/resource.md#resource-容量与释放)
 
-以后同一 key 可以创建新的 Topic，UID 独立，历史证据仍引用原实例。
+同一 key 仍有其他存活候选时，禁止删除或回收 primary，即使其他候选已移出当前子树。最后一个来源 Topic 退出后，同一 key 可以创建新的 primary，历史证据仍引用原实例。
 
 ## CRD
 
@@ -149,7 +161,7 @@ Gate 根据当前原话区分询问、建议与执行指令。工具限定本次
 
 | 问题 | 字段与约束 |
 | --- | --- |
-| 是哪个主题 | `spec.id` 是 Topic ID，`metadata.uid` 标识这个资源实例。Gate 使用保留 ID `gate`。`spec.topicKey` 可绑定来源 |
+| 是哪个主题 | `spec.id` 是 Topic ID，`metadata.uid` 标识这个资源实例。Gate 使用保留 ID `gate`。`spec.topicKey` 可绑定来源，`spec.primary` 标记来源兜底职责。两者随 Topic 身份保持不变 |
 | 最初挂在哪里 | Topic、Note、Task、Routine、Ongoing 的 `spec.parentRef` 记录首次挂靠，历史数据仅在首次归属可证明时回填 |
 | 现在挂在哪里 | `status.move.parentRef` 指向当前父节点，直属孩子由索引反查。Gate 没有父节点 |
 | 为什么挂在这里、待了多久 | `status.move.reason` 解释当前关系。系统在首次挂靠和换父时记录 `status.move.since`。只修订理由或确认原挂靠会保留开始时间。[写入规则](../../plugins/personal/node/move.ts) |
@@ -160,6 +172,7 @@ Input 单独用 `status.initialTopic` 和 `status.topic` 保存首次和当前�
 
 ## 验收
 
+- 验证同一来源拆分、跨域路由、兜底与撤销后恢复直达。[Route](../../tests/route.test.ts) · [Agent 工具回放](../../tests/pi-agent.test.ts)
 - 验证 Gate 按 ID 归组、按仓库定位、拒绝过期授权和批量移动回滚。[Gate](../../tests/gate.test.ts) · [Route 与 Chief 回放](../../tests/pi-agent.test.ts)
 - 从来源进入并定位当前 Chief，检查嵌套子树和换父后的接手情况。[接纳](../../tests/topic-intake.test.ts) · [树与范围](../../tests/topic-tree.test.ts) · [归属与并发](../../tests/topic-ownership.test.ts)
 - 验证来源身份、Default 托管与流出、已有工作保持归属、已完成消息不会重放。[默认主题](../../tests/default-topic.test.ts) · [Weave 场景](../../tests/weave.test.ts)

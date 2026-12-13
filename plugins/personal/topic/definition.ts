@@ -9,7 +9,7 @@ import { PersonRefsSchema } from "../person/model.ts";
 import { validateSummary } from "../note/summary.ts";
 import { placementReviewDueAt } from "../weave/candidates.ts";
 import { NoteWriterSchema } from "../note/model.ts";
-import { knowledgeReleased, canReclaimTopic, reclamationVersion } from "./retention.ts";
+import { hasSourceBranches, knowledgeReleased, canReclaimTopic, reclamationVersion } from "./retention.ts";
 import { isDeepStrictEqual } from "node:util";
 import { notes } from "../note/query.ts";
 import { requireContentWriter } from "../context-write.ts";
@@ -25,7 +25,7 @@ import { z } from "zod";
 import { TopicReviewSchema } from "./review.ts";
 import type { ResourceDefinition, ResourceValidationContext } from "@compforge/aide-plugin";
 import { AddressRefSchema } from "../address/model.ts";
-import { topicName, TOPIC_TYPE, TopicDeletionBlocked, DEFAULT_TOPIC_ID, GATE_TOPIC_ID, type TopicStatus, type TopicSpec, type TopicResource } from "./model.ts";
+import { TOPIC_TYPE, isPrimaryTopic, topicName, TopicDeletionBlocked, DEFAULT_TOPIC_ID, GATE_TOPIC_ID, type TopicStatus, type TopicSpec, type TopicResource } from "./model.ts";
 import { LoopExecutionSchema } from "../execution/loop.ts";
 import { ResourceRefSchema } from "../topic/ref.ts";
 import { BATCH_TYPE } from "../batch/model.ts";
@@ -33,6 +33,25 @@ import { INPUT_TYPE, type InputSpec, type InputStatus } from "../input/model.ts"
 import { DELEGATED_WORK_TYPES, type WorkResource } from "../work/resources.ts";
 import { repositoryFromTopicKey } from "../source/pull-request/topic.ts";
 import { understandingVersion } from "./tree.ts";
+/** @spec Only the primary is unique. Split Topics inherit the source of their initial parent.
+ * @why A move changes responsibility, never the candidate set of a source.
+ * @link docs/personal/topic.md#topiclocator-能力
+ * @case tests/route.test.ts
+ */
+function validateSourceBinding(topic: TopicResource, context: ResourceValidationContext) {
+  const key = topic.spec.topicKey;
+  if (!key) {
+    if (topic.spec.primary !== undefined) throw new Error("Primary requires a Topic key");
+    return;
+  }
+  const primary = context.page(TOPIC_TYPE, { matchIndex: { name: "primaryKey", value: key }, limit: 1 }).items[0];
+  if (isPrimaryTopic(topic)) {
+    if (primary) throw new Error("Topic key already exists");
+  } else if (!primary || requireTopic(topic.spec.parentRef, context).spec.topicKey !== key) {
+    throw new Error("Split Topic must inherit its parent's key and have a live primary");
+  }
+}
+
 /** @spec Default is a system-owned singleton; ordinary Topics cannot adopt or relinquish that role.
  * @why Only creation checks the singleton index; updates preserve the reserved immutable identity.
  * @case tests/resource-validation-scope.test.ts
@@ -49,8 +68,6 @@ function validateDefault(resource: Readonly<TopicResource>, context: ResourceVal
     throw new Error("Default Topic identity is reserved for the system");
   if (systemDefault && (resource.spec.address || resource.spec.topicKey)) throw new Error("Default Topic cannot have a source address or key");
   if (resource.spec.default && !isDomainTopic(resource)) throw new Error("Default Topic must remain a root");
-  if (resource.spec.topicKey && !resource.metadata.deletionTimestamp && context.list<TopicSpec, TopicStatus>(TOPIC_TYPE, { matchIndex: { name: "topicKey", value: resource.spec.topicKey } }).some(c => c.metadata.uid !== resource.metadata.uid && !c.metadata.deletionTimestamp && c.spec.topicKey === resource.spec.topicKey))
-    throw new Error("Topic key already exists");
   const visited = new Set([resource.metadata.uid]);
   let parent = resource.status.move?.parentRef;
   while (parent) {
@@ -68,9 +85,9 @@ function validateDefault(resource: Readonly<TopicResource>, context: ResourceVal
 }
 export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
   fs: { directories: topicDirectories, catalog: "topics", mountRoot: true, open: r => new TopicNode(r) },
-  type: TOPIC_TYPE, statusForWrite: moveStatusForWrite, indexVersion: 21,
+  type: TOPIC_TYPE, statusForWrite: moveStatusForWrite, indexVersion: 22,
   schema: { spec: z.object({ maxNotes: z.number().int().min(1).max(999).optional(), id: z.string(), address: AddressRefSchema.optional(), name: z.string().optional(), default: z.boolean().optional(),
-    people: PersonRefsSchema(1000).optional(), review: TopicReviewSchema.optional(), topicKey: z.string().min(1).max(500).optional(), parentRef: ResourceRefSchema.optional() }).strict(),
+    people: PersonRefsSchema(1000).optional(), review: TopicReviewSchema.optional(), topicKey: z.string().min(1).max(500).optional(), primary: z.boolean().optional(), parentRef: ResourceRefSchema.optional() }).strict(),
     status: z.object({ move: MoveSchema.extend({
       reviewedContentVersion: z.string().optional(),
     }).optional(), conditions: ConditionsSchema, organization: OrganizationSchema.optional(), receipts: z.array(z.object({ key: z.string(), responseId: z.string() }).strict()).default([]),
@@ -92,7 +109,13 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
       lastInputAt: z.string().datetime().optional(),
       summaryCheckAt: z.iso.datetime().optional(),
       reviewCheckedAt: z.string().datetime().nullable().optional(), idleReviewCount: z.number().int().nonnegative().optional(), idleSince: z.string().datetime().optional(), agent: AgentStatusSchema.extend({ promptTokens: z.number().int().nonnegative().optional(), stowSince: z.iso.datetime().optional(), stowInputId: z.string().optional() }).optional(), execution: LoopExecutionSchema.nullable().optional(), ...ContextFields }).strict().transform(({ phase: _phase, compactOnWake: _wake, closeoutFor: _closeout, noteReviewQueue: _queue, maintenanceRequests: _requests, ...status }) => status) },
-  validator: { create: (resource, context) => { validateSummary(resource, context); validateDefault(resource, context); validateTopicName(resource, context); guardTopicOrganization(resource, context); }, update: (previous, current, context) => {
+  validator: { create: (resource, context) => {
+    validateSummary(resource, context);
+    validateDefault(resource, context);
+    validateSourceBinding(resource, context);
+    validateTopicName(resource, context);
+    guardTopicOrganization(resource, context);
+  }, update: (previous, current, context) => {
     guardContext(previous, current, context);
     if (current.status.reclamation && !isDeepStrictEqual(previous.status.reclamation, current.status.reclamation)) {
       requireContentWriter(current, current.status.reclamation.writer, context);
@@ -103,7 +126,7 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
       : !isDeepStrictEqual(previous.status.move, current.status.move) ? current.status.move?.reviewedContentVersion : undefined;
     if (reviewed && understandingVersion(previous, notes(context, previous.metadata.uid, "subject")) !== reviewed)
       throw new Error("Topic understanding changed before organization");
-    if (previous.spec.id !== current.spec.id || previous.spec.topicKey !== current.spec.topicKey) throw new Error("Topic identity is immutable");
+    if (previous.spec.id !== current.spec.id || previous.spec.topicKey !== current.spec.topicKey || previous.spec.primary !== current.spec.primary) throw new Error("Topic identity is immutable");
     if (!isProcessingRoot(current) && current.status.execution && current.status.execution.id !== previous.status.execution?.id)
       throw new Error("Only the root Topic or a domain Topic can start a Chief");
     validateDefault(current, context, previous);
@@ -115,6 +138,7 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
     // @link docs/personal/topic.md#回收资格
     if (isRootTopic(resource)) throw new TopicDeletionBlocked("gate", "Gate Topic cannot be deleted");
     if (resource.spec.default) throw new TopicDeletionBlocked("default", "Default Topic cannot be deleted");
+    if (hasSourceBranches(resource, context)) throw new TopicDeletionBlocked("children", "Primary Topic still has routing candidates");
     if (context.page(ONGOING_TYPE, { limit: 1, matchIndex: { name: "openTopic", value: resource.metadata.uid } }).items.length) throw new TopicDeletionBlocked("busy", "Topic has open ongoing matters");
     if (context.page(BATCH_TYPE, { limit: 1, matchIndex: { name: "open", value: resource.metadata.uid } }).items.length) throw new TopicDeletionBlocked("busy", "Topic has pending Batch");
     if (resource.status.execution) throw new TopicDeletionBlocked("busy", "Topic is busy");
@@ -127,6 +151,7 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
   } },
   indexes: { weaveRootName: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default ? [topicName(r)] : [],
     liveId: r => r.metadata.deletionTimestamp ? [] : [r.spec.id], domain: r => !r.metadata.deletionTimestamp && !isRootTopic(r) ? ["domain"] : [], address: r => !r.metadata.deletionTimestamp && r.spec.address ? [r.spec.address.uid] : [], uid: r => [r.metadata.uid], default: r => r.spec.default && !r.metadata.deletionTimestamp ? ["default"] : [],
+    primaryKey: r => !r.metadata.deletionTimestamp && isPrimaryTopic(r) ? [r.spec.topicKey!] : [],
     topicKey: r => r.metadata.deletionTimestamp || !r.spec.topicKey ? [] : [r.spec.topicKey],
     repository: r => {
       const path = !r.metadata.deletionTimestamp && repositoryFromTopicKey(r.spec.topicKey)?.path.toLowerCase();

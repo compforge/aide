@@ -109,7 +109,7 @@ export async function runInput(context: PluginContext, execution: ReconcileConte
         executionId: execution.executionId, error: String(cause) } });
     }
     finally {
-      const released = await finalizeExecution(context, current, execution.executionId, current.kind === "Topic" && completed ? "" : error, failure);
+      const released = await finalizeExecution(context, current, execution.executionId, current.kind === "Topic" && completed ? "" : error, failure, completed);
       if (released?.sessionId) {
         try {
           const closed = await execution.verbs.harness({ operation: "close", harness: released.harness, sessionId: released.sessionId, timeoutMs: 30_000 });
@@ -140,7 +140,7 @@ function incompleteDelivery(receipt: import("../input/model.ts").ProcessingRecei
  * @case tests/topic-review.test.ts
  */
 export async function finalizeExecution(context: Pick<PluginContext, "resources" | "logger">, owner: Readonly<LoopResource>, executionId: string,
-  error?: string, failure?: HarnessError) {
+  error?: string, failure?: HarnessError, endedNormally = false) {
   const interrupted = error === undefined;
   error ??= "Previous execution interrupted; inspect existing effects before continuing";
   const compactionFailed = failure?.code === "harness_compaction_failed";
@@ -157,8 +157,16 @@ export async function finalizeExecution(context: Pick<PluginContext, "resources"
     const at = new Date().toISOString();
     try {
       await commitStatus(context.resources, [
-        ...unfinished.map(i => ({ operation: "patchStatus" as const, resource: i, patch: latest.kind === "Topic" ? { assess: incompleteDelivery(i.status.assess, interrupted, at, error) } : attemptPatch(i, resourceRef(latest), receipt => receipt?.executionId !== executionId || receipt.completedAt ? {} : { lastError: error, errorAt: at, retryable: !compactionFailed,
-          ...(latest.kind === "Route" && !compactionFailed ? { nextAttemptAt: new Date(Date.now() + Math.min(300_000, 1000 * 2 ** Math.min(i.status.route?.attempts ?? 1, 8))).toISOString() } : {}) }) })),
+        ...unfinished.map(i => {
+          // A completed turn without a source decision can fall back to its primary. Interrupted calls still retry.
+          const retryable = !compactionFailed && !(latest.kind === "Route" && endedNormally && i.spec.topicKey);
+          const patch = latest.kind === "Topic" ? { assess: incompleteDelivery(i.status.assess, interrupted, at, error) }
+            : attemptPatch(i, resourceRef(latest), receipt => receipt?.executionId !== executionId || receipt.completedAt ? {} : {
+              lastError: error, errorAt: at, retryable,
+              ...(latest.kind === "Route" && retryable ? { nextAttemptAt: new Date(Date.now() + Math.min(300_000, 1000 * 2 ** Math.min(i.status.route?.attempts ?? 1, 8))).toISOString() } : {}),
+            });
+          return { operation: "patchStatus" as const, resource: i, patch };
+        }),
         ...batches.map(batch => {
           const assess = incompleteDelivery(batch.status.assess, interrupted, at, error || "Batch did not reach Chief context");
           return { operation: "patchStatus" as const, resource: batch, patch: { phase: assess.retryable ? "ready" : "failed", assess } };

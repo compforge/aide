@@ -1297,6 +1297,55 @@ test("Domain Chief finds an off-page child through FS and moves the whole Note w
 });
 
 /** @case Route compares two off-page domains with similar names and files the Input under the one whose child has matching activity. */
+test("Route reads only same-source candidates and chooses a nested Topic or the primary", { timeout: 30_000 }, async t => {
+  const { ConfigSchema } = await import("../src/config.ts");
+  const { ensureSourceTopic } = await import("../plugins/personal/topic/tree.ts");
+  let aide: Aide, step = 0, primaryUid = "", childUid = "";
+  const fixture = await setup(t, request => {
+    if (!JSON.stringify(request.tools).includes('"route_input"')) return { text: "Filed" };
+    const i = step++, inputId = i < 3 ? "specific" : "unclear";
+    if (i % 3 === 0) return { tool: "read_input", args: { inputId } };
+    const messages = request.messages as Array<{ content: unknown }>;
+    const view = JSON.parse(messageText(messages.at(-1)!.content));
+    if (i % 3 === 1) {
+      const candidates = view.sourceCandidates.items;
+      assert.equal(candidates.length, 2);
+      assert.equal(candidates.find((c: { primary: boolean }) => c.primary).uid, primaryUid);
+      assert.equal(candidates.find((c: { uid: string }) => c.uid === childUid).summary, "Periodicals have separate renewal rules.");
+      return { tool: "route_input", args: { inputId, destination: i === 1 ? { topicUid: childUid } : "fallback", reason: "Source scope" } };
+    }
+    assert.equal(view.destination.uid, i === 2 ? childUid : primaryUid);
+    return { text: "Routed" };
+  });
+  const cwd = fixture.config.cwd;
+  aide = new Aide(join(cwd, "split-route"), { cwd, timezone: "UTC",
+    config: ConfigSchema.parse({ plugins: { personal: { weave: { enabled: false } } } }),
+    defaultHarnessConfig: { id: "default", harness: "pi" },
+    createAdapter: (target, ports) => createHarnessAdapter(target, { ...ports, targetConfig: { harness: target.harness },
+      ...(target.harness === "route" ? { routeSession: aide.routeSession(ports.scope, fixture.config.config) } : {}),
+      ...(target.harness === "chief" ? { chiefSession: aide.chiefSession(ports.scope, fixture.config.config) } : {}) }),
+  }, pino({ level: "silent" }));
+  t.after(() => aide.close());
+  const client = aide.runtime.plugins.resourceClient("personal"), key = "chat:library";
+  const primary = await ensureSourceTopic(client, key, "Library");
+  primaryUid = primary.metadata.uid;
+  const other = await aide.topics.ensure("other");
+  const child = await client.create<typeof primary.spec, typeof primary.status>(TOPIC_TYPE, { name: "periodicals",
+    spec: { id: "periodicals", name: "Periodicals", topicKey: key, primary: false, parentRef: resourceRef(primary) }, status: { receipts: [] } });
+  childUid = child.metadata.uid;
+  const nested = await client.replace(child, child.spec, { ...child.status, move: { parentRef: resourceRef(other) } });
+  await patchSummary(client, nested, { summary: "Periodicals have separate renewal rules." });
+  await aide.start();
+  for (const [id, text] of [["specific", "Renew a magazine"], ["unclear", "Hello"]] as const) {
+    await aide.topics.submit(id, { origin: "source", originId: "fixture", text, topicKey: key });
+    await aide.settled();
+    const receipt = aide.topics.inputStore.get(id)!.status;
+    assert.equal(receipt.topic?.uid, id === "specific" ? childUid : primaryUid);
+    assert.equal(receipt.assess?.topic?.uid, id === "specific" ? other.metadata.uid : primaryUid);
+  }
+  assert.equal(step, 6);
+});
+
 test("Route follows FS paths outside its preview and commits the domain supported by child activity", { timeout: 30_000 }, async t => {
   const { ConfigSchema } = await import("../src/config.ts");
   const { NodeDirectory } = await import("../plugins/personal/node/directory.ts");

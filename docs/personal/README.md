@@ -49,7 +49,7 @@ Ongoing 保存待核实的问题和下次核实时间。收到新证据或预约
 
 | 分工 | 职责 |
 | --- | --- |
-| [Route](route.md) | 确定 Input 的 Topic。外部来源可提供稳定的 `topicKey`，让后续变化回到同一主题。 |
+| [Route](route.md) | 确定 Input 的 Topic。外部来源可提供稳定的 `topicKey`，让后续消息在同一来源的候选主题中分流。 |
 | [Gate 与 domain](topic.md#材料归属与处理责任) | Me 在 Web Gate 发起的对话从根 Topic 进入，可跨域查询或交办。直属领域各自负责其子树，深层 Topic 可以单独存放材料。 |
 | [Secretary](secretary.md) | 选择下一件待办，把适合一起处理的 Deferred Input 组成 [Batch](input.md#batch)，安排跟进和知识维护。 |
 | [Chief](chief.md) | 在当前职责范围内研判 Input，查证事实、推进工作、维护认识并按需沟通。 |
