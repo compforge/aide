@@ -155,6 +155,8 @@ test("Me and Address pressure follows the sender and source in descendant Topics
   assert.equal(review.spec.observation?.trigger, "oversized_summary");
   assert.deepEqual(review.spec.observation?.summaryOwner, me);
   assert.match(review.spec.text, /design draft before architectural discussions/);
+  assert.match(review.spec.text, /one Summary of at most 1500 characters/);
+  assert.doesNotMatch(review.spec.text, /asSummary=true/);
   assert.equal((await candidates(peer)).length, 0);
   await writeSummary(f.resources, address, { text: "场".repeat(1501) });
   assert.equal((await candidates(fallback)).length, 0);
@@ -164,6 +166,7 @@ test("Me and Address pressure follows the sender and source in descendant Topics
   assert.deepEqual(selected.intake?.inputs[0]?.spec.observation?.summaryOwner, resourceRef(address));
   assert.equal(selected.intake?.inputs[0]?.spec.observation?.trigger, "oversized_summary");
   assert.match(selected.intake!.inputs[0]!.spec.text, /launch group now handles support/);
+  assert.match(selected.intake!.inputs[0]!.spec.text, /ordinary Notes linked through addresses/);
 });
 
 test("Each participating Chief can review Me, with a single global quarter-hour receipt", async t => {

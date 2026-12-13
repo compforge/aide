@@ -5,7 +5,7 @@ import { byId as $, element } from '../shared/dom.ts';
 import { request, errorMessage } from '../shared/http.ts';
 import { updateMarkdown } from '../shared/markdown.ts';
 
-/** @spec Person records come from Note.people; switching people cancels stale pages without touching profile drafts. */
+/** @spec Person records show ordinary Notes filed directly under this Person. Switching people cancels stale pages without touching profile drafts. */
 export class PersonNotes {
   private person?: PersonView;
   private controller?: AbortController;

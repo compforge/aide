@@ -1,7 +1,7 @@
 import { profileNode, noteDirectories } from "../node/model.ts";
 import { larkEndpoint, larkGroupKey } from "../../../src/channel/address.ts";
 import { z } from "zod";
-import { ContextFields } from "../context.ts";
+import { ContextFields, pendingSummaryGroup } from "../context.ts";
 import { PersonRefsSchema } from "../person/model.ts";
 import type { ResourceDefinition, ResourceValidationContext } from "@compforge/aide-plugin";
 import { equalResourceValue } from "../../../src/resource/value.ts";
@@ -50,14 +50,14 @@ function validateLocators(resource: import("./model.ts").AddressResource, contex
 
 export const AddressDefinition: ResourceDefinition<AddressSpec, AddressStatus> = {
   fs: { directories: noteDirectories, catalog: "addresses", open: r => profileNode(r) },
-  type: ADDRESS_TYPE, indexVersion: 4, schema: { spec: AddressSpecSchema, status: z.object({ ...ContextFields, people: PersonRefsSchema().prefault([]), retiring: z.boolean().optional(), mergeSources: AddressRefsSchema.optional() }).strict() },
+  type: ADDRESS_TYPE, indexVersion: 5, schema: { spec: AddressSpecSchema, status: z.object({ ...ContextFields, people: PersonRefsSchema().prefault([]), retiring: z.boolean().optional(), mergeSources: AddressRefsSchema.optional() }).strict() },
   orderedIndexes: { summaryReview: r => !r.metadata.deletionTimestamp && !r.status.retiring ? [{ value: "owner", order: r.status.summaryReviewedAt ?? "0" }] : [] },
   indexes: {
     larkGroup: r => {
       const group = groupKey(r.spec);
       return group && !r.metadata.deletionTimestamp && !r.status.retiring ? [group] : [];
     },
-    multipleSummaries: r => !r.metadata.deletionTimestamp && !r.status.retiring && r.status.summaryRevision?.startsWith("group-") && r.status.summaryRevision !== r.status.summaryDemandSeen ? ["pending"] : [], uid: r => [r.metadata.uid], locator: r => r.metadata.deletionTimestamp || r.status.retiring ? [] : [...r.spec.locators].map(locator => JSON.stringify(locator)), people: r => [...r.status.people].map(p => p.uid) },
+    multipleSummaries: r => !r.metadata.deletionTimestamp && !r.status.retiring && pendingSummaryGroup(r) ? ["pending"] : [], uid: r => [r.metadata.uid], locator: r => r.metadata.deletionTimestamp || r.status.retiring ? [] : [...r.spec.locators].map(locator => JSON.stringify(locator)), people: r => [...r.status.people].map(p => p.uid) },
   validator: { create(r, context) {
     if (r.metadata.namespace !== "v1" || r.metadata.owner) throw new Error("Address requires an independent shared identity");
     validateLocators(r, context);
