@@ -166,7 +166,7 @@ describe("plugin Controller", () => {
         resourceType: WORKSPACE,
         handler: {
           async create() {
-            return [{ name: "run_1" }];
+            return [{ name: "run_1" }, { name: "run_1", priority: "high" }, { name: "run_1", namespace: "v1" }];
           },
           async update() {
             return [{ name: "run_1" }];
@@ -188,7 +188,7 @@ describe("plugin Controller", () => {
       kind: "created",
       pluginInstanceId: "reqloop_default",
       resource: workspace,
-    })).toEqual([key("run_1")]);
+    })).toEqual([{ ...key("run_1"), priority: "high" }]);
     expect(await controller.reconcileKeys({
       kind: "deleted",
       pluginInstanceId: "reqloop_default",

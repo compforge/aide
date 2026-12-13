@@ -22,6 +22,7 @@ export function validateWatches(
 
 function validateRequests(
   requests: readonly ReconcileRequest[],
+  defaultNamespace: string,
 ): readonly ReconcileRequest[] {
   if (!Array.isArray(requests)) {
     throw new Error("Controller Watch EventHandler must return ReconcileRequest[]");
@@ -36,10 +37,11 @@ function validateRequests(
     const namespace = request.namespace === undefined
       ? undefined
       : parseResourceNamespace(request.namespace);
-    const key = JSON.stringify([namespace, request.name]);
-    if (!unique.has(key)) {
+    const key = JSON.stringify([namespace ?? defaultNamespace, request.name]);
+    if (!unique.has(key) || request.priority === "high") {
       unique.set(key, Object.freeze({
         name: request.name,
+        ...(request.priority === "high" ? { priority: request.priority } : {}),
         ...(namespace === undefined ? {} : { namespace }),
       }));
     }
@@ -95,5 +97,5 @@ export async function watchRequests(
       })),
     );
   }
-  return validateRequests(requests);
+  return validateRequests(requests, change.resource.metadata.namespace);
 }

@@ -91,6 +91,27 @@ test("a late parallel result cannot resurrect capacity after execution fails", a
   await final;
 });
 
+test("Watch priority promotes once, stays FIFO and yields to ordinary work after eight admissions", async () => {
+  const gate = deferred(), started: string[] = [];
+  const queue = new ReconcileQueue({ maxConcurrency: 1, async execute(key) {
+    expect(key.priority).toBeUndefined();
+    started.push(key.resourceId);
+    if (key.resourceId === "active") await gate.promise;
+  } });
+  const key = (resourceId: string): ReconcileKey => ({ pluginInstanceId: "test", namespace: "v1",
+    resourceApiVersion: "test/v1", resourceKind: "Item", resourceId });
+  const active = queue.enqueue(key("active"));
+  const ordinary = queue.enqueue(key("ordinary"));
+  const promoted = queue.enqueue(key("promoted"));
+  expect(queue.enqueue({ ...key("promoted"), priority: "high" })).toBe(promoted);
+  const urgent = Array.from({ length: 8 }, (_, i) => queue.enqueue({ ...key(String(i)), priority: "high" }));
+  expect(queue.enqueue(key("promoted"))).toBe(promoted);
+  expect(started).toEqual(["active"]);
+  gate.resolve();
+  await Promise.all([active, ordinary, promoted, ...urgent]);
+  expect(started).toEqual(["active", "promoted", "0", "1", "2", "3", "4", "5", "6", "ordinary", "7"]);
+});
+
 test("same-resource serialization spans suspension and unconditional resumption", async () => {
   const verb = deferred(), other = deferred();
   const events: string[] = [];

@@ -26,7 +26,7 @@ import { type maintenanceAgenda } from "../plugins/personal/secretary/maintenanc
 import { topicPolicy } from "../plugins/personal/topic/config.ts";
 import { deliverInput } from "./input-state-fixture.ts";
 import { runInput } from "../plugins/personal/execution/loop.ts";
-import { preparedInputs as nextInputs } from "../plugins/personal/chief/queue.ts";
+import { preparedInputs as nextInputs } from "../plugins/personal/secretary/queue.ts";
 import { deliver } from "../plugins/personal/route/delivery.ts";
 
 async function fixture(t: TestContext) {
@@ -90,6 +90,48 @@ test("An ancestor move redistributes pending Inputs while preserving an old exec
   assert.deepEqual(await nextInputs(f.resources, f.read(f.other), 8), []);
 });
 
+test("A move during session creation releases the undelivered Input to the new Chief without the old cooldown", async t => {
+  const f = await fixture(t);
+  const fact = await f.input("race");
+  const registrations: Parameters<PluginContext["controllers"]["register"]>[0][] = [];
+  registerInputs({ ...f.context, controllers: { register: c => { registrations.push(c); } } } as PluginContext);
+  let claimed = fact;
+  const execution = { executionId: "old", verbs: { ...f.execution("old").verbs, async harness() {
+    claimed = f.aide.topics.inputStore.get("race")!;
+    const root = f.read(f.root);
+    await f.resources.replace(root, root.spec, { ...root.status, move: { parentRef: resourceRef(f.other) } });
+    await reconcileAssignments(f.context, f.read(f.child));
+    throw new Error("Chief unavailable before session creation");
+  } } } as unknown as ReconcileContext;
+  await runInput(f.context, execution, f.read(f.root), "chief", "original", fact.metadata.name);
+  const released = f.aide.topics.inputStore.get("race")!;
+  assert.equal(claimed.status.assess?.executionId, "old");
+  assert.equal(released.status.assess?.retryable, true);
+  assert.equal(released.status.assess?.agent, undefined);
+  assert.deepEqual(await registrations[0]!.watches![0]!.handler.update({ oldObject: claimed, newObject: released } as never),
+    [{ name: "race", namespace: "v1" }]);
+  await assignInput(f.context, released);
+  assert.deepEqual((await nextInputs(f.resources, f.read(f.other))).map(i => i.metadata.name), ["race"]);
+  assert.deepEqual(await nextInputs(f.resources, f.read(f.root)), []);
+});
+
+test("Only reassignment clears a released retryable attempt after session binding", async t => {
+  const f = await fixture(t);
+  const fact = await f.input("bound");
+  await runInput(f.context, f.execution("old"), f.read(f.root), "chief", "original", fact.metadata.name);
+  const retry = f.aide.topics.inputStore.get("bound")!;
+  assert.ok(retry.status.assess?.agent?.sessionId);
+  assert.ok(retry.status.assess?.retryable);
+  await assignInput(f.context, retry);
+  assert.deepEqual(await nextInputs(f.resources, f.read(f.root)), []);
+  const root = f.read(f.root);
+  await f.resources.replace(root, root.spec, { ...root.status, move: { parentRef: resourceRef(f.other) } });
+  await reconcileAssignments(f.context, f.read(f.child));
+  const next = await nextInputs(f.resources, f.read(f.other));
+  assert.deepEqual(next.map(i => i.metadata.name), ["bound"]);
+  assert.deepEqual(next[0]!.status.assess, { topic: resourceRef(f.other) });
+});
+
 test("Transaction rejects a stale assignee even before the topology watcher updates the Input", async t => {
   const f = await fixture(t);
   const fact = await f.input("pending");
@@ -128,6 +170,21 @@ test("Revising a parent rationale retains pending Input assignments through peri
   await f.resources.replace(child, child.spec, { ...child.status, move: { ...child.status.move!, reason: "Handles delivery questions for this domain" } });
   await reconcileAssignments(f.context, f.read(f.child));
   assert.equal(f.aide.topics.inputStore.get("pending")!.metadata.resourceVersion, before.metadata.resourceVersion);
+});
+
+test("Secretary slows idle descendant checks and resumes repair as soon as unclaimed material appears", async t => {
+  const { reconcileSecretary } = await import("../plugins/personal/secretary/reconcile.ts");
+  const f = await fixture(t);
+  const check = () => reconcileSecretary(f.context, f.execution("secretary"), f.read(f.child));
+  assert.equal((await check())?.requeueAfterMs, 600_000);
+  assert.equal(f.read(f.child).status.assignmentRefresh, undefined);
+  await f.input("pending");
+  assert.equal((await check())?.requeueAfterMs, 60_000);
+  assert.ok(f.read(f.child).status.assignmentRefresh?.complete);
+  const root = f.read(f.root);
+  await f.resources.replace(root, root.spec, { ...root.status, move: { parentRef: resourceRef(f.other) } });
+  await check();
+  assert.equal(f.aide.topics.inputStore.get("pending")!.status.assess?.topic?.uid, f.other.metadata.uid);
 });
 
 test("Periodic direct reconciliation notices ancestor moves, including an A-B-A move between checks", async t => {

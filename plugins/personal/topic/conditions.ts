@@ -1,5 +1,5 @@
-import { isRootTopic, isRootTopicRef } from "./boundary.ts";
-import type { PluginContext, ResourceClient, Watch } from "@compforge/aide-plugin";
+import { isRootTopicRef } from "./boundary.ts";
+import type { ResourceClient, Watch } from "@compforge/aide-plugin";
 import { patchStatus } from "../status.ts";
 import { TOPIC_TYPE, type TopicResource, type TopicSpec, type TopicStatus } from "./model.ts";
 
@@ -26,21 +26,4 @@ export function activityWatch(): Watch {
         || a.metadata.deletionTimestamp !== b.metadata.deletionTimestamp ? parents(a, b) : [];
     },
   } };
-}
-
-export function registerTopicObservations(context: PluginContext) {
-  context.controllers.register({ name: "activity", resourceType: TOPIC_TYPE, maxConcurrency: 4, watches: [activityWatch()],
-    async reconcile(_execution, topic: TopicResource) {
-      if (isRootTopic(topic) || topic.metadata.deletionTimestamp) return;
-      let updated;
-      try { updated = await refreshTopicActivity(context.resources, topic); }
-      catch (error) {
-        if (/version conflict/.test(String(error))) return { requeueAfterMs: 1 };
-        throw error;
-      }
-      if (updated.metadata.resourceVersion !== topic.metadata.resourceVersion) context.logger.debug("Topic business activity updated", {
-        attributes: { topicUid: topic.metadata.uid, lastInputAt: updated.status.lastInputAt! },
-      });
-    },
-  });
 }

@@ -5,7 +5,7 @@ import { batchById, batchMembers } from "../batch/members.ts";
 import { BATCH_TYPE, batchFinished, type Batch } from "../batch/model.ts";
 import { reconcileInputRetention } from "./retention.ts";
 import { retryOnConflict, type PluginContext, type ResourceValidationContext, type Watch } from "@compforge/aide-plugin";
-import { INPUT_TYPE, deliveryFinished } from "./model.ts";
+import { INPUT_TYPE, deliveryFinished, isInternalInput } from "./model.ts";
 import { resourceRef, type Input } from "./state.ts";
 import { patchStatus } from "../status.ts";
 import { readProcessingOwner } from "../topic/scope.ts";
@@ -22,10 +22,15 @@ export async function assignInput(context: Pick<PluginContext, "resources" | "lo
     if (current.status.batchId || current.metadata.deletionTimestamp || !current.status.topic || !current.status.assess || current.status.assess.completedAt || current.status.assess.executionId) return;
     const root = await readProcessingOwner(context.resources, current.status.topic);
     if (!root || current.status.assess?.topic?.uid === root.metadata.uid) return;
-    await patchStatus(context.resources, current, { assess: { ...current.status.assess, topic: resourceRef(root) } });
+    // @rule Only a released, retryable business attempt can shed the previous owner's cooldown.
+    // @why A session can be bound before the Input reaches it. The execution receipt decides retryability.
+    // @case tests/input-assignment.test.ts
+    const previous = current.status.assess;
+    const restart = previous.retryable && !isInternalInput(current.spec);
+    await patchStatus(context.resources, current, { assess: { ...(restart ? {} : previous), topic: resourceRef(root) } });
     context.logger.info("Input processing assigned", { attributes: { inputId: current.metadata.name,
       topicUid: current.status.topic.uid, previousAssigneeUid: current.status.assess?.topic?.uid ?? null,
-      assigneeUid: root.metadata.uid, executionId: current.status.assess?.executionId ?? null } });
+      assigneeUid: root.metadata.uid, resetRetryDelay: !!restart } });
   });
 }
 
@@ -60,7 +65,9 @@ export async function reconcileBatchMember(context: Pick<PluginContext, "resourc
 export function registerInputs(context: PluginContext) {
   const changed: Watch = { resourceType: INPUT_TYPE, handler: { create: async () => [], delete: async () => [], update: async ({ oldObject, newObject }) => {
     const a = oldObject as Input, b = newObject as Input;
-    return a.status.topic?.uid !== b.status.topic?.uid || a.status.batchId !== b.status.batchId ||
+    // A move can finish while assignment repair still excludes a claimed Input.
+    const released = a.status.assess?.executionId && !b.status.assess?.executionId && b.status.assess?.retryable;
+    return released || a.status.topic?.uid !== b.status.topic?.uid || a.status.batchId !== b.status.batchId ||
       (gateDelegation(b)?.requestId && JSON.stringify(a.status.assess) !== JSON.stringify(b.status.assess)) || (!!a.status.assess?.topic && !b.status.assess?.topic)
       ? [{ name: b.metadata.name, namespace: b.metadata.namespace }] : [];
   } } };

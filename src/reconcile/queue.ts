@@ -6,7 +6,11 @@ import {
   sameReconcileScope,
 } from "./reconcile-scope.ts";
 
-interface QueuedReconcile {
+interface Admission {
+  priority?: "high";
+}
+
+interface QueuedReconcile extends Admission {
   key: ReconcileKey;
   completion: Promise<void>;
   resolve: () => void;
@@ -31,7 +35,9 @@ export interface DueQueueOptions {
 
 export class ReconcileCapacity {
   private active = 0;
-  private readonly waiting: Array<() => void> = [];
+  private readonly waiting = new Map<Admission, () => void>();
+  private readonly urgent = new Map<Admission, () => void>();
+  private urgentStreak = 0;
 
   constructor(private readonly limit: number) {
     if (!Number.isInteger(limit) || limit < 1) {
@@ -41,8 +47,9 @@ export class ReconcileCapacity {
 
   async run<T>(
     execute: (lease: ReconcileCapacityLease) => Promise<T>,
+    ticket: Admission = {},
   ): Promise<T> {
-    const admission = this.acquire();
+    const admission = this.acquire(ticket);
     if (admission) await admission;
     let held = true;
     let finished = false;
@@ -71,21 +78,36 @@ export class ReconcileCapacity {
     }
   }
 
-  private acquire(): Promise<void> | undefined {
+  promote(ticket: Admission): void {
+    ticket.priority = "high";
+    const resume = this.waiting.get(ticket);
+    if (resume) {
+      this.waiting.delete(ticket);
+      this.urgent.set(ticket, resume);
+    }
+  }
+
+  private acquire(ticket: Admission): Promise<void> | undefined {
     if (this.active < this.limit) {
       this.active += 1;
       return;
     }
-    return new Promise((resolve) => this.waiting.push(resolve));
+    const queue = ticket.priority === "high" ? this.urgent : this.waiting;
+    return new Promise((resolve) => queue.set(ticket, resolve));
   }
 
   private release(): void {
     this.active -= 1;
     if (this.active < this.limit) {
-      const next = this.waiting.shift();
+      // Bound overtaking when urgent traffic is continuous.
+      const high = this.urgent.size > 0 && (!this.waiting.size || this.urgentStreak < 8);
+      const queue = high ? this.urgent : this.waiting;
+      const next = queue.entries().next().value;
+      this.urgentStreak = high && this.waiting.size ? this.urgentStreak + 1 : 0;
       if (next) {
+        queue.delete(next[0]);
         this.active += 1;
-        next();
+        next[1]();
       }
     }
   }
@@ -116,14 +138,14 @@ export function reconcileKeyId(key: ReconcileKey): string {
   ]);
 }
 
-function queuedReconcile(key: ReconcileKey): QueuedReconcile {
+function queuedReconcile({ priority, ...key }: ReconcileKey): QueuedReconcile {
   let resolve!: () => void;
   let reject!: (error: unknown) => void;
   const completion = new Promise<void>((onResolve, onReject) => {
     resolve = onResolve;
     reject = onReject;
   });
-  return { key, completion, resolve, reject };
+  return { key, priority, completion, resolve, reject };
 }
 
 function timestamp(now: () => Date, label: string): number {
@@ -135,6 +157,9 @@ function timestamp(now: () => Date, label: string): number {
 /**
  * Controller 进程内 workqueue。语义对齐 controller-runtime/client-go：
  * pending key 去重；运行期间的新触发只保留一次 dirty follow-up。
+ * @spec A Watch can promote a waiting key in place. Admission consumes priority before execution, including retries.
+ * @link docs/plugin/README.md#resource-与协调
+ * @case tests/reconcile-capacity.test.ts
  */
 export class ReconcileQueue {
   private readonly pending = new Map<string, QueuedReconcile>();
@@ -161,7 +186,10 @@ export class ReconcileQueue {
     }
     const id = reconcileKeyId(key);
     const existing = this.pending.get(id);
-    if (existing) return existing.completion;
+    if (existing) {
+      if (key.priority === "high") this.capacity.promote(existing);
+      return existing.completion;
+    }
 
     const item = queuedReconcile(key);
     this.pending.set(id, item);
@@ -201,7 +229,7 @@ export class ReconcileQueue {
         this.running.add(id);
         admitted = true;
         await this.execute(item.key, lease);
-      });
+      }, item);
       if (!admitted) return;
       item.resolve();
     } catch (error) {

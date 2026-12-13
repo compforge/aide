@@ -13,13 +13,16 @@ import { notePressureWatch } from "../note/reconcile.ts";
 import { digest } from "../identity.ts";
 import { chiefWorkload } from "../topic/workload.ts";
 import { tryCreateMaintenanceInput } from "./input.ts";
-import { isResourceVersionConflict, type PluginContext } from "@compforge/aide-plugin";
+import { isResourceVersionConflict, type PluginContext, type ReconcileContext } from "@compforge/aide-plugin";
 import { batchWatch, reconcileBatches } from "../batch/reconcile.ts";
 import { prepareInputs } from "./batching.ts";
 import { assignmentWatch, resourceRef } from "../input/state.ts";
 import { dueNotePressure, refreshNotePressure } from "../note/pressure.ts";
 import { commitStatus } from "../status.ts";
-import { isRootTopic, isDomainTopic } from "../topic/boundary.ts";
+import { needsAssignmentRefresh, reconcileAssignments } from "../topic/assignment.ts";
+import { activityWatch, refreshTopicActivity } from "../topic/conditions.ts";
+import { submitTopicPending } from "./delivery.ts";
+import { isRootTopic, isDomainTopic, isProcessingRoot } from "../topic/boundary.ts";
 import { topicPolicy, type TopicPolicy } from "../topic/config.ts";
 import { domainChangeCandidate, maintenanceAgenda, observeCapacity, organizationCandidate } from "./maintenance.ts";
 import type { ReviewPreparation } from "./review.ts";
@@ -36,11 +39,13 @@ function maintenanceInstructions(plan: ReviewPreparation, maxChars: number): str
 }
 
 /** Rules describe the demand and its age. Only the winning rule reserves its materials. */
-export async function listInternalCandidates(context: PluginContext, initial: TopicResource, policy: TopicPolicy, hasReady: boolean) {
+export async function listInternalCandidates(context: PluginContext, initial: TopicResource, policy: TopicPolicy, readyAttention?: InputAttention) {
   let next = policy.trigger.intervalSeconds * 1000;
   const schedule = idleReviewSchedule(initial, policy.review);
   const topic = Object.keys(schedule.patch).length ? await context.resources.patchStatus(initial, schedule.patch) : initial;
   const candidates: InternalCandidate[] = [];
+  // Preserve the arrival's review reset. Maintenance can reach High, so Immediate needs no tree scan.
+  if (readyAttention === InputAttention.Immediate) return { candidates, requeueAfterMs: next };
   const now = Date.now();
   const topics = await readProcessingScope(context.resources, resourceRef(topic));
   candidates.push(...await summaryDemands(context, topic, topics));
@@ -60,7 +65,7 @@ export async function listInternalCandidates(context: PluginContext, initial: To
     const candidate = await organizationCandidate(context, member, policy);
     if (candidate) candidates.push(candidate);
   }
-  if (!hasReady) candidates.push(...await distributionCandidates(context, topics, policy));
+  if (!readyAttention) candidates.push(...await distributionCandidates(context, topics, policy));
   const due = topicReview(topic.spec.review).enabled && Date.parse(schedule.dueAt) <= Date.now();
   const notePressure = await dueNotePressure(context.resources, topic, Date.now(), Math.max(1, Math.min(8, Math.floor((policy.contextChars - 3000) / 600))));
   const work = chiefWorkload(topic);
@@ -78,7 +83,7 @@ export async function listInternalCandidates(context: PluginContext, initial: To
     candidates.push({ attention, createdAt, dispatch: () => tryCreateMaintenanceInput(context, topic, observed, agenda, "aide:curate",
       notePressure.length ? "note_pressure" : countDue ? "workload" : "idle",
       { plan, instructions: maintenanceInstructions(plan, policy.maxChars), cooldownSeconds: policy.capacityCooldownSeconds }, policy, fingerprint, attention) });
-  } else if (due && !candidates.length && !hasReady) {
+  } else if (due && !candidates.length && !readyAttention) {
     const patch = { reviewCheckedAt: new Date().toISOString(), idleReviewReset: null,
       idleReviewCount: policy.review.backoff ? Math.min(Number.MAX_SAFE_INTEGER, schedule.count + 1) : 0 };
     try { await commitStatus(context.resources, [{ operation: "patchStatus", resource: topic, patch }]); }
@@ -111,9 +116,45 @@ export async function prepareSecretary(context: PluginContext, topic: TopicResou
   await reconcileBatches(context, topic);
 }
 
+/**
+ * @spec Deliver to a live Chief before any tree walk or repair page. Only the agent controller owns session lifecycle.
+ * @rule An accepted notification or admission race gets a short retry. Rejection waits for new facts or the next regular check.
+ * @link docs/personal/secretary.md#reconciler
+ * @case tests/input-admission.test.ts
+ * @case tests/topic-loop.test.ts
+ */
+export async function reconcileSecretary(context: PluginContext, execution: ReconcileContext, initial: Readonly<TopicResource>,
+  policy = topicPolicy(context.instance.config.topic)) {
+  if (initial.metadata.deletionTimestamp) return;
+  if (initial.status.execution && isProcessingRoot(initial)) {
+    const delivery = await submitTopicPending(context, execution, initial);
+    if (delivery) return delivery;
+  }
+  try {
+    const topic = isRootTopic(initial) ? initial : await refreshTopicActivity(context.resources, initial);
+    if (topic.metadata.resourceVersion !== initial.metadata.resourceVersion) context.logger.debug?.("Topic business activity updated", {
+      attributes: { topicUid: topic.metadata.uid, lastInputAt: topic.status.lastInputAt! },
+    });
+    const prepared = await prepareSecretary(context, topic, policy);
+    const interval = policy.trigger.intervalSeconds * 1000;
+    const pending = await needsAssignmentRefresh(context, topic);
+    if (pending) {
+      const latest = await context.resources.get<TopicResource["spec"], TopicResource["status"]>(resourceRef(topic));
+      if (!latest || latest.metadata.deletionTimestamp) return;
+      if (await reconcileAssignments(context, latest)) return { requeueAfterMs: 1 };
+    }
+    // Idle descendants still repair missed events, without polling every trigger interval.
+    const repair = pending || isProcessingRoot(topic) ? interval : Math.max(interval, 600_000);
+    return { requeueAfterMs: Math.min(prepared?.requeueAfterMs ?? Infinity, repair) };
+  } catch (error) {
+    if (isResourceVersionConflict(error)) return { requeueAfterMs: 1 };
+    throw error;
+  }
+}
+
 export function registerSecretary(context: PluginContext): void {
   const policy = topicPolicy(context.instance.config.topic);
   context.controllers.register({ name: "secretary", resourceType: TOPIC_TYPE, maxConcurrency: 4,
-    watches: [batchWatch(), notePressureWatch(context), topicWatch(context), materialWatch(), assignmentWatch("assess", "Topic")],
-    reconcile: (_execution, topic: Readonly<TopicResource>) => prepareSecretary(context, topic, policy) });
+    watches: [batchWatch(), notePressureWatch(context), topicWatch(context), activityWatch(), materialWatch(), assignmentWatch("assess", "Topic")],
+    reconcile: (execution, topic: Readonly<TopicResource>) => reconcileSecretary(context, execution, topic, policy) });
 }

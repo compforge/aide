@@ -9,6 +9,8 @@ export interface ReconcileScope {
 }
 
 export interface ReconcileKey extends ReconcileScope {
+  /** Transient Watch hint, consumed before execution or scheduling a retry. */
+  readonly priority?: "high";
   readonly resourceId: string;
 }
 

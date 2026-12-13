@@ -7,7 +7,6 @@ import { registerRepositorySources } from "./source/repository/observe.ts";
 import { registerPullRequestSources } from "./source/pull-request/observe.ts";
 import { registerWeave } from "./weave/reconcile.ts";
 import type { PluginPackage } from "@compforge/aide-plugin";
-import { registerTopicObservations } from "./topic/conditions.ts";
 import { registerChief } from "./chief/reconcile.ts";
 import { registerSecretary } from "./secretary/reconcile.ts";
 import { registerRoute } from "./route/reconcile.ts";
@@ -27,7 +26,6 @@ const plugin: PluginPackage = {
     registerWeave(context);
     registerRoute(context);
     registerInputs(context);
-    registerTopicObservations(context);
     registerChief(context);
     registerSecretary(context);
     registerOngoingCleanup(context);

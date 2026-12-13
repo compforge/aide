@@ -58,7 +58,7 @@ Chief 按 `plugins.personal.topic.idleMs` 释放静默的原生会话，保留 T
 
 ### 与 Reconciler 的协作
 
-Route 确定归属。接收 Controller 刷新材料归属，agent Controller 按接活 Topic 串行选单并运行会话。Chief 按需维护 Note、Work 或创建 Output。
+Route 确定归属。Secretary 修复分派，优先通知运行中的 Chief。Chief 的 `agent` Controller 按接活 Topic 串行运行，空闲时调用 Secretary 选单，负责会话接纳、恢复和释放。Chief 按需维护 Note、Work 或创建 Output。
 
 所有 Topic 共用 Chief 配置。Chief 的 Host session 工厂根据调用 scope 的 ResourceRef 校验 Topic UID，装配限定该会话范围的 WorkService 与工具。工具每次执行都重新确认当前 execution，不捕获过期 verbs。
 

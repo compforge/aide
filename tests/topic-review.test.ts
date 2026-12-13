@@ -24,7 +24,8 @@ import { topicReview } from "../plugins/personal/topic/review.ts";
 import { TOPIC_TYPE, type TopicSpec, type TopicStatus } from "../plugins/personal/topic/model.ts";
 import { reconcileAssignments } from "../plugins/personal/topic/assignment.ts";
 import { selectChiefIntake } from "../plugins/personal/secretary/intake.ts";
-import { reconcileChief, reconcileChiefIntake } from "../plugins/personal/chief/reconcile.ts";
+import { reconcileSecretary } from "../plugins/personal/secretary/reconcile.ts";
+import { reconcileChief } from "../plugins/personal/chief/reconcile.ts";
 import { INPUT_TYPE, InputAttention, type InputSpec, type InputStatus } from "../plugins/personal/input/model.ts";
 import { finalizeExecution } from "../plugins/personal/execution/loop.ts";
 import { topicPolicy, TopicReviewPolicySchema, type TopicPolicy } from "../plugins/personal/topic/config.ts";
@@ -107,6 +108,9 @@ test("Topic owns independent trigger and review policies; Harness and misplaced 
 
 test("Empty due checks back off without Inputs or inference; fixed wakeups do not advance the count", async t => {
   const f = await fixture(t);
+  // Keep the independent quarter-hour Gate summary deadline outside the 17s wakeup under test.
+  const summaryInterval = 15 * 60_000;
+  if (summaryInterval - Date.now() % summaryInterval < 20_000) f.advance(-30_000);
   const review = TopicReviewPolicySchema.parse({ idleSeconds: 15, backoff: { factor: 2, maxIdleSeconds: 120 } });
   for (const [count, delay] of [[1, 30_000], [2, 60_000], [3, 120_000], [4, 120_000]]) {
     await f.due();
@@ -422,7 +426,7 @@ test("Immediate business steers a running organization pass", async t => {
   f.hooks.beforeAssess = async () => {
     await f.input("arrival", InputAttention.Immediate);
     await reconcileAssignments(f.context, f.read());
-    await reconcileChiefIntake(f.context, { verbs: { async action(name: string, args: unknown) {
+    await reconcileSecretary(f.context, { verbs: { async action(name: string, args: unknown) {
       requests.push({ name, args }); return { state: "success", value: { accepted: true } };
     } } } as unknown as ReconcileContext, f.read());
   };

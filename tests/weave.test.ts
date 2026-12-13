@@ -16,7 +16,7 @@ import { notes } from "../plugins/personal/note/query.ts";
 import { contentVersion } from "../plugins/personal/context-write.ts";
 import { continueTopicSession, deliverInput } from "./input-state-fixture.ts";
 import { runInput } from "../plugins/personal/execution/loop.ts";
-import { preparedInputs as nextInputs } from "../plugins/personal/chief/queue.ts";
+import { preparedInputs as nextInputs } from "../plugins/personal/secretary/queue.ts";
 import { INPUT_TYPE, InputAttention } from "../plugins/personal/input/model.ts";
 import { registerWeave } from "../plugins/personal/weave/reconcile.ts";
 import { candidatePage, candidateVersion, lastPlacementReview, placementCandidate, placementReviewDueAt, selectPlacement } from "../plugins/personal/weave/candidates.ts";

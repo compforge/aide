@@ -226,7 +226,7 @@ test("Maintenance counts direct ownership and Route includes bounded activity fr
 
 test("Maintenance agenda survives persistence for unnamed Topics and business Inputs precede queued reviews", async t => {
   const { createMaintenanceInput } = await import("../plugins/personal/secretary/input.ts");
-  const { preparedInputs: nextInputs } = await import("../plugins/personal/chief/queue.ts");
+  const { preparedInputs: nextInputs } = await import("../plugins/personal/secretary/queue.ts");
   const f = await fixture(t);
   await f.input("one"); await f.input("two");
   await f.resources.patchStatus(f.root(), { execution: null, idleSince: "2000-01-01T00:00:00.000Z" });
@@ -372,7 +372,7 @@ test("Curate files a placement finding once and the destination Chief resumes th
   const request = await submit();
   assert.ok(request);
   assert.deepEqual(await submit(), request);
-  const agenda = await listInternalCandidates(context, f.root(), topicPolicy(), false);
+  const agenda = await listInternalCandidates(context, f.root(), topicPolicy());
   assert.deepEqual(read().status.move, misplaced.status.move);
   assert.equal(agenda.candidates.length, 0);
   const destination = await f.aide.topics.ensure("Library");

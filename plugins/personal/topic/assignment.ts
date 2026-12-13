@@ -8,6 +8,14 @@ import { patchStatus } from "../status.ts";
 import type { TopicResource } from "./model.ts";
 
 const batchSize = 40;
+
+/** A change of ancestry can only invalidate unclaimed, directly attached Inputs. */
+export async function needsAssignmentRefresh(context: PluginContext, topic: TopicResource) {
+  if (topic.status.assignmentRefresh?.complete === false) return true;
+  const pending = await context.resources.page<InputSpec, InputStatus>(INPUT_TYPE, {
+    namespace: topic.metadata.namespace, matchIndex: { name: "assignmentPending", value: topic.metadata.uid }, limit: 1 });
+  return pending.items.length > 0;
+}
 /** Include each ancestor attachment date so A→B→A between checks still invalidates the cache. */
 async function assignmentScope(context: PluginContext, topic: TopicResource) {
   const path: Array<[string, string | undefined]> = [], seen = new Set<string>();

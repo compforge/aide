@@ -164,8 +164,8 @@ export class Personal {
   async submitTopic(scope: ExecutionScope, raw: unknown) {
     const args = z.object({ inputId: z.string().min(1), inputIds: z.array(z.string().min(1)).min(1).max(10).optional(), operation: z.enum(["steer", "followUp"]) }).strict().parse(raw);
     const ref = scope.resourceRef;
-    if (scope.pluginInstanceId !== "personal" || !ref?.uid || ref.kind !== "Topic" || scope.controllerName)
-      throw new Error("submit_topic requires the owning Topic intake Reconcile");
+    if (scope.pluginInstanceId !== "personal" || !ref?.uid || ref.kind !== "Topic" || scope.controllerName !== "secretary")
+      throw new Error("submit_topic requires the owning Topic Secretary Reconcile");
     const resources = this.plugins.resourceClient("personal");
     for (let n = 0; ; n++) {
       const topic = await resources.get<TopicSpec, TopicStatus>(ref);

@@ -24,11 +24,8 @@ export async function reconcileBatches(context: Pick<PluginContext, "resources" 
   }
 }
 /** Both Topic controllers observe Batch changes; status-only readiness must wake intake and Chief. */
-export function batchWatch(intake = false): Watch {
+export function batchWatch(): Watch {
   const requests = (batch: Batch) => [{ name: batch.spec.topic.name, namespace: batch.spec.topic.namespace }];
   return { resourceType: BATCH_TYPE, handler: { create: async ({ object }) => requests(object as Batch),
-    delete: async ({ object }) => requests(object as Batch), update: async ({ oldObject, newObject }) => {
-      const a = oldObject as Batch, b = newObject as Batch;
-      return intake && a.status.phase === "running" && b.status.phase === "ready" ? [] : requests(b);
-    } } };
+    delete: async ({ object }) => requests(object as Batch), update: async ({ newObject }) => requests(newObject as Batch) } };
 }

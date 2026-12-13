@@ -277,7 +277,7 @@ test("Channel promotion preserves fixed Batch membership without granting steer"
   await prepareInputs(f.context, f.root(), f.policy);
   await f.resources.patchStatus(f.root(), { execution: { id: "busy", startedAt: new Date().toISOString() } });
   const calls: { operation: string; batchId?: string }[] = [];
-  const { submitTopicPending: submitPending } = await import("../plugins/personal/chief/intake.ts");
+  const { submitTopicPending: submitPending } = await import("../plugins/personal/secretary/delivery.ts");
   await submitPending(f.context, { verbs: { action: async (_: string, args: { operation: string; batchId?: string }) => {
     calls.push(args); return { state: "success", value: { accepted: true } };
   } } } as unknown as import("@compforge/aide-plugin").ReconcileContext, f.root());
