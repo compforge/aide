@@ -124,6 +124,19 @@ function overview(data: UsageReport) {
   }
   report.append(totals, trend(data), heading("角色用量"), roleTable(data));
 }
+function weaveResult(decisions: UsageReport["sessions"][number]["weaveDecisions"]) {
+  if (!decisions?.length) return "暂无决定记录";
+  const list = element("ul", undefined, "weave-decisions");
+  const topicLink = (topic: { id: string; name: string }) => link(topic.name, "/?" + new URLSearchParams({ topic: topic.id }));
+  for (const decision of decisions) {
+    const item = element("li");
+    if (decision.action === "dissolve") item.append("撤销分组 ", decision.topic.name);
+    else if (decision.action === "keep") item.append(topicLink(decision.topic), " · 保留当前挂靠");
+    else item.append(topicLink(decision.topic), " · 挂到 ", topicLink(decision.parent), " 下");
+    list.append(item);
+  }
+  return list;
+}
 function roles(data: UsageReport) {
   const selected = data.roles.find(r => r.role === role);
   if (!selected) {
@@ -144,10 +157,12 @@ function roles(data: UsageReport) {
     report.append(element("p", "所选范围内没有观测到 Session。"));
     return;
   }
-  report.append(table(["Session", "调用", "Tokens"], data.sessions.map(s => {
+  const showDecisions = selected.role === "weave";
+  const sessionColumns = ["Session", ...(showDecisions ? ["复核结果"] : []), "调用", "Tokens"];
+  report.append(table(sessionColumns, data.sessions.map(s => {
     const anchor = link(s.id, "#calls");
     anchor.onclick = e => { e.preventDefault(); void calls(s); };
-    return [anchor, number(s.calls), number(s.total)];
+    return [anchor, ...(showDecisions ? [weaveResult(s.weaveDecisions)] : []), number(s.calls), number(s.total)];
   })));
 }
 function models(data: UsageReport) {

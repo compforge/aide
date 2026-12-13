@@ -774,7 +774,7 @@ test("a placement decision leaves the shared discussion and current edge age int
   appendComment(f.aide.topics.resources, resourceRef(topic), "one", { author: { kind: "person" }, text: "First finding", purpose: "move" }, at);
   assert.equal(candidateVersion(f.refresh(topic)), candidateVersion(topic));
   const keep = () => keepDomain(f.aide.topics.resources, () => owner, topic.metadata.uid, candidateVersion(topic), "The present domain owns this work");
-  keep();
+  assert.deepEqual(keep().decisions, [{ action: "keep", topic: { id: "candidate", name: topic.spec.name ?? "candidate" } }]);
   keep();
   const fresh = f.refresh(topic);
   const comments = commentsFor(f.aide.topics.resources, topic.metadata.uid);
@@ -954,7 +954,9 @@ test("Weave hands a deep branch to a domain and both Chiefs organize their own t
   }, 4000);
   await assert.rejects(transfer(match), /domain directly under Gate/);
   await assert.rejects(transfer(a), /Chief Organize/);
-  await transfer(b);
+  const result = await transfer(b);
+  assert.deepEqual(result.decisions, [{ action: "move", topic: { id: "loans", name: "Book loans" },
+    parent: { id: "b", name: b.spec.name ?? "b" } }]);
   assert.equal(f.refresh(branch).status.move?.parentRef.uid, b.metadata.uid);
   assert.equal(f.refresh(branch).status.move?.reason, "Borrowing rules belong with library services");
   const next = async (domain: TopicResource) => (await selectChiefIntake(f.context, f.refresh(domain))).intake?.inputs[0];
@@ -1037,7 +1039,8 @@ test("Weave dissolves a reviewed domain only after current Chief release, retain
   await patchSummary(f.resources, f.refresh(group), { summary: "A changed finding" });
   await assert.rejects(dissolve(), /release current/);
   await release();
-  await dissolve();
+  const dissolved = await dissolve();
+  assert.deepEqual(dissolved.details.weaveDecisions?.map(decision => decision.action), ["dissolve", "move"]);
   assert.equal(store.topics.resource(group.spec.id), undefined);
   assert.ok(isDomainTopic(f.refresh(a)));
   assert.equal(f.refresh(nested).status.move!.parentRef.uid, a.metadata.uid);

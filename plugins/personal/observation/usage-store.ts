@@ -1,6 +1,7 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { chmodSync } from "node:fs";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { WeaveDecisionsSchema, type WeaveDecision } from "../weave/model.ts";
 import type { UsageFilter } from "./usage.ts";
 
 export const usageRoles = ["gate", "route", "chief", "weave", "task", "routine"] as const;
@@ -52,6 +53,10 @@ export class UsageStore {
       CREATE INDEX IF NOT EXISTS calls_session_at ON calls(session, at DESC, id);
       CREATE TABLE IF NOT EXISTS routed_inputs (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS routed_inputs_at ON routed_inputs(at);
+      CREATE TABLE IF NOT EXISTS weave_decisions (
+        session TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, decisions TEXT NOT NULL,
+        PRIMARY KEY (session, id)
+      );
     `);
   }
   close() { this.db.close(); }
@@ -66,6 +71,11 @@ export class UsageStore {
       if (message.role === "assistant") {
         this.insert(session, role, { id: entry.id, at, provider: message.provider, model: message.responseModel ?? message.model,
           origin: role === "chief" ? origin ?? "unknown" : undefined, tokens: reportedTokens(message.usage) });
+      } else if (role === "weave" && message.role === "toolResult" && !message.isError) {
+        const details = message.details as { weaveDecisions?: unknown } | undefined;
+        const receipt = WeaveDecisionsSchema.safeParse(details?.weaveDecisions);
+        if (receipt.success && receipt.data.length)
+          this.db.prepare("INSERT OR IGNORE INTO weave_decisions VALUES (?, ?, ?, ?)").run(session, entry.id, at, JSON.stringify(receipt.data));
       } else if (role === "route" && message.role === "toolResult" && message.toolName === "route_input" && !message.isError) {
         const result = message.content.find(part => part.type === "text");
         if (!result) return;
@@ -112,6 +122,23 @@ export class UsageStore {
     const rows = this.db.prepare("SELECT * FROM calls WHERE " + sql + " ORDER BY at DESC, id LIMIT ? OFFSET ?")
       .all(...params, pageSize, (page - 1) * pageSize) as unknown as UsageRow[];
     return { items: rows.map(usageCall), total, pageSize };
+  }
+  /** @spec Show decisions recorded by successful Weave tools for the same native session.
+   * @link docs/observation.md#agent-usage
+   * @case tests/agent-usage.test.ts
+   */
+  weaveDecisions(sessions: readonly string[]) {
+    const decisions = new Map<string, WeaveDecision[]>();
+    if (!sessions.length || !this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='weave_decisions'").get()) return decisions;
+    const params = sessions.map(() => "?").join(", ");
+    const rows = this.db.prepare(`SELECT session, decisions FROM weave_decisions WHERE session IN (${params}) ORDER BY at, id`)
+      .iterate(...sessions) as Iterable<{ session: string; decisions: string }>;
+    for (const row of rows) {
+      const items = decisions.get(row.session) ?? [];
+      items.push(...JSON.parse(row.decisions) as WeaveDecision[]);
+      decisions.set(row.session, items);
+    }
+    return decisions;
   }
   routedInputs(since: number, until: number) {
     return Number(this.db.prepare("SELECT count(*) AS n FROM routed_inputs WHERE at BETWEEN ? AND ?").get(since, until)!.n);

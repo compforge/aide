@@ -38,8 +38,20 @@ test("Usage HTTP serves the role dashboard, scoped SessionView and per-call deta
   native.appendUsage("cache_warm","test","route-model",{...usage,input:1,output:0,cacheRead:4,totalTokens:5});
   native.appendMessage({role:"toolResult",toolName:"route_input",toolCallId:"route",isError:false,
     content:[{type:"text",text:'{"routed":"input-1"}'}],timestamp:Date.now()});
-  writer.close();
-  const usageStore = new UsageStore(dbPath);
+  const weave = observeEntries(SessionManager.inMemory(dir), "weave:uid", writer.record.bind(writer));
+  weave.appendMessage({ role: "assistant", provider: "test", api: "openai-completions", model: "weave-model",
+    content: [{ type: "text", text: "weave fixture" }], usage, stopReason: "stop", timestamp: Date.now() });
+  const move = { action: "move", topic: { id: "loans", name: "Reader loans" }, parent: { id: "library", name: "Library" } };
+  const keep = { action: "keep", topic: { id: "events", name: "Events" } };
+  const receipt = (toolName: string, decision: typeof move | typeof keep, isError = false) => weave.appendMessage({
+    role: "toolResult", toolName, toolCallId: toolName, isError, content: [],
+    details: { weaveDecisions: [decision] }, timestamp: Date.now(),
+  });
+  const moveId = receipt("group_topics", move);
+  writer.record("weave:uid", weave.getSessionId(), weave.getEntry(moveId)!);
+  receipt("keep_domain", keep);
+  receipt("group_topics", { ...move, topic: { id: "failed", name: "Failed move" } }, true);
+  const usageStore = new UsageStore(dbPath, true);
   const log = pino({level:"silent"});
   const obs = new PiObservations(dir,ObservationConfigSchema.parse({}),log);
   const aide = new Aide(dir,{...fakeOptions({ execute: async () => "done" },dir),usageStore,
@@ -52,13 +64,16 @@ test("Usage HTTP serves the role dashboard, scoped SessionView and per-call deta
     await new Promise<void>(done => server.close(() => done()));
     await aide.close();
     usageStore.close();
+    writer.close();
     rmSync(dir,{ recursive:true,force:true });
   });
   const address = server.address();
   assert.ok(address && typeof address !== "string");
   const get = (path: string) => fetch("http://127.0.0.1:"+address.port+path);
   for (const asset of ["/usage","/usage.css","/usage.js"]) assert.equal((await get(asset)).status,200);
-  const report = await (await get("/usage/report?window=7d&role=route")).json();
+  const response = await get("/usage/report?window=7d&role=route");
+  assert.equal(response.status, 200, await response.clone().text());
+  const report = await response.json();
   assert.deepEqual(report.roles.map((entry: { role: string }) => entry.role).sort(), ["chief", "route", "routine", "task", "weave"]);
   assert.equal(report.routeInputs, 1);
   assert.equal(report.minutes.reduce((sum: number, m: {tokens: number}) => sum + m.tokens, 0), 15);
@@ -72,6 +87,11 @@ test("Usage HTTP serves the role dashboard, scoped SessionView and per-call deta
   assert.match(await (await get("/usage/session"+query)).text(),/route fixture/);
   assert.equal((await get("/usage/session?id=session-1&role=gate")).status,404);
   renameSync(sessions, join(dir,"archived-sessions"));
+  const weaveReport = await (await get("/usage/report?role=weave")).json();
+  assert.equal(weaveReport.sessions.length, 1);
+  assert.equal(weaveReport.sessions[0].id, weave.getSessionId());
+  assert.equal(weaveReport.sessions[0].calls, 1);
+  assert.deepEqual(weaveReport.sessions[0].weaveDecisions.toSorted((a: { action: string }, b: { action: string }) => a.action.localeCompare(b.action)), [keep, move]);
   assert.deepEqual((await (await get("/usage/report?window=7d&role=route")).json()).roles, report.roles);
   assert.equal((await (await get("/usage/calls"+query)).json()).total,2);
   assert.equal((await get("/usage/report?window=30d")).status,400);

@@ -566,6 +566,10 @@ test("Replay SDK groups roots and routes subsequent source input to the new root
     if (!activation) throw new Error("No replay Input activation");
     return { text: "Received." };
   });
+  const { UsageStore } = await import("../plugins/personal/observation/usage-store.ts");
+  const { usageReport } = await import("../plugins/personal/observation/usage.ts");
+  const usageStore = new UsageStore(join(fixture.config.cwd, "weave-usage.sqlite"));
+  t.after(() => usageStore.close());
   const directory = join(fixture.config.cwd, "replay-sdk"); mkdirSync(directory); mkdirSync(join(directory, "workspace"));
   const start = "2026-10-19T00:00:00.000Z", end = "2026-10-19T01:00:00.000Z";
   await replay({ version: 1, collectedAt: end, start, end, identity: { accountId: "cli_test", userId: "ou_me" }, meIds: ["ou_me"],
@@ -576,7 +580,8 @@ test("Replay SDK groups roots and routes subsequent source input to the new root
       ...["direct", "group", "sent"].map(operation => ({ operation: operation as "direct" | "group" | "sent", key: "", start, end, complete: true, pages: 1 })),
       ...["oc_a", "oc_b"].map(key => ({ operation: "history" as const, key, start: "2026-10-18T23:55:00.000Z", end, complete: true, pages: 1 })),
     ],
-  }, { directory, weave: true, maxDomains: 1, batchSize: 1, timeoutMs: 180_000, revision: "fixture", datasetHash: "fixture", model: fixture.config.config }, replayClock());
+  }, { directory, weave: true, maxDomains: 1, batchSize: 1, timeoutMs: 180_000, revision: "fixture", datasetHash: "fixture",
+    model: { ...fixture.config.config, observeEntry: usageStore.record.bind(usageStore) } }, replayClock());
   const result = JSON.parse(readFileSync(join(directory, "result.json"), "utf8"));
   const subjects = result.topics.filter((topic: import("../plugins/personal/topic/model.ts").TopicSpec) => !topic.default);
   assert.equal(subjects.length, 3);
@@ -585,6 +590,12 @@ test("Replay SDK groups roots and routes subsequent source input to the new root
   assert.notEqual(later.status.route.result.topics[0].uid, root.uid);
   assert.equal(later.status.assess.topic.uid, root.uid);
   assert.ok(result.usage.chief.calls > 0); assert.ok(result.usage.weave.calls > 0);
+  const sessions = usageReport(usageStore, { window: "24h", role: "weave" }).sessions;
+  const moves = sessions.flatMap(session => session.weaveDecisions ?? []).filter(decision => decision.action === "move");
+  assert.equal(moves.length, 2);
+  assert.ok(moves.every(decision => decision.parent.id === root.id && decision.parent.name === "Related fixture evidence"));
+  assert.deepEqual(moves.map(decision => decision.topic.id).sort(), subjects.filter((subject: { id: string }) => subject.id !== root.id)
+    .map((subject: { id: string }) => subject.id).sort());
   assert.equal(result.protocolFixture, false);
   assert.equal(result.state, "completed");
 });

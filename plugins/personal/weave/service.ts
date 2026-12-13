@@ -8,7 +8,7 @@ import type { ResourceClient } from "@compforge/aide-plugin";
 import { TOPIC_TYPE, type TopicResource, type TopicSpec, type TopicStatus } from "../topic/model.ts";
 import { resourceRef } from "../input/state.ts";
 import { candidateVersion } from "./candidates.ts";
-import { GroupSchema, type WeaveResource } from "./model.ts";
+import { decisionTopic, GroupSchema, type WeaveDecision, type WeaveResource } from "./model.ts";
 
 /**
  * @spec Weave can compare any branch but hands it to a domain directly. Chief Organize chooses its position inside the domain.
@@ -49,7 +49,11 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
   const parent = await commitTopicGroup(resources, selection, { actorUid: weave.metadata.uid,
     fence: { operation: "patchStatus", resource: weave, patch: {} },
     summary: group.parent === undefined ? { maxChars, text: group.summary!, people: group.people } : undefined });
-  return { parentUid: parent.metadata.uid, childUids: children.map(t => t.metadata.uid), state: "grouped" };
+  const moved = new Set(changes.map(t => t.metadata.uid));
+  const decisions = children.map((topic): WeaveDecision => moved.has(topic.metadata.uid)
+    ? { action: "move", topic: decisionTopic(topic), parent: decisionTopic(parent) }
+    : { action: "keep", topic: decisionTopic(topic) });
+  return { parentUid: parent.metadata.uid, childUids: children.map(t => t.metadata.uid), state: "grouped", decisions };
 }
 
 /** @spec A keep decision acknowledges only the candidate snapshot actually considered.
@@ -71,6 +75,6 @@ export function keepDomain(resources: PluginResourceStore, active: () => WeaveRe
       author: { kind: "agent", role: weave.kind, uid: weave.metadata.uid, executionId },
       purpose: "move", targetVersion: version, text: reason ?? "复核后保留当前挂靠。",
     }, at);
-    return { uid, version, at };
+    return { uid, version, at, decisions: [{ action: "keep", topic: decisionTopic(topic) }] satisfies WeaveDecision[] };
   });
 }
