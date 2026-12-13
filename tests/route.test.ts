@@ -139,7 +139,7 @@ test("A split source routes across domains, protects its primary and returns to 
   const args = { uid: primary.metadata.uid, version: understandingVersion(actor), name: "Periodicals", reason: "Distinct lending rules" };
   await assert.rejects(splitTopic(resources, actor, { ...args, version: "stale" }), /understanding changed/);
   const splits = await Promise.allSettled([splitTopic(resources, actor, args), splitTopic(resources, actor, args)]);
-  const created = splits.flatMap(s => s.status === "fulfilled" ? [s.value] : []);
+  const created = splits.flatMap(s => s.status === "fulfilled" ? [s.value.topic] : []);
   assert.equal(created.length, 1, "concurrent requests cannot create duplicate siblings");
   assert.equal(aide.topics.byKey(key)!.status.weaveRevision, actor.status.weaveRevision, "local splits do not request a domain handoff");
   const child = created[0]!;

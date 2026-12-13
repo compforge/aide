@@ -15,12 +15,9 @@ tr:last-child td { border-bottom: 0 }
 .changes th, .changes td { text-align: left; vertical-align: top }
 .change-topics { margin: 0; padding: 0; list-style: none; white-space: normal; min-width: 14rem; overflow-wrap: anywhere }
 .change-topics li + li { margin-top: 5px }
-.changes + button { margin-top: 12px }
-#calls, #report .detail-tabs { scroll-margin-top: 100px }
-#report .totals { scroll-margin-top: 165px }
+#calls { scroll-margin-top: 100px }
 @media (max-width: 600px) {
-  #report .detail-tabs { scroll-margin-top: 150px }
-  #report .totals { scroll-margin-top: 215px }
+  #calls { scroll-margin-top: 150px }
 }
 td a, #calls a { color: #305b43 }
 #calls button { margin: 8px 6px 0 0 }

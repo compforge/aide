@@ -1,11 +1,13 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { chmodSync } from "node:fs";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import { WeaveDecisionsSchema, type WeaveDecision } from "../weave/model.ts";
+import { TopicDecisionsSchema, type TopicDecision } from "../topic/organization.ts";
 import type { UsageFilter } from "./usage.ts";
 
 export const usageRoles = ["gate", "route", "chief", "weave", "task", "routine"] as const;
 export type UsageRole = typeof usageRoles[number];
+const decisionTables = { weave: "weave_decisions", chief: "chief_topic_decisions" } as const;
+type TopicChangeRole = keyof typeof decisionTables;
 export interface Tokens { input: number; output: number; cacheRead: number; cacheWrite: number }
 export interface UsageCall {
   id: string; at: number; provider: string; model: string; tokens?: Tokens; origin?: string; auxiliary?: string;
@@ -53,12 +55,16 @@ export class UsageStore {
       CREATE INDEX IF NOT EXISTS calls_session_at ON calls(session, at DESC, id);
       CREATE TABLE IF NOT EXISTS routed_inputs (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS routed_inputs_at ON routed_inputs(at);
-      CREATE TABLE IF NOT EXISTS weave_decisions (
-        session TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, decisions TEXT NOT NULL,
-        PRIMARY KEY (session, id)
-      );
-      CREATE INDEX IF NOT EXISTS weave_decisions_at ON weave_decisions(at);
     `);
+    for (const table of Object.values(decisionTables)) {
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS ${table} (
+          session TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, decisions TEXT NOT NULL,
+          PRIMARY KEY (session, id)
+        );
+        CREATE INDEX IF NOT EXISTS ${table}_at ON ${table}(at);
+      `);
+    }
   }
   close() { this.db.close(); }
 
@@ -72,11 +78,11 @@ export class UsageStore {
       if (message.role === "assistant") {
         this.insert(session, role, { id: entry.id, at, provider: message.provider, model: message.responseModel ?? message.model,
           origin: role === "chief" ? origin ?? "unknown" : undefined, tokens: reportedTokens(message.usage) });
-      } else if (role === "weave" && message.role === "toolResult" && !message.isError) {
-        const details = message.details as { weaveDecisions?: unknown } | undefined;
-        const receipt = WeaveDecisionsSchema.safeParse(details?.weaveDecisions);
+      } else if ((role === "weave" || role === "chief") && message.role === "toolResult" && !message.isError) {
+        const details = message.details as { topicDecisions?: unknown; weaveDecisions?: unknown } | undefined;
+        const receipt = TopicDecisionsSchema.safeParse(details?.topicDecisions ?? (role === "weave" ? details?.weaveDecisions : undefined));
         if (receipt.success && receipt.data.length)
-          this.db.prepare("INSERT OR IGNORE INTO weave_decisions VALUES (?, ?, ?, ?)").run(session, entry.id, at, JSON.stringify(receipt.data));
+          this.db.prepare(`INSERT OR IGNORE INTO ${decisionTables[role]} VALUES (?, ?, ?, ?)`).run(session, entry.id, at, JSON.stringify(receipt.data));
       } else if (role === "route" && message.role === "toolResult" && message.toolName === "route_input" && !message.isError) {
         const result = message.content.find(part => part.type === "text");
         if (!result) return;
@@ -125,21 +131,25 @@ export class UsageStore {
     return { items: rows.map(usageCall), total, pageSize };
   }
   /** @spec One successful tree edit is one receipt, even when several Topics change parents.
+   * @spec The role view returns at most twenty matching edits in reverse chronological order.
    * @link docs/observation.md#agent-usage
    * @case tests/agent-usage.test.ts
    */
-  *weaveChanges(since: number, until: number, sessions?: ReadonlySet<string>) {
-    if (!this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='weave_decisions'").get()) return;
-    const rows = this.db.prepare(`SELECT session, at, decisions FROM weave_decisions
+  *topicChanges(role: TopicChangeRole, since: number, until: number, sessions?: ReadonlySet<string>) {
+    const table = decisionTables[role];
+    if (!this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table)) return;
+    const rows = this.db.prepare(`SELECT session, at, decisions FROM ${table}
       WHERE at BETWEEN ? AND ? ORDER BY at DESC, session, id`).iterate(since, until) as Iterable<{
         session: string; at: number; decisions: string;
       }>;
+    let count = 0;
     for (const row of rows) {
       if (sessions && !sessions.has(row.session)) continue;
-      const decisions = (JSON.parse(row.decisions) as WeaveDecision[]).filter(d => d.action !== "keep");
+      const decisions = (JSON.parse(row.decisions) as TopicDecision[]).filter(d => d.action !== "keep");
       const first = decisions[0];
       if (!first) continue;
       yield { session: row.session, at: row.at, action: first.action, decisions };
+      if (++count === 20) return;
     }
   }
   routedInputs(since: number, until: number) {

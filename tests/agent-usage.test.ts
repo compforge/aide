@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { observeEntries } from "../agents/pi/usage.ts";
-import type { WeaveDecision } from "../plugins/personal/weave/model.ts";
+import type { TopicDecision } from "../plugins/personal/topic/organization.ts";
 import { UsageStore } from "../plugins/personal/observation/usage-store.ts";
 
 test("Usage HTTP serves the role dashboard, scoped SessionView and per-call detail", async t => {
@@ -52,6 +52,14 @@ test("Usage HTTP serves the role dashboard, scoped SessionView and per-call deta
   writer.record("weave:uid", weave.getSessionId(), weave.getEntry(moveId)!);
   receipt("keep_domain", keep);
   receipt("group_topics", { ...move, topic: { id: "failed", name: "Failed move" } }, true);
+  const chief = observeEntries(SessionManager.inMemory(dir), "chief:uid", writer.record.bind(writer));
+  chief.appendMessage({ role: "assistant", provider: "test", api: "openai-completions", model: "chief-model",
+    content: [], usage, stopReason: "stop", timestamp: Date.now() });
+  const split = { ...move, action: "split" };
+  chief.appendMessage({ role: "toolResult", toolName: "split_topic", toolCallId: "split", isError: false,
+    content: [], details: { topicDecisions: [split] }, timestamp: Date.now() });
+  chief.appendMessage({ role: "toolResult", toolName: "move_topic", toolCallId: "move", isError: true,
+    content: [], details: { topicDecisions: [move] }, timestamp: Date.now() });
   const usageStore = new UsageStore(dbPath, true);
   const log = pino({level:"silent"});
   const obs = new PiObservations(dir,ObservationConfigSchema.parse({}),log);
@@ -80,7 +88,7 @@ test("Usage HTTP serves the role dashboard, scoped SessionView and per-call deta
   assert.equal(report.minutes.reduce((sum: number, m: {tokens: number}) => sum + m.tokens, 0), 15);
   assert.ok(report.minutes.every((m: {at: number}) => m.at % 60_000 === 0));
   const filtered = await (await get("/usage/report?role=chief")).json();
-  assert.deepEqual(filtered.minutes, []);
+  assert.ok(filtered.minutes.length > 0);
   const route = report.roles.find((r: {role: string}) => r.role==="route");
   assert.deepEqual([route.calls,route.total,route.auxiliaryTokens,route.p95],[1,15,5,8]);
   const query = "?role=route&id=session-1";
@@ -97,6 +105,11 @@ test("Usage HTTP serves the role dashboard, scoped SessionView and per-call deta
   assert.equal(weaveReport.weaveChanges[0].session, weave.getSessionId());
   assert.deepEqual(weaveReport.weaveChanges[0].decisions, [move]);
   assert.equal(report.weaveChanges, undefined);
+  assert.equal(weaveReport.chiefChanges, undefined);
+  assert.equal(filtered.weaveChanges, undefined);
+  assert.equal(filtered.chiefChanges.length, 1);
+  assert.equal(filtered.chiefChanges[0].session, chief.getSessionId());
+  assert.deepEqual(filtered.chiefChanges[0].decisions, [split]);
   assert.deepEqual((await (await get("/usage/report?window=7d&role=route")).json()).roles, report.roles);
   assert.equal((await (await get("/usage/calls"+query)).json()).total,2);
   assert.equal((await get("/usage/report?window=30d")).status,400);
@@ -116,7 +129,7 @@ test("Weave changes count edits outside the top sessions and respect receipt tim
         totalTokens: i + 1, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } });
   }
   const topic = { id: "history", name: "History" }, parent = { id: "library", name: "Library" };
-  const receipt = (id: string, at: number, decisions: WeaveDecision[]) => record("0", id, at, { role: "toolResult",
+  const receipt = (id: string, at: number, decisions: TopicDecision[]) => record("0", id, at, { role: "toolResult",
     toolName: id, toolCallId: id, isError: false, content: [], details: { weaveDecisions: decisions }, timestamp: at });
   receipt("group_topics", now - 2, [{ action: "group", topic, parent }, { action: "group", topic: { id: "arts", name: "Arts" }, parent }]);
   receipt("dissolve_topic", now - 1, [{ action: "dissolve", topic: parent }, { action: "move", topic, parent: { id: "gate", name: "Gate" } }]);
@@ -129,4 +142,9 @@ test("Weave changes count edits outside the top sessions and respect receipt tim
   assert.deepEqual(usageReport(store, { ...filter, model: "large" }, now).weaveChanges, []);
   assert.deepEqual(usageReport(store, { ...filter, model: "small" }, now).weaveChanges, report.weaveChanges);
   assert.deepEqual(usageReport(store, { ...filter, window: "7d" }, now).weaveChanges?.map(c => c.action), ["dissolve", "group", "promote"]);
+
+  for (let i = 0; i < 25; i++) receipt("move-" + i, now - 200 - i, [{ action: "move", topic, parent }]);
+  const recent = usageReport(store, filter, now).weaveChanges!;
+  assert.equal(recent.length, 20);
+  assert.deepEqual(recent.map(change => now - change.at), [1, 2, ...Array.from({ length: 18 }, (_, i) => 200 + i)]);
 });

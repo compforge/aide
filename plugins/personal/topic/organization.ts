@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { notes } from "../note/query.ts";
 import { understandingVersion } from "./tree.ts";
 import { entersGate } from "../input/conversation.ts";
@@ -5,10 +6,20 @@ import type { Input } from "../input/state.ts";
 import { isProcessingRoot, isRootTopic, isRootTopicRef } from "./boundary.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { ResourceValidationContext } from "@compforge/aide-plugin";
-import { TOPIC_TYPE, type TopicResource, type TopicSpec, type TopicStatus } from "./model.ts";
+import { TOPIC_TYPE, topicName, type TopicResource, type TopicSpec, type TopicStatus } from "./model.ts";
 import { INPUT_TYPE, type InputSpec, type InputStatus } from "../input/model.ts";
 import { DELEGATED_WORK_TYPES, type WorkResource } from "../work/resources.ts";
 import { requireOrganization, requireTopic } from "./ownership.ts";
+
+const decisionTopicSchema = z.object({ id: z.string(), name: z.string() });
+export const TopicDecisionsSchema = z.array(z.discriminatedUnion("action", [
+  z.object({ action: z.enum(["move", "promote", "group", "split"]), topic: decisionTopicSchema, parent: decisionTopicSchema }),
+  z.object({ action: z.literal("keep"), topic: decisionTopicSchema }),
+  z.object({ action: z.literal("dissolve"), topic: decisionTopicSchema }),
+])).max(8);
+export type TopicDecision = z.infer<typeof TopicDecisionsSchema>[number];
+
+export const decisionTopic = (topic: TopicResource) => ({ id: topic.spec.id, name: topicName(topic) });
 
 /** @spec Only Me's original Web Input admitted to this Gate execution can authorize a tree change.
  * @link docs/personal/topic.md#按-me-的指令调整主题树
