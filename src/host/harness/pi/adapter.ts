@@ -212,8 +212,8 @@ export class PiAdapter implements Harness {
   }
 
   private observe(session: Session, event: AgentSessionEvent): void {
-    this.options.nativeEvent?.({ direction: "in", name: event.type, payload: event });
     const turn = session.active;
+    this.options.nativeEvent?.({ direction: "in", invocationId: turn?.id, name: event.type, payload: nativeTracePayload(event) });
     if (event.type === "compaction_end") {
       this.options.log?.({ level: event.errorMessage ? "error" : event.aborted ? "warn" : "info",
         source: "harness", component: "pi.adapter", harness: this.harness, invocationId: turn?.id,
@@ -318,5 +318,32 @@ export class PiAdapter implements Harness {
   private log(message: string, turnId?: string, reason?: string, attributes?: LogAttributes): void {
     this.options.log?.({ level: reason === "error" ? "error" : "info", source: "harness", component: "pi.adapter",
       harness: this.harness, message, invocationId: turnId, attributes: { ...attributes, ...(reason ? { reason } : {}) } });
+  }
+}
+
+/** @spec A Pi update contributes its delta once. Completed message content belongs to message_end.
+ * @why Pi carries the growing snapshot in both message and assistantMessageEvent.partial.
+ * @case tests/pi-agent.test.ts
+ */
+function nativeTracePayload(event: AgentSessionEvent): unknown {
+  switch (event.type) {
+    case "message_update": {
+      const update = event.assistantMessageEvent;
+      return {
+        type: update.type,
+        ...("contentIndex" in update && { contentIndex: update.contentIndex }),
+        ...("delta" in update && { delta: update.delta }),
+        ...("reason" in update && { reason: update.reason }),
+      };
+    }
+    case "message_start":
+      return { role: event.message.role };
+    case "tool_execution_update":
+      return { toolCallId: event.toolCallId, toolName: event.toolName };
+    case "turn_end":
+    case "agent_end":
+      return undefined;
+    default:
+      return event;
   }
 }

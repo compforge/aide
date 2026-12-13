@@ -58,6 +58,7 @@ export interface AideOptions {
   cwd: string; timezone: string; config?: AideConfig; connectors?: ConnectorClient;
   defaultHarnessConfig: Readonly<{ id: string; harness: DefaultHarness; model?: string }>;
   createAdapter: ExecutionOptions["createAdapter"];
+  traceNativeEvents?: boolean;
   readonly usageStore?: import("../plugins/personal/observation/usage-store.ts").UsageStore;
   readSession?: import("../plugins/personal/observation/session.ts").ReadSession;
 }
@@ -161,7 +162,7 @@ export class Aide {
       instances: [{ pluginInstanceId: "personal", pluginId: "aide.personal", packageVersion: "0.1.0", marketplace: "builtin", config: JSON.parse(JSON.stringify({ weave: parsePersonalConfig(config?.plugins.personal).weave, route: parsePersonalConfig(config?.plugins.personal).route, topic: parsePersonalConfig(config?.plugins.personal).topic, task: parsePersonalConfig(config?.plugins.personal).task, routine: parsePersonalConfig(config?.plugins.personal).routine, watches: this.watches,
         forgeConnectionRevisions, repositorySources: sources.repositories, pullRequestSources: sources.pullRequests, environmentSources: this.environmentSources, ...(this.messageSource ? { messageSource: this.messageSource } : {}) })) }],
       harness: { harnesses: [{ ...this.defaultHarnessConfig }, { id: "weave", harness: "weave" }, { id: ROUTE_HARNESS, harness: "route" }, { id: "chief", harness: "chief" }, { id: "task", harness: "task" }, { id: "routine", harness: "routine" }],
-        defaultHarness: this.defaultHarnessConfig.id, createAdapter: options.createAdapter },
+        defaultHarness: this.defaultHarnessConfig.id, createAdapter: options.createAdapter, traceNativeEvents: options.traceNativeEvents },
       plugins: { maxTotalConcurrency: config?.reconcile?.maxTotalConcurrency, connectors: this.connectors, resourceAdmissions: { personal: personalAdmission(this.inputs, this.outputStore) },
         onResourceChange: (change) => { personal?.topics.changed(change); this.notify(); },
         actions: { "personal/topic_session_policy": async (context, raw) => {

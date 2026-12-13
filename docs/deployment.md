@@ -18,6 +18,7 @@ Aide 以单个服务实例管理自己的状态目录。配置模型、CLI 和�
 | `AIDE_TIMEZONE` | 默认时区，默认服务器时区；可设 `Asia/Shanghai` |
 | `AIDE_CONFIG` | 全局 Connector、Harness 与 Plugin 配置，默认 `$AIDE_HOME/config.yaml`；[字段与优先级](configuration.md) |
 | `LOG_LEVEL` | 结构化日志级别，默认 `info` |
+| `AIDE_HARNESS_NATIVE_TRACE` | 默认关闭。设为 `1` 后重启 Host，临时记录原生协议诊断 |
 
 例如：`AIDE_CWD=/path/to/work AIDE_TIMEZONE=Asia/Shanghai npm start`。AI 能力由 Harness 提供，工具使用执行环境中已有的配置和凭证。Chief 可以直接查信息、回答问题，也可以按需操作 Work。
 
@@ -34,7 +35,8 @@ AIDE_HOME 是应用状态根目录，默认 ~/.aide。当前主要数据按所�
 | connectors/calls.jsonl | 外部调用意图与结果，未完成调用不自动重放 |
 | harnesses/ | 按 Harness 显式同步的能力包缓存 |
 | runtime.log | 插件与调度诊断 |
-| harness-runtime.log、harness-native.jsonl | 有界执行及协议诊断，不参与会话恢复 |
+| harness-runtime.log | 有界执行诊断 |
+| harness-native.jsonl | 显式开启时写入的原生协议诊断 |
 
 Harness 自己保存原生历史；Pi 及基于 Pi 的领域 Agent 默认使用 ~/.pi/agent/sessions/。Personal 在资源 status.agent 保存 harness / sessionId，恢复时经 Harness 重新打开原生会话。配置原生目录的方式见 [Pi](harness/pi.md) 与 [Chief 记忆](personal/chief.md#上下文与记忆)。
 
@@ -87,7 +89,7 @@ ssh -N -L 7433:127.0.0.1:7433 user@your-server
 
 ## 执行诊断
 
-HTTP 与 Personal 装配日志进入标准输出；应用根目录的 `runtime.log` 保存插件和调度日志，Runner 激活日志记录 pid。应用根目录的 `harness-runtime.log` / `harness-native.jsonl` 保存有界执行诊断与原生协议诊断，不参与恢复；原生会话引用位于资源的 `status.agent`，历史由 Harness 自己保存；Connector 调用事实位于 `connectors/calls.jsonl`。未使用 Harness 的新实例不会启动执行后端。检查问题时先记录版本、revision、topicId、Work id 与 invocationId，再核对外部操作是否已经发生。
+HTTP 与 Personal 装配日志进入标准输出；应用根目录的 `runtime.log` 保存插件和调度日志，Runner 激活日志记录 pid。应用根目录的 `harness-runtime.log` 保存执行诊断。开启原生协议诊断时，`harness-native.jsonl` 以结构化 JSONL 格式异步写入并轮转。Pi 流式记录保留增量，完整消息仅在消息结束时记录，受日志大小限制。排障结束后取消环境变量并重启 Host。诊断日志与实时输出和会话恢复相互独立；原生会话引用位于资源的 `status.agent`，历史由 Harness 自己保存；Connector 调用事实位于 `connectors/calls.jsonl`。未使用 Harness 的新实例不会启动执行后端。检查问题时先记录版本、revision、topicId、Work id 与 invocationId，再核对外部操作是否已经发生。
 
 Pi 和 Chief 可分别在 Aide 配置中声明模型并引用凭证环境变量，也可继承 Pi 原生配置。连接器设置见 [Connector 与 Source](connector/README.md)，Lark 机器人设置见 [Lark](channel/lark.md)。通过 `/health` 不能证明这些依赖可用。
 

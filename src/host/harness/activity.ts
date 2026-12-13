@@ -1,6 +1,7 @@
-import { appendFileSync, chmodSync, existsSync, mkdirSync, renameSync, statSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { logError, RuntimeLogger, type LogEntry } from "../logging.ts";
+import type { NativeEventSink } from "./adapter.ts";
 import { newId } from "../event/ids.ts";
 import { ENVELOPE_VERSION, textOf, type AnyEventEnvelope, type EventEnvelope, type EventKind,
   type NewEvent, type InvocationSummary, type UsageUpdate } from "../event/index.ts";
@@ -16,15 +17,17 @@ interface InvocationActivity { startedAt: string; endedAt: string; harness?: str
  */
 export class HarnessActivity {
   readonly logger: RuntimeLogger;
+  private readonly nativeLogger?: RuntimeLogger;
   readonly projection = emptyHarnessState();
   private readonly listeners = new Set<(event: AnyEventEnvelope) => void>();
   private readonly invocations = new Map<string, InvocationActivity>();
   private readonly summaries = new Map<string, EventEnvelope<"_aide_invocation_summary">>();
   private readonly recent: string[] = [];
   private nextSeq = 1;
-  constructor(readonly dir: string, readonly cwd: string) {
+  constructor(readonly dir: string, readonly cwd: string, traceNativeEvents = false) {
     mkdirSync(dir, { recursive: true });
     this.logger = new RuntimeLogger(join(dir, "harness-runtime.log"), "harness");
+    if (traceNativeEvents) this.nativeLogger = new RuntimeLogger(join(dir, "harness-native.jsonl"), "harness.native", { level: "debug" });
   }
   subscribe(listener: (event: AnyEventEnvelope) => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
   appendEvent<K extends EventKind>(event: NewEvent<K>): EventEnvelope<K> {
@@ -57,8 +60,8 @@ export class HarnessActivity {
     return envelope;
   }
   log(entry: LogEntry) { this.logger.log(entry); }
-  flushLogs() { return this.logger.flush(); }
-  closeLogs() { return this.logger.close(); }
+  async flushLogs() { await Promise.all([this.logger.flush(), this.nativeLogger?.flush()]); }
+  async closeLogs() { await Promise.all([this.logger.close(), this.nativeLogger?.close()]); }
   summarizeInvocation(id: string): InvocationSummary { return this.summarizeInvocationEvent(id).payload; }
   /**
    * @spec Failed results retain their invocation's error; concurrent or recovered errors never contaminate successful results.
@@ -111,33 +114,17 @@ export class HarnessActivity {
     });
     state.timeline = state.timeline.filter(item => !removed.has(item.id) && !(item.type === "harness_invocation" && item.id === id));
   }
-  nativeEvent(
-    harnessName: string,
-    harness: string,
-    event: { direction: "in"; name?: string; payload: unknown },
-    runtimeId?: string,
-  ): void {
-    try {
-      const path = join(this.dir, "harness-native.jsonl");
-      if (existsSync(path) && statSync(path).size >= 10 * 1024 * 1024) {
-        renameSync(path, `${path}.1`);
-        chmodSync(`${path}.1`, 0o600);
-      }
-      appendFileSync(
-        path,
-        `${JSON.stringify({
-          ts: new Date().toISOString(),
-          harnessName,
-          ...(runtimeId ? { runtimeId } : {}),
-          harness,
-          ...event,
-        })}\n`,
-        { encoding: "utf8", mode: 0o600 },
-      );
-      chmodSync(path, 0o600);
-    } catch {
-      // 原生 trace 只服务协议排障，不能反向影响 Harness 执行。
-    }
+  /** @spec Native diagnostics are opt-in. Without a sink, adapters do no work to capture payloads.
+   * @link docs/deployment.md
+   * @case tests/pi-agent.test.ts
+   */
+  nativeEventSink(harnessName: string, harness: string, runtimeId: string): NativeEventSink | undefined {
+    const logger = this.nativeLogger;
+    if (!logger) return;
+    return ({ direction, name, payload, invocationId }) => logger.log({
+      level: "debug", source: "harness", component: "harness.native",
+      message: name ?? "Native event", harnessName, harness, invocationId,
+      attributes: { runtimeId, direction, ...(payload !== undefined && { payload }) },
+    });
   }
-
 }

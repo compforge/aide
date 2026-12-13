@@ -43,6 +43,9 @@ export interface LogEntry {
 /** Components submit structured records; persistence, filtering and failure isolation stay host-owned. */
 export type LogSink = (entry: LogEntry) => void;
 
+// The writer normalizes provider diagnostics before persistence.
+type LogRecord = Omit<LogEntry, "attributes"> & { readonly attributes?: Readonly<Record<string, unknown>> };
+
 export interface RuntimeLoggerOptions {
   readonly level?: LogLevel;
   readonly maxBytes?: number;
@@ -98,7 +101,7 @@ export class RuntimeLogger {
     );
   }
 
-  log(entry: LogEntry): void {
+  log(entry: LogRecord): void {
     if (
       this.closed ||
       !entry ||
@@ -184,7 +187,7 @@ export class RuntimeLogger {
     await chmod(previous, 0o600);
   }
 
-  private serialize(entry: LogEntry): string {
+  private serialize(entry: LogRecord): string {
     const base = {
       timestamp: new Date().toISOString(),
       componentId: this.componentId,
@@ -241,7 +244,7 @@ export function logError(
   return { message: boundedString(String(error)) };
 }
 
-function normalizeLogEntry(entry: LogEntry): LogEntry {
+function normalizeLogEntry(entry: LogRecord): LogEntry {
   return {
     level: entry.level,
     source: entry.source,

@@ -13,7 +13,7 @@ import { acquireWriterLock, releaseWriterLock } from "../store/lease.ts";
 import { logError } from "../logging.ts";
 import { validateHarness, isHarnessInvocation } from "../../plugin/context.ts";
 
-export type ExecutionOptions = Omit<InvocationExecutorOptions, "records">;
+export type ExecutionOptions = Omit<InvocationExecutorOptions, "records"> & { traceNativeEvents?: boolean };
 type Configuration = { id: string; harness: string; model?: string; effort?: string };
 const activeExecutors = new Set<string>();
 
@@ -46,7 +46,7 @@ export class ExecutionService implements HarnessExecution {
     activeExecutors.add(dir);
     let records: HarnessActivity | undefined;
     try {
-      records = new HarnessActivity(dir, resolve(this.options.cwd));
+      records = new HarnessActivity(dir, resolve(this.options.cwd), this.options.traceNativeEvents);
       const controller = new InvocationExecutor({ ...this.options, records });
       const calls = new HarnessCalls({ records,
         harnesses: () => [...this.harnesses.values()],

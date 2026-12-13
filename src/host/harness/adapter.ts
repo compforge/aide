@@ -42,9 +42,10 @@ export interface HarnessSessionReference {
 
 export type SessionReferenceSink = (reference: HarnessSessionReference) => void;
 
-/** provider 原生入站消息的旁路 trace；只用于有界诊断日志。 */
+/** Opt-in capture of provider diagnostics. Adapters can project large native events before logging. */
 export type NativeEventSink = (event: {
   direction: "in";
+  invocationId?: string;
   name?: string;
   payload: unknown;
 }) => void;
