@@ -57,6 +57,7 @@ export class UsageStore {
         session TEXT NOT NULL, id TEXT NOT NULL, at INTEGER NOT NULL, decisions TEXT NOT NULL,
         PRIMARY KEY (session, id)
       );
+      CREATE INDEX IF NOT EXISTS weave_decisions_at ON weave_decisions(at);
     `);
   }
   close() { this.db.close(); }
@@ -123,22 +124,23 @@ export class UsageStore {
       .all(...params, pageSize, (page - 1) * pageSize) as unknown as UsageRow[];
     return { items: rows.map(usageCall), total, pageSize };
   }
-  /** @spec Show decisions recorded by successful Weave tools for the same native session.
+  /** @spec One successful tree edit is one receipt, even when several Topics change parents.
    * @link docs/observation.md#agent-usage
    * @case tests/agent-usage.test.ts
    */
-  weaveDecisions(sessions: readonly string[]) {
-    const decisions = new Map<string, WeaveDecision[]>();
-    if (!sessions.length || !this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='weave_decisions'").get()) return decisions;
-    const params = sessions.map(() => "?").join(", ");
-    const rows = this.db.prepare(`SELECT session, decisions FROM weave_decisions WHERE session IN (${params}) ORDER BY at, id`)
-      .iterate(...sessions) as Iterable<{ session: string; decisions: string }>;
+  *weaveChanges(since: number, until: number, sessions?: ReadonlySet<string>) {
+    if (!this.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='weave_decisions'").get()) return;
+    const rows = this.db.prepare(`SELECT session, at, decisions FROM weave_decisions
+      WHERE at BETWEEN ? AND ? ORDER BY at DESC, session, id`).iterate(since, until) as Iterable<{
+        session: string; at: number; decisions: string;
+      }>;
     for (const row of rows) {
-      const items = decisions.get(row.session) ?? [];
-      items.push(...JSON.parse(row.decisions) as WeaveDecision[]);
-      decisions.set(row.session, items);
+      if (sessions && !sessions.has(row.session)) continue;
+      const decisions = (JSON.parse(row.decisions) as WeaveDecision[]).filter(d => d.action !== "keep");
+      const first = decisions[0];
+      if (!first) continue;
+      yield { session: row.session, at: row.at, action: first.action, decisions };
     }
-    return decisions;
   }
   routedInputs(since: number, until: number) {
     return Number(this.db.prepare("SELECT count(*) AS n FROM routed_inputs WHERE at BETWEEN ? AND ?").get(since, until)!.n);

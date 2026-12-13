@@ -10,6 +10,7 @@ const view = query.get("view") ?? "overview";
 const period = byId<HTMLSelectElement>("window");
 period.value = query.get("window") === "7d" ? "7d" : "24h";
 const role = view === "roles" ? query.get("role") : null;
+const showChanges = role === "weave" && query.get("tab") === "changes";
 const model = view === "models" ? null : query.get("model");
 const provider = model && query.get("provider");
 const report = byId("report"), detail = byId("calls"), notice = byId("notice");
@@ -69,6 +70,7 @@ type View = "overview" | "roles" | "models";
 function viewUrl(target: View, selectedRole?: string, selectedProvider = provider, selectedModel = model) {
   const q = new URLSearchParams({ window: period.value, view: target });
   if (target === "roles" && selectedRole) q.set("role", selectedRole);
+  if (selectedRole === "weave" && showChanges) q.set("tab", "changes");
   if (target !== "models" && selectedProvider && selectedModel) {
     q.set("provider", selectedProvider);
     q.set("model", selectedModel);
@@ -124,18 +126,52 @@ function overview(data: UsageReport) {
   }
   report.append(totals, trend(data), heading("角色用量"), roleTable(data));
 }
-function weaveResult(decisions: UsageReport["sessions"][number]["weaveDecisions"]) {
-  if (!decisions?.length) return "暂无决定记录";
-  const list = element("ul", undefined, "weave-decisions");
+type Change = NonNullable<UsageReport["weaveChanges"]>[number];
+const actions = { move: "迁移", promote: "提升为独立领域", group: "新建分组", dissolve: "撤销分组" } as const;
+function changeTopics(change: Change) {
+  const list = element("ul", undefined, "change-topics");
   const topicLink = (topic: { id: string; name: string }) => link(topic.name, "/?" + new URLSearchParams({ topic: topic.id }));
-  for (const decision of decisions) {
+  for (const decision of change.decisions) {
     const item = element("li");
-    if (decision.action === "dissolve") item.append("撤销分组 ", decision.topic.name);
-    else if (decision.action === "keep") item.append(topicLink(decision.topic), " · 保留当前挂靠");
-    else item.append(topicLink(decision.topic), " · 挂到 ", topicLink(decision.parent), " 下");
+    if (decision.action === "dissolve") item.append(decision.topic.name);
+    else item.append(topicLink(decision.topic), " → ", topicLink(decision.parent));
     list.append(item);
   }
   return list;
+}
+function changes(items: Change[]) {
+  const totals = element("dl", undefined, "totals");
+  for (const [action, title] of Object.entries(actions)) {
+    const item = element("div");
+    item.append(element("dt", title), element("dd", number(items.filter(c => c.action === action).length)));
+    totals.append(item);
+  }
+  report.append(totals, element("p", "按成功的变更回执计数，一次调整多个 Topic 计一次。未记录回执的历史操作不在统计内。", "muted"));
+  if (!items.length) {
+    report.append(element("p", "所选范围内没有记录到 Topic 树变更。"));
+    return;
+  }
+  const content = element("div"), size = 20;
+  function render(page: number) {
+    const rows = items.slice(page * size, (page + 1) * size).map(change => {
+      const session = link(change.session, "/usage/session?" + new URLSearchParams({ role: "weave", id: change.session }));
+      session.target = "_blank"; session.rel = "noopener";
+      return [stamp(change.at), actions[change.action], changeTopics(change), session];
+    });
+    const sheet = table(["时间", "动作", "Topic → 新父题", "Session"], rows);
+    sheet.classList.add("changes");
+    content.replaceChildren(sheet);
+    if (items.length <= size) return;
+    const pages = Math.ceil(items.length / size);
+    const prev = element("button", "上一页"), next = element("button", "下一页");
+    prev.disabled = page === 0; next.disabled = page + 1 === pages;
+    prev.onclick = () => render(page - 1);
+    next.onclick = () => render(page + 1);
+    content.append(prev, element("span", ` ${page + 1} / ${pages} `), next);
+    if (content.isConnected) totals.scrollIntoView({ block: "start" });
+  }
+  render(0);
+  report.append(content);
 }
 function roles(data: UsageReport) {
   const selected = data.roles.find(r => r.role === role);
@@ -152,17 +188,27 @@ function roles(data: UsageReport) {
   if (role === "route" && data.routeInputs) {
     report.append(element("p", "Route Agent 成功路由 " + number(data.routeInputs) + " 个 Input，平均每个 Input " + number(data.tokensPerRouteInput) + " tokens。"));
   }
+  if (selected.role === "weave") {
+    const tabs = element("nav", undefined, "main-tabs detail-tabs");
+    tabs.setAttribute("aria-label", "Weave 明细");
+    const base = new URLSearchParams(params());
+    base.set("view", "roles");
+    const usage = link("Session 用量", "/usage?" + base);
+    const edits = link("变更", "/usage?" + base + "&tab=changes");
+    (showChanges ? edits : usage).setAttribute("aria-current", "page");
+    tabs.append(usage, edits);
+    report.append(tabs);
+    if (showChanges) return changes(data.weaveChanges ?? []);
+  }
   report.append(heading("用量最高的 Session"));
   if (!data.sessions.length) {
     report.append(element("p", "所选范围内没有观测到 Session。"));
     return;
   }
-  const showDecisions = selected.role === "weave";
-  const sessionColumns = ["Session", ...(showDecisions ? ["复核结果"] : []), "调用", "Tokens"];
-  report.append(table(sessionColumns, data.sessions.map(s => {
+  report.append(table(["Session", "调用", "Tokens"], data.sessions.map(s => {
     const anchor = link(s.id, "#calls");
     anchor.onclick = e => { e.preventDefault(); void calls(s); };
-    return [anchor, ...(showDecisions ? [weaveResult(s.weaveDecisions)] : []), number(s.calls), number(s.total)];
+    return [anchor, number(s.calls), number(s.total)];
   })));
 }
 function models(data: UsageReport) {

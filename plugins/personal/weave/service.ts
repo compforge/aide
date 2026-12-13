@@ -50,8 +50,9 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
     fence: { operation: "patchStatus", resource: weave, patch: {} },
     summary: group.parent === undefined ? { maxChars, text: group.summary!, people: group.people } : undefined });
   const moved = new Set(changes.map(t => t.metadata.uid));
+  const action = group.parent === undefined ? "group" : group.parent === null ? "promote" : "move";
   const decisions = children.map((topic): WeaveDecision => moved.has(topic.metadata.uid)
-    ? { action: "move", topic: decisionTopic(topic), parent: decisionTopic(parent) }
+    ? { action, topic: decisionTopic(topic), parent: decisionTopic(parent) }
     : { action: "keep", topic: decisionTopic(topic) });
   return { parentUid: parent.metadata.uid, childUids: children.map(t => t.metadata.uid), state: "grouped", decisions };
 }

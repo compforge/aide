@@ -29,7 +29,7 @@ export type WeaveResource = Resource<Record<string, never>, WeaveStatus>;
 
 const decisionTopicSchema = z.object({ id: z.string(), name: z.string() });
 export const WeaveDecisionsSchema = z.array(z.discriminatedUnion("action", [
-  z.object({ action: z.literal("move"), topic: decisionTopicSchema, parent: decisionTopicSchema }),
+  z.object({ action: z.enum(["move", "promote", "group"]), topic: decisionTopicSchema, parent: decisionTopicSchema }),
   z.object({ action: z.literal("keep"), topic: decisionTopicSchema }),
   z.object({ action: z.literal("dissolve"), topic: decisionTopicSchema }),
 ])).max(8);

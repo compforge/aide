@@ -590,10 +590,11 @@ test("Replay SDK groups roots and routes subsequent source input to the new root
   assert.notEqual(later.status.route.result.topics[0].uid, root.uid);
   assert.equal(later.status.assess.topic.uid, root.uid);
   assert.ok(result.usage.chief.calls > 0); assert.ok(result.usage.weave.calls > 0);
-  const sessions = usageReport(usageStore, { window: "24h", role: "weave" }).sessions;
-  const moves = sessions.flatMap(session => session.weaveDecisions ?? []).filter(decision => decision.action === "move");
+  const changes = usageReport(usageStore, { window: "24h", role: "weave" }).weaveChanges!;
+  assert.deepEqual(changes.map(change => change.action), ["group"]);
+  const moves = changes[0]!.decisions;
   assert.equal(moves.length, 2);
-  assert.ok(moves.every(decision => decision.parent.id === root.id && decision.parent.name === "Related fixture evidence"));
+  assert.ok(moves.every(decision => decision.action === "group" && decision.parent.id === root.id && decision.parent.name === "Related fixture evidence"));
   assert.deepEqual(moves.map(decision => decision.topic.id).sort(), subjects.filter((subject: { id: string }) => subject.id !== root.id)
     .map((subject: { id: string }) => subject.id).sort());
   assert.equal(result.protocolFixture, false);
