@@ -7,7 +7,7 @@ import (
 )
 
 // @spec The text scan budget counts inspected entries, including pages without matches.
-func (client *apiClient) search(out, hints io.Writer, op string, query map[string]any, budget int) error {
+func (client *apiClient) search(out, hints io.Writer, op string, query map[string]any, budget int, long bool) error {
 	pageLimit := 20
 	if limit, supplied := query["limit"].(int); supplied {
 		if limit < 1 || limit > 100 {
@@ -27,7 +27,7 @@ func (client *apiClient) search(out, hints io.Writer, op string, query map[strin
 		if err := json.Unmarshal(raw, &page); err != nil {
 			return err
 		}
-		if err := page.writeText(out, hints, op, false); err != nil {
+		if err := page.writeText(out, hints, op, long); err != nil {
 			return err
 		}
 		if page.Next == "" {

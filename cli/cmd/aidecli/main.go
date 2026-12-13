@@ -56,14 +56,15 @@ func run(args []string, in io.Reader, out io.Writer) error {
   /topics    Browse topics and search notes about decisions and ongoing work.
   /outputs   Find and read messages and reports produced by Aide.
 
-Find a topic by name or search its summary with rg --kind Topic. Read README.md
-for context, then search notes/ for evidence. Use the returned path exactly,
-including escaped characters and any suffix that distinguishes names.`,
+Use ls -l or find -l for previews and dates. Search summaries with rg --kind Topic.
+Use the returned path exactly, including escapes and @ suffixes. Read README.md
+when present, then check notes/ for evidence. Use cat -l for section dates,
+Note ownership and related people.`,
 		Example: `  aidecli fs ls /
-  aidecli fs find /persons --depth 1 --name '*Alex*'
+  aidecli fs find -l /persons --depth 1 --name '*Alex*'
   aidecli fs find /topics --kind Topic --name '*Release*'
   aidecli fs rg 'release decision' /topics --kind Topic
-  aidecli fs cat '/topics/Release/README.md'
+  aidecli fs cat -l '/topics/Release/README.md'
   aidecli fs rg 'rollback' '/topics/Release/notes'`,
 		Args: cobra.NoArgs,
 		RunE: groupHelp,
@@ -114,7 +115,7 @@ func runFS(out, hints io.Writer, op string, query map[string]any, options fsOpti
 		return client.cat(out, query)
 	}
 	if options.scanLimit != 0 {
-		return client.search(out, hints, op, query, options.scanLimit)
+		return client.search(out, hints, op, query, options.scanLimit, options.long)
 	}
 	remaining := options.listLimit
 	for {

@@ -209,15 +209,26 @@ curl --fail-with-body http://127.0.0.1:7433/fs/query -H "Authorization: Bearer $
 从源码 checkout 运行 `make -C cli install` 安装独立的 Go 客户端（Go 1.22+）。命令安装到 `GOBIN`，默认在 `GOPATH/bin`。客户端版本由 `cli/VERSION` 独立维护，运行 `aidecli version` 可离线查看。将安装目录加入 PATH 后，可用 `aidecli fs --help` 查看命令。编译好的二进制可直接复制到同平台的 Codex 机器。CLI 读取环境中的 `AIDE_FS_TOKEN`，连接 `127.0.0.1` 的 `AIDE_PORT`（默认 7433）。使用 SSH 转发时填写本地转发端口。
 
 ```sh
-aidecli fs ls /topics
+aidecli fs ls -l /topics
+aidecli fs find -l /persons --depth 1 --name '*Alex*'
 aidecli fs tree /topics --depth 2
 aidecli fs find /topics --kind Topic --name '*路由*'
-aidecli fs rg '路由决策' /topics --kind Topic
+aidecli fs rg -l '路由决策' /topics --kind Topic
 aidecli fs rg '路由决策' /topics
-aidecli fs cat '/topics/开发/README.md'
+aidecli fs cat -l '/topics/开发/README.md'
 ```
 
-省略路径时，`aidecli fs ls` 默认列根目录 `/`。文本模式下，`ls` 默认自动续页并列出当前目录的全部直属条目。用 `aidecli fs ls /persons --limit 20` 最多输出 20 个可见条目。`ls` 每行输出一个可用于拼接路径的 segment，目录以斜杠结尾。加 `-l` 可查看条目类型及软链接在当前视图中的目标路径；只有资源引用可用时，显示目标资源的类型和名称。同名条目额外显示 UID，可用普通 `ls` 获取能直接用于后续操作的路径段。`cat PATH` 自动续读并输出完整正文，续页时核对版本。读取期间内容有变化时，命令报错，可重新执行。文本 `find` 和 `rg` 默认每页扫描 20 个条目，用 `--limit` 调整单页扫描量。两者默认自动扫描最多 200 个条目，使用 `--scan-limit` 调整总扫描预算。预算耗尽且仍有后续条目时，标准错误会提示结果不完整。文本 `tree` 自动续页，按指定深度展示子树（默认 2 层）。用 `tree --limit N` 最多展示 N 个可见条目，根节点计入其中。`read` 按页输出，有下一页时在标准错误给出续页参数。需要单页完整响应（含游标）的脚本可加 `--json`，例如 `aidecli fs ls / --json`。原查询带 `--after <next>` 继续列举或搜索，读取长文时用 `--offset <nextOffset> --expected-version <contentVersion>`。命令出错时向标准错误输出原因并返回非零状态。
+省略路径时，`aidecli fs ls` 默认列根目录 `/`。文本模式下，`ls` 默认自动续页并列出当前目录的全部直属条目。用 `aidecli fs ls /persons --limit 20` 最多输出 20 个可见条目。`ls` 每行输出一个可用于拼接路径的 segment，目录以斜杠结尾。名称过长或重名时，路径段可带 `@1234abcd` 形式的后缀。请复制返回的完整路径段。用 `stat` 查看原名。
+
+用 `-l` 获取更多上下文。
+
+- `ls -l` 和 `find -l` 显示类型、摘要或 Note 的修订日期和最多 80 个字符的预览。无摘要的 Topic 和 Person 标记为 `[no summary]`，可继续查找其 `notes/`。`ls -l` 也显示可见的链接目标。
+- `rg -l` 先显示类型、标题和命中摘录，再显示可复制的路径。
+- `cat -l` 展示标题和修订时间。多篇摘要分节显示各篇的名称、时间和可见的维护者路径。普通 Note 展示归属、性质和相关人物路径。维护者指写入这份材料的资源，事实出处和核实程度以正文记载为准。
+
+`ls`、`find` 和 `read` 的 HTTP 请求可选传 `details: true`。列表在返回的条目中提供详情，正文只在首页附加详情。`ls -l` 和 `find -l` 可加 `--json` 读取结构化预览。
+
+`cat PATH` 自动续读并输出完整正文，续页时核对版本。读取期间内容有变化时，命令报错，可重新执行。文本 `find` 和 `rg` 默认每页扫描 20 个条目，用 `--limit` 调整单页扫描量。两者默认自动扫描最多 200 个条目，使用 `--scan-limit` 调整总扫描预算。预算耗尽且仍有后续条目时，标准错误会提示结果不完整。文本 `tree` 自动续页，按指定深度展示子树（默认 2 层）。用 `tree --limit N` 最多展示 N 个可见条目，根节点计入其中。`read` 按页输出，有下一页时在标准错误给出续页参数。需要单页完整响应（含游标）的脚本可加 `--json`，例如 `aidecli fs ls / --json`。原查询带 `--after <next>` 继续列举或搜索，读取长文时用 `--offset <nextOffset> --expected-version <contentVersion>`。命令出错时向标准错误输出原因并返回非零状态。
 
 | op | 参数及返回 |
 |---|---|

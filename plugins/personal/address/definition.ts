@@ -1,4 +1,4 @@
-import { profileNode, noteDirectories } from "../node/model.ts";
+import { ProfileNode, noteDirectories } from "../node/model.ts";
 import { larkEndpoint, larkGroupKey } from "../../../src/channel/address.ts";
 import { z } from "zod";
 import { ContextFields, pendingSummaryGroup } from "../context.ts";
@@ -49,7 +49,7 @@ function validateLocators(resource: import("./model.ts").AddressResource, contex
 }
 
 export const AddressDefinition: ResourceDefinition<AddressSpec, AddressStatus> = {
-  fs: { directories: noteDirectories, catalog: "addresses", open: r => profileNode(r) },
+  fs: { directories: noteDirectories, catalog: "addresses", open: r => new ProfileNode(r) },
   type: ADDRESS_TYPE, indexVersion: 5, schema: { spec: AddressSpecSchema, status: z.object({ ...ContextFields, people: PersonRefsSchema().prefault([]), retiring: z.boolean().optional(), mergeSources: AddressRefsSchema.optional() }).strict() },
   orderedIndexes: { summaryReview: r => !r.metadata.deletionTimestamp && !r.status.retiring ? [{ value: "owner", order: r.status.summaryReviewedAt ?? "0" }] : [] },
   indexes: {

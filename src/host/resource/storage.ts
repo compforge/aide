@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, chmodSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
+import { fsAlias } from "./fs-alias.ts";
 import { fsChildNameIndex } from "@compforge/aide-plugin";
 import type { Resource, ResourceType, ResourceDefinition, ResourceValidationContext, ResourcePageOptions, ResourcePage, ResourceNamespace } from "@compforge/aide-plugin";
 import { validateResourceType } from "../plugin/resource/type.ts";
@@ -181,7 +182,7 @@ export class ResourceStorage {
 
   private indexVersion(definition: ResourceDefinition): string {
     return JSON.stringify([1, definition.indexVersion ?? 1, Object.keys(definition.indexes ?? {}).sort(), Object.keys(definition.orderedIndexes ?? {}).sort(),
-      ...(definition.fs ? [["fs/v3", definition.fs.catalog, !!definition.fs.mountRoot]] : [])]);
+      ...(definition.fs ? [["fs/v4", definition.fs.catalog, !!definition.fs.mountRoot]] : [])]);
   }
   private markPrepared(scope: string, definition: ResourceDefinition): void {
     this.db.prepare("INSERT INTO resource_index_versions VALUES (?,?,?,?) ON CONFLICT(scope,api_version,kind) DO UPDATE SET version=excluded.version")
@@ -367,9 +368,11 @@ export class ResourceStorage {
       add.run(key, "aide.fs.parent", parent);
       const label = node.name || resource.metadata.name;
       add.run(key, "aide.fs.name", label);
+      const alias = fsAlias(label, resource.metadata.uid);
       const indexChildName = (directory: string) => {
         const index = fsChildNameIndex(directory, label);
         add.run(key, index.name, index.value);
+        add.run(key, "aide.fs.alias", fsChildNameIndex(directory, alias).value);
       };
       indexChildName(parent);
       for (const name of Object.keys(node.files ?? {})) {

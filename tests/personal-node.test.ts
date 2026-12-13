@@ -221,7 +221,7 @@ test("HTTP FS admits loopback readers with a token and searches the external Top
 });
 
 test("aidecli reads the authenticated FS from a different cwd and preserves page and version handles", { timeout: 120_000 }, async t => {
-  const { aide, topic, client, home } = await fixture(t);
+  const { aide, topic, person, client, home } = await fixture(t);
   const token = "cli-fixture";
   const server = httpChannel(aide, pino({ level: "silent" }), undefined, token);
   server.listen(0, "127.0.0.1");
@@ -229,7 +229,12 @@ test("aidecli reads the authenticated FS from a different cwd and preserves page
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   const address = server.address();
   assert.ok(address && typeof address === "object");
-  await seedNotes(client, topic, [{ id: "decision", text: "routing evidence" }]);
+  await seedNotes(client, topic, [{ id: "decision", text: "routing evidence", people: [personRef(person)] }]);
+  await aide.persons.observe({ provider: "test", scope: "dir", id: "other-lee" }, "Lee");
+  await writeSummary(client, person, { text: "# Lee\n\nCoordinates releases.\n\nOther context." });
+  const longName = "🥝".repeat(23) + "/Release notes and acceptance criteria";
+  const longTopic = await aide.topics.ensure("long-topic", webAddress("long-topic"), longName);
+  await writeSummary(client, longTopic, { text: "Rollout details" });
   await writeSummary(client, topic, { text: "routing overview" });
   const binary = join(home, "aidecli");
   const module = fileURLToPath(new URL("../cli/", import.meta.url));
@@ -246,6 +251,26 @@ test("aidecli reads the authenticated FS from a different cwd and preserves page
   composeMail(aide.topics.outputStore, "fixture", "listing-report", {
     topic: resourceRef(topic), topicId: topic.spec.id, target: webAddress("example"), content: { kind: "text", text: "report body" },
   });
+  const people = await page("find", "-l", "/persons", "--depth", "1", "--name", "Lee");
+  assert.equal(people.items.length, 2);
+  const profile = people.items.find((item: {uid: string}) => item.uid === person.metadata.uid);
+  assert.match(profile.path, /^\/persons\/Lee@[a-f0-9]{8}$/);
+  assert.equal(profile.details.preview, "Coordinates releases.");
+  assert.ok(profile.details.updatedAt);
+  const matches = await run(["find", "-l", "/persons", "--depth", "1", "--name", "Lee", "--limit", "1"]);
+  assert.match(matches.stdout, /Lee@[a-f0-9]{8}  \d{4}-\d\d-\d\d  Coordinates releases\./);
+  assert.match(matches.stdout, /Lee@[a-f0-9]{8}  \[no summary\]/);
+  assert.match((await run(["ls", "-l", "/persons"])).stdout, /Coordinates releases\./);
+  assert.match((await run(["cat", "-l", profile.path + "/README.md"])).stdout, /^# Lee\nUpdated: .+\n\nCoordinates releases\./);
+  const linked = await run(["cat", "-l", profile.path + "/notes/routing evidence"]);
+  assert.match(linked.stdout, /Subject: \/topics\/Example\nNature: semantic\nPeople: \/persons\/Lee@[a-f0-9]{8}\n\nrouting evidence$/);
+  const short = (await page("find", "/topics", "--kind", "Topic", "--name", "*criteria")).items[0];
+  assert.equal(short.name, longName);
+  assert.match(short.segment, /^🥝{23}%2F…@[a-f0-9]{8}$/u);
+  for (const path of [short.path, "/topics/" + fsNameSegment(longName)]) {
+    assert.equal((await run(["cat", path + "/README.md"])).stdout, "Rollout details");
+  }
+  assert.match((await run(["rg", "-l", "Rollout", "/topics", "--kind", "Topic"])).stdout, /Topic  🥝.*criteria\n  Rollout details\n  \/topics\//);
   const listing = await run(["ls", "-l", "/topics/Example"]);
   assert.match(listing.stdout, /^symlink\s+Output\s+(.+ report body) -> \/outputs\/\1$/m);
   const summaries = await run(["rg", "routing", "/topics", "--kind", "Topic", "--limit", "2"]);

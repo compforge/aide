@@ -53,3 +53,18 @@ func TestCatReadsOneVersionAcrossPages(t *testing.T) {
 		t.Fatalf("changed content %q, error %v", out.String(), err)
 	}
 }
+
+func TestSummarySectionsUseUTF16Boundaries(t *testing.T) {
+	var details fsDetails
+	err := json.Unmarshal([]byte(`{"name":"Release","parts":[
+        {"name":"Scope","updatedAt":"2026-01-01","start":0,"end":3},
+        {"name":"Evidence","updatedAt":"2026-01-02","start":5,"end":6}
+    ]}`), &details)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := details.withContext("A😀\n\nB")
+	if got != "# Release\n\n## Scope · 2026-01-01\n\nA😀\n\n## Evidence · 2026-01-02\n\nB\n" {
+		t.Fatalf("section boundaries: %q", got)
+	}
+}

@@ -25,8 +25,9 @@ export function groupRevision(members: Member[]) {
 export function summaryRevision(notes: readonly NoteResource[]) {
   return notes.length > 1 ? groupRevision(notes.map(summaryMember)) : notes[0] ? noteVersion(notes[0]) : "";
 }
-const query = (owner: SummaryResource) => ({ namespace: owner.metadata.namespace, matchIndex: { name: "summaryOf", value: owner.metadata.uid } });
-export function ownerNotes(reader: Reader, owner: SummaryResource) {
+type SummaryOwner = { metadata: Pick<SummaryResource["metadata"], "namespace" | "uid"> };
+const query = (owner: SummaryOwner) => ({ namespace: owner.metadata.namespace, matchIndex: { name: "summaryOf", value: owner.metadata.uid } });
+export function ownerNotes(reader: Reader, owner: SummaryOwner) {
   const notes: NoteResource[] = [];
   let cursor = "";
   do {
