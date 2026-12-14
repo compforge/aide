@@ -1,6 +1,7 @@
 import { getCurrentTools, getToolStateChanges, toToolDeclaration } from "@earendil-works/pi-ai";
 import type { World, SelectWorldTools } from "../../execution/world.ts";
 import type { AgentSession, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { projectChiefHistory } from "./history.ts";
 import type { TSchema } from "typebox";
 import { BUSINESS_INPUT_ORIGINS, INPUT_ORIGINS, isInternalInput, type InputOrigin } from "../../input/model.ts";
 export { INPUT_ORIGINS, BUSINESS_INPUT_ORIGINS };
@@ -14,6 +15,7 @@ export interface ChiefInputBinding {
   read(deliveryId?: string): ChiefInputTask;
   ongoingUid?(id: string): Promise<string | undefined>;
   noteSummaryOwner?(id: string): Promise<string | undefined>;
+  onProjection?(executionId: string, results: number, charsSaved: number): void;
   onUsageError?(error: unknown): void;
   changed(task: ChiefInputTask, tools: string[]): void;
 }
@@ -50,6 +52,7 @@ export function bindChiefInputs(session: AgentSession, world: World, binding: Ch
   let names: string[] = [];
   let allowed: Set<string> | undefined;
   let deliveryId: string | undefined;
+  let projectedExecution: string | undefined;
   let usageTag: string | undefined;
   const begin: SelectWorldTools = (activation, id) => {
     if (id && (!current || !id.startsWith(current.executionId + ":"))) return;
@@ -79,8 +82,13 @@ export function bindChiefInputs(session: AgentSession, world: World, binding: Ch
   // Native request projection rebuilds history; keep task instructions in the replaceable context projection.
   const transform = session.agent.transformContext;
   session.agent.transformContext = async (messages, signal) => {
-    const history = transform ? await transform(messages, signal) : messages;
+    const native = transform ? await transform(messages, signal) : messages;
     if (!current) throw new Error("Chief Input task is not selected");
+    const { history, results, charsSaved } = projectChiefHistory(native, current.executionId);
+    if (results && projectedExecution !== current.executionId) {
+      projectedExecution = current.executionId;
+      binding.onProjection?.(current.executionId, results, charsSaved);
+    }
     const at = history.findIndex(message => message.role !== "system");
     const prefix = at < 0 ? history.length : at;
     // Pi declares tools before it emits queued messages. A direct delivery may switch origin

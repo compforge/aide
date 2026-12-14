@@ -23,7 +23,7 @@ import { Type, type TSchema } from "typebox";
 import type { InputOrigin } from "../../input/model.ts";
 import { INPUT_ORIGINS, type ChiefToolDefinition } from "./input-tools.ts";
 import type { Store } from "../../work/store.ts";
-import type { TopicResource } from "../../topic/model.ts";
+import { topicName, type TopicResource } from "../../topic/model.ts";
 import { understandingVersion } from "../../topic/tree.ts";
 import { readTopicInScope } from "../../topic/scope.ts";
 import { contextPage } from "../../background.ts";
@@ -94,7 +94,7 @@ export function topicTools(store: Store, active: () => TopicResource, log?: Logg
         const root = active(), topic = await readTopicInScope(store.client, root, uid);
         if (!topic) throw new Error("Topic is outside this root");
         const text = JSON.stringify({ ...topic.spec, move: topic.status.move, knowledgeReleased: knowledgeReleased(topic, store.resources), lastInputAt: topic.status.lastInputAt, ...await readTopicMaterialCounts(store.client, topic), persons: topicPersons(store, topic), conditions: topic.status.conditions, ...ownerSummary(store.resources, topic), notes: noteDirectory(store.resources.storage, topic.metadata.uid), organization: topic.status.organization });
-        return snapshotResult({ kind: "topic", uid: topic.metadata.uid, version: contentVersion(topic) }, { ...commentFields(store.resources, topic.metadata.uid, offset), ref: resourceRef(topic), uid: topic.metadata.uid, version: contentVersion(topic), reclamationVersion: reclamationVersion(topic, store.resources), understandingVersion: understandingVersion(topic, notes(store.resources, topic.metadata.uid, "subject")),
+        return snapshotResult({ kind: "topic", uid: topic.metadata.uid, name: topicName(topic), version: contentVersion(topic) }, { ...commentFields(store.resources, topic.metadata.uid, offset), ref: resourceRef(topic), uid: topic.metadata.uid, version: contentVersion(topic), reclamationVersion: reclamationVersion(topic, store.resources), understandingVersion: understandingVersion(topic, notes(store.resources, topic.metadata.uid, "subject")),
           text: text.slice(offset, offset + 8000), nextOffset: offset + 8000 < text.length ? offset + 8000 : null });
       } },
   ];
