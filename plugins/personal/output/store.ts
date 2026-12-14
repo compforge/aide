@@ -75,7 +75,9 @@ export class OutputStore {
     if (options.inputId !== undefined) {
       clauses.push("EXISTS (SELECT 1 FROM json_each(data, '$.object.spec.inputIds') WHERE value=?)"); args.push(options.inputId);
     }
-    const rows = this.storage.db.prepare(`SELECT data FROM resources WHERE ${clauses.join(" AND ")} ORDER BY key`);
+    // Prefer the association over key order. A scope-ordered scan also visits every non-Output.
+    const index = options.executionId !== undefined ? "output_execution" : options.topicUid !== undefined ? "output_topic" : "resource_kind";
+    const rows = this.storage.db.prepare(`SELECT data FROM resources INDEXED BY ${index} WHERE ${clauses.join(" AND ")} ORDER BY key`);
     const result: Output[] = [];
     for (const row of rows.iterate(...args)) {
       const output = this.storage.decode("personal", row.data as string).object as Output;

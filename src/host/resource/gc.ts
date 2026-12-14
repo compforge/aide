@@ -132,10 +132,13 @@ export class ResourceGarbageCollector {
   private requestTree(key: string, reason: "released" | "expiry" | PressureTier = "released"): number {
     return this.storage.transaction(() => {
       if (!this.storage.ready) return 0;
+      // @why Unary + removes TEXT affinity from the CTE column without converting the UID.
+      // SQLite can then seek the JSON expression index for each parent instead of scanning every resource.
+      // @case tests/resource-gc.test.ts
       const rows = this.storage.db.prepare(`WITH RECURSIVE owned(key,uid,scope,data,released) AS (
         SELECT key,uid,scope,data,released FROM resources WHERE key=?
         UNION ALL SELECT c.key,c.uid,c.scope,c.data,c.released FROM resources c JOIN owned p
-          ON json_extract(c.data,'$.object.metadata.owner.uid')=p.uid LIMIT ?
+          ON json_extract(c.data,'$.object.metadata.owner.uid') = +p.uid LIMIT ?
       ) SELECT * FROM owned`).all(key, this.storage.configuration.gc.maxTreeSize + 1);
       if (rows.length > this.storage.configuration.gc.maxTreeSize) {
         this.options.log?.({ level: "warn", source: "aide", component: "resource.gc", message: "Ownership tree exceeds collection transaction limit; preserved",

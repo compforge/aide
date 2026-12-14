@@ -172,6 +172,14 @@ Gate 根据当前原话区分询问、建议与执行指令。工具限定本次
 
 Input 单独用 `status.initialTopic` 和 `status.topic` 保存首次和当前归属。需要 Chief 处理时，`status.assess.topic` 记录分派。查看当前父关系、材料路径和引用方式见 [Personal FS](fs.md)。
 
+### 更新范围
+
+Topic 提交后只通知订阅者数据有变化。调用方查身份和当前状态时用 `resource` 或 `byRef`。需要展示待办和历史输出时才用 `get` 或 `list` 生成完整视图。
+
+- Chief 用 `recordPromptUsage` 记录当前 Session 的上下文用量和 Stow 状态。旧 Session 的观测以及重复的用量记录不会触发新版本。
+- Gate 交办时用 `recordExternalActivity` 在同一事务内推进 `lastInputAt`。Route 沿归属路径更新活动时间时只提交状态差异，首次命名才同时写入 spec。整条路径与 Input 回执仍一起校验版本、原子提交。
+- 回顾开关和回顾计数由 `setReviewEnabled` 一起更新。改挂与删除依旧按[归属规则](#归属调整与责任交接)和[回收资格](#回收资格)核对依赖。
+
 ## 验收
 
 - 验证同一来源拆分、跨域路由、兜底与撤销后恢复直达。[Route](../../tests/route.test.ts) · [Agent 工具回放](../../tests/pi-agent.test.ts)

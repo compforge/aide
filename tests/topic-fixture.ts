@@ -26,7 +26,7 @@ export class TopicStore extends PersonalTopics {
     resources.storage.register("personal", personalDefinitions);
     const outputStore = new OutputStore(scope.home, target => assertChannelDelivery(target, ["app"]));
     const provider = personalAdmission(new InputStore(scope.home), outputStore);
-    super(resources, createResourceClient(resources, (change) => this.changed(change), undefined, provider), new InputStore(scope.home), outputStore, async () => ({ target: addressFor(scope.home, fixtureAddress(scope.id)), receivers: [] }));
+    super(resources, createResourceClient(resources, undefined, undefined, provider), new InputStore(scope.home), outputStore, async () => ({ target: addressFor(scope.home, fixtureAddress(scope.id)), receivers: [] }));
     this.defaultTopicId = scope.id;
   }
 }
@@ -35,7 +35,7 @@ export async function seedInput(store: PersonalTopics, id: string, spec: InputSu
   if (input.origin === "channel" && !input.source) input.source = fixtureAddress(topicId);
   id = store.inputStore.submit(input.topicKey ?? "personal", id, input).metadata.name;
   const c = await store.ensure(topicId, input.origin === "channel" && input.source ? new (await import("../plugins/personal/address/service.ts")).Addresses(store.resources.storage.home).endpoint(input.source) : undefined);
-  const resources = createResourceClient(store.resources, (change) => store.changed(change));
+  const resources = createResourceClient(store.resources);
   const outputs = status.outputs ?? [];
   for (const o of outputs) {
     const write = outputWrite(c, o);

@@ -2,7 +2,8 @@ import { entersGate, gateDelegation } from "../input/conversation.ts";
 import { DELEGATED_WORK_TYPES, type WorkResource } from "../work/resources.ts";
 import { BATCH_TYPE, type BatchStatus } from "../batch/model.ts";
 import { ONGOING_TYPE, type OngoingSpec, type OngoingStatus } from "../ongoing/model.ts";
-import { isRootTopic } from "./boundary.ts";
+import { isDomainTopic, isRootTopic } from "./boundary.ts";
+import { externalActivity } from "./activity.ts";
 import { AddressRefSchema, type AddressRef } from "../address/model.ts";
 import { OUTPUT_TYPE } from "../output/model.ts";
 import { Addresses, type AddressTarget } from "../address/service.ts";
@@ -20,7 +21,6 @@ import { isDeepStrictEqual } from "node:util";
 import { receiverIdentity, type SayInput, type SayReceipt } from "../output/model.ts";
 import { InputStore } from "../input/store.ts";
 import { PluginResourceStore } from "../../../src/host/plugin/resource/store.ts";
-import type { ResourceClientChange } from "../../../src/host/plugin/resource/client.ts";
 import { DEFAULT_TOPIC_ID, GATE_TOPIC_ID, TOPIC_TYPE, initialTopicName, type Topic, type TopicResource, type TopicInput, type TopicRun, type TopicSpec, type TopicStatus } from "./model.ts";
 import { outputView, type OutputDraft, type OutputView } from "../output/view.ts";
 import { OutputStore } from "../output/store.ts";
@@ -36,17 +36,31 @@ function replyApp(spec: InputSpec) {
 
 /** @spec Topic is a Personal Resource. Input assessment is global; Topic routing determines material visibility and each Output records its producer. */
 export class TopicStore {
-  private readonly listeners = new Set<(topic: Topic) => void>();
   constructor(readonly resources: PluginResourceStore, private readonly client: ResourceClient, readonly inputStore: InputStore, readonly outputStore = new OutputStore(resources.storage.home),
-    private readonly resolveContact?: () => Promise<{ target: AddressRef; receivers: import("@compforge/aide-plugin").ResourceRef[] }>) {
+    private readonly resolveContact?: () => Promise<{ target: AddressRef; receivers: import("@compforge/aide-plugin").ResourceRef[] }>) {}
 
+  /** @spec A late Chief observation never updates a replacement Topic or a new session.
+   * @link docs/personal/topic.md#更新范围
+   * @case tests/topic.test.ts
+   */
+  recordPromptUsage(topic: TopicResource, sessionId: string, promptTokens: number | null, threshold: number): void {
+    const current = this.byRef(resourceRef(topic));
+    if (!current || !isDomainTopic(current) || current.status.agent?.sessionId !== sessionId) return;
+    const agent = current.status.agent;
+    if (!agent.stowInputId && (agent.promptTokens ?? null) === promptTokens) return;
+    const stowSince = promptTokens !== null && promptTokens > threshold
+      ? (agent.stowInputId ? undefined : agent.stowSince) ?? new Date().toISOString() : null;
+    this.resources.patchStatus(TOPIC_TYPE, current.metadata.name, { agent: { promptTokens, stowSince, stowInputId: null } },
+      { namespace: current.metadata.namespace, expectedUid: current.metadata.uid, expectedResourceVersion: current.metadata.resourceVersion });
   }
-  changed(change: ResourceClientChange): void {
-    if (change.resource.kind !== TOPIC_TYPE.kind || change.kind === "deleted") return;
-    const c = this.project(change.resource as TopicResource);
-    for (const listener of this.listeners) listener(c);
+
+  /** Gate records arrival in the handoff transaction. Older replays cannot move the work window back. */
+  recordExternalActivity(topic: TopicResource, at: string): void {
+    if (topic.status.lastInputAt && topic.status.lastInputAt >= at) return;
+    this.resources.patchStatus(TOPIC_TYPE, topic.metadata.name, externalActivity(topic, at),
+      { namespace: topic.metadata.namespace, expectedUid: topic.metadata.uid, expectedResourceVersion: topic.metadata.resourceVersion });
   }
-  subscribe(listener: (topic: Topic) => void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
+
   resource(id: string): TopicResource | undefined {
     const resource = this.resources.find<TopicSpec, TopicStatus>(TOPIC_TYPE, topicKey(id));
     return resource?.metadata.deletionTimestamp ? undefined : resource;

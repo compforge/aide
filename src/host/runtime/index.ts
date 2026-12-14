@@ -24,6 +24,7 @@ export class ApplicationRuntime {
   }
   readonly plugins: Manager;
   private closing?: Promise<void>;
+  private loopTimer?: ReturnType<typeof setInterval>;
   readonly harnesses: { id: string; harness: string; model?: string; effort?: string }[];
   constructor(home: string, options: {
     cwd: string;
@@ -84,9 +85,25 @@ export class ApplicationRuntime {
   }
 
   subscribe(listener: () => void) { return this.executionService?.subscribe(listener) ?? (() => {}); }
-  start() { return this.plugins.start(); }
+  start() {
+    if (!this.loopTimer && !this.closing) {
+      // @why RPC handler timing starts only when the Host can dispatch the request.
+      const intervalMs = 250;
+      let previous = performance.now();
+      this.loopTimer = setInterval(() => {
+        const now = performance.now();
+        const delayMs = Math.round(now - previous - intervalMs);
+        previous = now;
+        if (delayMs >= 1000) this.logger.log({ level: "warn", source: "aide", component: "host",
+          message: "Host event loop delayed", attributes: { delayMs, intervalMs } });
+      }, intervalMs);
+      this.loopTimer.unref();
+    }
+    return this.plugins.start();
+  }
   close(): Promise<void> {
     return this.closing ??= (async () => {
+      clearInterval(this.loopTimer);
       const results = [];
       // Stop resource owners before closing the capability they may still be awaiting.
       for (const close of [() => this.plugins.close(), () => this.executionService?.close(), () => this.logger.close()]) {

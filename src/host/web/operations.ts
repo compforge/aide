@@ -189,7 +189,7 @@ export function webOperations(aide: WebService, log: Logger, settings?: ChannelS
         return reply(200, await receive({ ...input, topicId, source: webAddress(topicId) }));
       } else if (request.method === "POST" && request.path === "/topics/review") {
         const { topicId, enabled } = TopicReviewSchema.parse(request.data);
-        if (!aide.topics.get(topicId)) {
+        if (!aide.topics.resource(topicId)) {
           return reply(404, { error: "会话不存在。" });
         }
         return reply(200, await aide.setTopicReview(topicId, enabled));

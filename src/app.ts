@@ -164,7 +164,9 @@ export class Aide {
       harness: { harnesses: [{ ...this.defaultHarnessConfig }, { id: "weave", harness: "weave" }, { id: ROUTE_HARNESS, harness: "route" }, { id: "chief", harness: "chief" }, { id: "task", harness: "task" }, { id: "routine", harness: "routine" }],
         defaultHarness: this.defaultHarnessConfig.id, createAdapter: options.createAdapter, traceNativeEvents: options.traceNativeEvents },
       plugins: { maxTotalConcurrency: config?.reconcile?.maxTotalConcurrency, connectors: this.connectors, resourceAdmissions: { personal: personalAdmission(this.inputs, this.outputStore) },
-        onResourceChange: (change) => { personal?.topics.changed(change); this.notify(); },
+        // @spec Notify on commit. Only explicit reads project a Topic with its pending Inputs and Output streams.
+        // @case tests/topic.test.ts
+        onResourceChange: () => this.notify(),
         actions: { "personal/topic_session_policy": async (context, raw) => {
           const ref = context.resourceRef;
           if (ref?.kind !== "Topic" || !ref.uid || context.controllerName !== "agent") throw new Error("Session selection requires the owning Topic agent");
@@ -223,7 +225,6 @@ export class Aide {
       for (const resolve of this.outputTransports) { const transport = await resolve(target); if (transport) return transport; }
     }, log, outputPolicy(output));
     this.runtime.subscribe(() => this.notify());
-    this.personal.topics.subscribe(() => this.notify());
   }
 
   health(): { status: "ok" | "unavailable"; unavailablePlugins: string[] } {
@@ -289,18 +290,12 @@ export class Aide {
   subscribe(listener: () => void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
   private notify(): void { for (const listener of this.listeners) listener(); }
   async deleteTopic(topicId: string, revision: number, uid: string): Promise<import("../plugins/personal/topic/model.ts").TopicDeletion> {
-    const scope = this.personal;
-    const result = await scope.deleteTopic(topicId, revision, uid);
-    if (result.deleted) this.notify();
-    return result;
+    return this.personal.deleteTopic(topicId, revision, uid);
   }
 
   async setTopicReview(topicId: string, enabled: boolean) {
-    const scope = this.personal;
-    if (!this.topics.get(topicId)) throw new Error("Topic does not exist");
-    const review = await scope.topics.setReviewEnabled(topicId, enabled);
+    const review = await this.topics.setReviewEnabled(topicId, enabled);
     this.log.info({ topicId, ...review }, "Topic review configured");
-    this.notify();
     return review;
   }
 

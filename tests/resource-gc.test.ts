@@ -112,8 +112,25 @@ test("no released saturated-kind resource means no unrelated tree guards or JSON
   f.storage.configure({ kinds: { "gc.test/Child": { maxCount: 1 } } });
   await f.gc.run(); assert.equal(f.guards(), 0);
   assert.equal(f.logs.at(-1)?.attributes?.checked, 0);
-  const plan = f.storage.db.prepare("EXPLAIN QUERY PLAN SELECT key FROM resources WHERE json_extract(data,'$.object.metadata.owner.uid')=?").all("owner");
-  assert.match(JSON.stringify(plan), /resource_owner/);
+});
+
+test("GC seeks children by owner in the recursive collection query", async t => {
+  const f = fixture(t);
+  f.write("001");
+  f.write("child", { kind: "Child", owner: "001" });
+  f.write("grandchild", { kind: "Child", owner: "child" });
+  f.storage.configure({ kinds: { "gc.test/Record": { maxCount: 1 } } });
+  const db = f.storage.db, prepare = db.prepare.bind(db);
+  const plan: string[] = [];
+  db.prepare = (sql: string) => {
+    if (sql.includes("WITH RECURSIVE owned")) {
+      plan.push(...prepare("EXPLAIN QUERY PLAN " + sql).all("001", 257).map(row => String(row.detail)));
+    }
+    return prepare(sql);
+  };
+  try { await f.gc.run(); } finally { db.prepare = prepare; }
+  assert.ok(plan.some(step => /SEARCH c USING INDEX resource_owner .*<expr>=/.test(step)), plan.join("\n"));
+  for (const key of ["001", "child", "grandchild"]) assert.equal(f.storage.has(key), false);
 });
 
 test("oversized trees are preserved with diagnostics; a blocked first page does not starve later candidates", async t => {

@@ -15,7 +15,7 @@ export function inWorkWindow(topic: TopicResource | undefined, now = Date.now())
 /** @spec External arrivals wake the domain. Replaying or filing older evidence preserves the latest arrival.
  * @link docs/personal/secretary.md#工作窗口
  */
-export function externalActivity(topic: TopicResource, at: string): Partial<TopicStatus> {
+export function externalActivity(topic: TopicResource, at: string): Pick<TopicStatus, "lastInputAt"> {
   const lastInputAt = topic.status.lastInputAt && topic.status.lastInputAt > at ? topic.status.lastInputAt : at;
   return { lastInputAt };
 }
