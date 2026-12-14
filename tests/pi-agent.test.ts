@@ -2392,3 +2392,67 @@ test("A truncated curate answer keeps the Chief transcript", async t => {
     assert.match(JSON.stringify(session.messages), /Unfinished review/);
   } finally { session.dispose(); }
 });
+
+/** @case Even a followUp after an assistant stop retains the whole execution. Only the next execution sees references. */
+test("Chief projects completed reads across live delivery and native resume", { timeout: 30_000 }, async t => {
+  const { Type } = await import("typebox");
+  const { noteResult } = await import("../plugins/personal/messages.ts");
+  let release!: () => void;
+  const pause = new Promise<void>(resolve => { release = resolve; });
+  t.after(() => release());
+  const fixture = await setup(t, (_request, index) => {
+    if (index === 0 || index === 3) return { tool: "read_note", args: {} };
+    if (index === 1) return { text: "First answer", pause };
+    return { text: "Done" };
+  }, "chief");
+  const note = { uid: "uid-one", id: "note-one", version: "v1", name: "Design", text: "note-payload-v1 ".repeat(500) };
+  let executionId = "first";
+  const projections: number[] = [];
+  const open = (sessionId?: string) => openFixtureDomain({ ...fixture.config, sessionId, work: fixture.work,
+    inputBinding: {
+      read: () => ({ executionId, origin: "channel", inputs: [{ id: executionId, origin: "channel", text: "Check evidence" }] }),
+      changed() {}, onProjection: (_, count) => projections.push(count),
+    },
+    tools: [{ name: "read_note", inputOrigins: ["channel"], label: "Note", description: "Read evidence",
+      parameters: Type.Object({}), async execute() { return noteResult(note); } }],
+  });
+  const input = (deliveryId: string) => ({ customType: "aide.input", content: "Request " + deliveryId, display: true,
+    details: { deliveryId, inputs: [{ id: deliveryId, origin: "channel" }] } });
+  const results = (i: number) => (fixture.requests[i]!.messages as { role: string; content: string; tool_call_id: string }[])
+    .filter(m => m.role === "tool");
+  const first = await open();
+  const sessionId = first.sessionId;
+  try {
+    const run = first.sendCustomMessage(input(executionId), { triggerTurn: true });
+    for (let n = 0; n < 200 && fixture.requests.length < 2; n++) await Bun.sleep(10);
+    assert.equal(fixture.requests.length, 2);
+    await first.sendCustomMessage(input("first:more"), { deliverAs: "followUp" });
+    release();
+    await run;
+    assert.match(results(1)[0]!.content, /note-payload-v1/);
+    assert.deepEqual(results(2), results(1));
+    assert.match(JSON.stringify(fixture.requests[2]!.messages), /Request first:more/);
+    executionId = "second";
+    note.version = "v2";
+    note.text = "note-payload-v2 ".repeat(500);
+    await first.sendCustomMessage(input(executionId), { triggerTurn: true });
+    const old = results(3)[0]!;
+    assert.equal(old.tool_call_id, results(1)[0]!.tool_call_id);
+    assert.deepEqual(JSON.parse(old.content), { historical: true, kind: "note", uid: "uid-one", version: "v1", id: "note-one", name: "Design" });
+    assert.match(JSON.stringify(fixture.requests[3]!.messages), /Request first.*First answer.*Request first:more/);
+    assert.deepEqual(results(4)[0], old);
+    assert.match(results(4)[1]!.content, /note-payload-v2/);
+    assert.deepEqual(projections, [1]);
+  } finally { first.dispose(); }
+  executionId = "third";
+  const resumed = await open(sessionId);
+  try {
+    await resumed.sendCustomMessage(input(executionId), { triggerTurn: true });
+    assert.deepEqual(results(5)[0], results(3)[0]);
+    assert.equal(JSON.parse(results(5)[1]!.content).version, "v2");
+    assert.doesNotMatch(JSON.stringify(fixture.requests[5]!.messages), /note-payload-v1|note-payload-v2/);
+    assert.deepEqual(projections, [1, 2]);
+    const original = resumed.sessionManager.buildSessionContext().messages.filter(m => m.role === "toolResult");
+    assert.deepEqual(original.map(m => messageText(m.content)), [results(1)[0]!.content, results(4)[1]!.content]);
+  } finally { resumed.dispose(); }
+});

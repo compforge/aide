@@ -158,6 +158,16 @@ domain Chief 维护所属 domain Topic 的综合认识，也维护其后代 Topi
 
 原生会话通过 Harness 支持的方式初始化、持久化与恢复。新父 Topic 的 Chief 读取子主题认识，不拼接、改写子 Chief 的原生会话文件，不重放已完成 Input。模型请求前的业务背景使用 [Background](../harness/pi.md#当前业务背景) 通道；知识维护见 [主题认识与汇总](topic.md#主题认识与汇总)，删除条件见 [回收资格](topic.md#回收资格)。
 
+每次常规模型请求前，Chief 在 Pi 的 `transformContext` 中[投影历史工具回执](../../plugins/personal/chief/agent/history.ts)。当前 execution 从首条 `aide.input` 开始，同一次执行的 Batch、steer 和 followUp 共用完整现场。即使两次投递之间已有一次正常回答，也要等下一次独立执行开始，才能缩短上一段回执。缺少当前执行起点、上一段没有正常文本答复或执行被截断时，对应现场保持原样。
+
+| 历史回执 | 再次发给模型的内容 |
+| --- | --- |
+| `read_topic`、`read_note` | 资源 UID、当时的版本和可用的名称、ID |
+| `list_notes`、`list_work` | 当页返回数量和是否还有后续页，查询条件保留在原工具调用里 |
+| `read_work`、`upsert_work` | 工作标识、版本及当时可见的标题和状态 |
+
+投影只替换能缩短的成功文本回执，标注 `historical: true`，保留原调用 ID、错误、用户消息和助手答复。历史引用说明当时看到了什么，依赖正文或当前状态时须重新读取。Pi 原生记录不变，重启后从同一分支重建投影。每次执行首次缩短回执时记录数量和减少的文本字符数，Token 用量以实际模型回执为准。
+
 Chief 独立处理一条原生 `aide:curate` Input 并正常收尾时，zone compactor 在同一会话写入 Pi checkpoint。fixed 区域的系统指令与当前 Topic 背景继续由原有机制提供。history 收敛为一条定长回查提示，Chief 可按 Topic 用 `list_inputs`、`list_notes` 找回业务材料。下一条 Input 及其工具调用组成 active 区域。curate 中途收到其它 Input、仍有排队消息，或最终答复失败、取消、截断时保留现场。checkpoint 写入原生会话，重启按同一边界恢复，原始事件仍可观察。整个过程无需模型生成摘要。
 
 事实与方法由 Note 承载，主题、人物、场合和工作的长期认识由各自 summary 承载，Topic tree 保存主题组织关系。职责与沉淀主线见 [Personal](README.md#从-input-到认识与成果)。

@@ -20,7 +20,7 @@ export function timerMessage(content: string, dueAt: string): TimerMessage {
 
 type SnapshotMessage<K extends string, D> = { customType: `aide.${K}`; content: string; details: D & { kind: K } };
 type WorkIdentity = { uid: string; version?: string | number };
-export type TopicMessage = SnapshotMessage<"topic", { uid: string; version?: string }>;
+export type TopicMessage = SnapshotMessage<"topic", { uid: string; version?: string; name?: string }>;
 export type NoteMessage = SnapshotMessage<"note", { uid: string; version: string }>;
 export type TaskMessage = SnapshotMessage<"task", WorkIdentity>;
 export type RoutineMessage = SnapshotMessage<"routine", WorkIdentity>;

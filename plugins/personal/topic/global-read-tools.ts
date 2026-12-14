@@ -8,7 +8,7 @@ import { Type, type TSchema } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { isRootTopic } from "./boundary.ts";
 import type { Store } from "../work/store.ts";
-import { isPrimaryTopic, TOPIC_TYPE, type TopicSpec, type TopicStatus } from "./model.ts";
+import { isPrimaryTopic, topicName, TOPIC_TYPE, type TopicSpec, type TopicStatus } from "./model.ts";
 import { ownerSummary } from "../note/summary.ts";
 import { noteDirectory } from "../note/directory.ts";
 import { repositoryFromTopicKey } from "../source/pull-request/topic.ts";
@@ -56,7 +56,7 @@ export function gateReadTools(store: Store, active: () => unknown): ToolDefiniti
         if (!!requestedUid === !!topicId) throw new Error("Specify exactly one of uid or topicId");
         const value = requestedUid ? topic(requestedUid) : topic(topicId!, "liveId");
         const uid = value.metadata.uid;
-        return snapshotResult({ kind: "topic", uid, version: value.metadata.resourceVersion }, { ...commentFields(store.resources, uid, offset), uid,
+        return snapshotResult({ kind: "topic", uid, name: topicName(value), version: value.metadata.resourceVersion }, { ...commentFields(store.resources, uid, offset), uid,
           topicId: value.spec.id, parentUid: value.status.move?.parentRef.uid, topicKey: value.spec.topicKey, primary: isPrimaryTopic(value),
           understandingVersion: understandingVersion(value, notes(store.resources, uid, "subject")), url: topicURL(value.spec.id), ...pageText({ ...value.spec, ...await readTopicMaterialCounts(store.client, value),
           ...ownerSummary(store.resources, value),

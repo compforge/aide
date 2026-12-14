@@ -51,6 +51,8 @@ export function chiefSession(scope: ExecutionScope, config: PiConfig, dependenci
     };
     let task: ChiefInputTask | undefined;
     const inputBinding: ChiefInputBinding = {
+      onProjection: (executionId, results, charsSaved) =>
+        log.info({ topicId, executionId, results, charsSaved }, "Chief projected historical tool results"),
       onUsageError: err => log.warn({ err, topicId }, "Chief usage origin unavailable"),
       read: deliveryId => {
         const c = active(), execution = c.status.execution!;
