@@ -22,6 +22,80 @@ async function until(check: () => boolean) {
   assert.fail("Timed out waiting for topic");
 }
 
+test("Topic status commits notify once without projecting pending Inputs or Outputs", async t => {
+  const home = mkdtempSync(join(tmpdir(), "topic-updates-"));
+  const aide = new Aide(home, fakeOptions({ async execute() { throw new Error("No Work"); } }, home), pino({ level: "silent" }));
+  t.after(async () => { await aide.close(); rmSync(home, { recursive: true, force: true }); });
+  const topics = aide.topics;
+  const topic = await topics.ensure("domain");
+  const client = createResourceClient(topics.resources);
+  const agent = { harness: "chief", sessionId: "current" };
+  await client.patchStatus(topic, { agent, idleReviewCount: 3 });
+  let notifications = 0, scans = 0;
+  const stop = aide.subscribe(() => { notifications++; });
+  const scope = topics.scope.bind(topics), outputs = topics.outputStore.list.bind(topics.outputStore);
+  topics.scope = uid => { scans++; return scope(uid); };
+  topics.outputStore.list = options => { scans++; return outputs(options); };
+  const read = () => topics.resource("domain")!;
+  topics.recordPromptUsage(topic, "previous", 200, 100);
+  topics.recordPromptUsage({ ...topic, metadata: { ...topic.metadata, uid: "old" } }, "current", 200, 100);
+  assert.equal(notifications, 0);
+  topics.recordPromptUsage(topic, "current", 200, 100);
+  const measured = read();
+  assert.ok(measured.status.agent?.stowSince);
+  assert.equal(measured.status.agent.promptTokens, 200);
+  assert.equal(measured.status.idleReviewCount, 3);
+  assert.equal(notifications, 1);
+  topics.recordPromptUsage(topic, "current", 200, 100);
+  assert.equal(notifications, 1);
+  const at = new Date().toISOString();
+  topics.recordExternalActivity(measured, at);
+  topics.recordExternalActivity(read(), new Date(0).toISOString());
+  assert.equal(notifications, 2);
+  assert.deepEqual(read().status.agent, measured.status.agent);
+  topics.recordPromptUsage(topic, "current", null, 100);
+  assert.deepEqual(read().status.agent, agent);
+  assert.equal(read().status.lastInputAt, at);
+  assert.equal(read().metadata.generation, topic.metadata.generation);
+  assert.equal(notifications, 3);
+  await aide.setTopicReview("domain", false);
+  assert.equal(read().spec.review?.enabled, false);
+  assert.equal(notifications, 4);
+  await aide.setTopicReview("domain", false);
+  assert.equal(notifications, 4);
+  stop();
+  assert.equal(scans, 0);
+  assert.ok(topics.get("domain"));
+  assert.ok(scans > 0);
+});
+
+test("Input and Output lookups seek matching indexes before ordering", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "topic-index-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const store = new TopicStore({ dir });
+  const topic = await store.ensure("domain");
+  const db = store.resources.storage.db, prepare = db.prepare.bind(db);
+  const plans: string[] = [];
+  db.prepare = (sql: string) => {
+    if (sql.startsWith("SELECT r.key FROM resource_indexes") || sql.startsWith("SELECT data FROM resources ") && sql.includes("aide.dev/Output")) {
+      const params = Array.from(sql.matchAll(/\?/g), () => "value");
+      plans.push(prepare("EXPLAIN QUERY PLAN " + sql).all(...params).map(row => row.detail).join(" "));
+    }
+    return prepare(sql);
+  };
+  try {
+    store.inputStore.query("assessPending", topic.metadata.uid);
+    store.outputStore.list({ topicUid: topic.metadata.uid });
+    store.outputStore.list({ executionId: "execution" });
+    store.outputStore.list();
+  } finally { db.prepare = prepare; }
+  assert.equal(plans.length, 4);
+  assert.match(plans[0]!, /^SEARCH i USING COVERING INDEX resource_index_lookup .*name=.+value=/);
+  assert.match(plans[1]!, /SEARCH resources USING INDEX output_topic /);
+  assert.match(plans[2]!, /SEARCH resources USING INDEX output_execution /);
+  assert.match(plans[3]!, /SEARCH resources USING INDEX resource_kind /);
+});
+
 test("Independent Input facts and Personal consumption survive reopening with version guards", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "aide-topic-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

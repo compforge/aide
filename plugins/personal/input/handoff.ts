@@ -1,4 +1,3 @@
-import { externalActivity } from "../topic/activity.ts";
 import { resourceRef } from "./state.ts";
 import { isRootTopic, isDomainTopic } from "../topic/boundary.ts";
 import { TOPIC_TYPE, type TopicResource } from "../topic/model.ts";
@@ -25,8 +24,7 @@ export function appendGateInput(store: Store, gate: TopicResource, args: { input
       throw new Error("Choose a retained handoff from the same Gate and domain Topic");
     const draft = gateHandoff(source, gate, topic, args.text, invitation?.requestId ?? prior?.metadata.name);
     const input = inputs.submit(topic.spec.id, draft.id, draft.spec, draft.status);
-    if (input.status.topic && (!topic.status.lastInputAt || input.metadata.creationTimestamp > topic.status.lastInputAt))
-      store.resources.patchStatus(TOPIC_TYPE, topic.metadata.name, externalActivity(topic, input.metadata.creationTimestamp));
+    if (input.status.topic) store.topics.recordExternalActivity(topic, input.metadata.creationTimestamp);
     return { chief: topic.spec.name || topic.spec.id, status: input.status.assess?.completedAt ? "received" : "invited", inputId: input.metadata.name, topicId: topic.spec.id, topicUid: topic.metadata.uid, requestId: input.spec.handoff?.requestId ?? input.metadata.name };
   });
 }

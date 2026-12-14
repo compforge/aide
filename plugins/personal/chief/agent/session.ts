@@ -29,13 +29,7 @@ function observeStow(config: PiConfig, store: Store, topic: TopicResource, thres
         const measured = u.input + u.cacheRead + u.cacheWrite;
         promptTokens = Number.isSafeInteger(measured) && measured > 0 ? measured : null;
       } else return;
-      const current = store.topics.resource(topic.spec.id);
-      if (!current || !isDomainTopic(current) || current.metadata.uid !== topic.metadata.uid || current.status.agent?.sessionId !== sessionId
-        || (!current.status.agent.stowInputId && (current.status.agent.promptTokens ?? null) === promptTokens)) return;
-      const stowSince = promptTokens !== null && promptTokens > threshold
-        ? (current.status.agent.stowInputId ? undefined : current.status.agent.stowSince) ?? new Date().toISOString() : null;
-      store.resources.patchStatus(TOPIC_TYPE, current.metadata.name, { agent: { promptTokens, stowSince, stowInputId: null } },
-        { expectedUid: current.metadata.uid, expectedResourceVersion: current.metadata.resourceVersion });
+      store.topics.recordPromptUsage(topic, sessionId, promptTokens, threshold);
     },
   };
 }

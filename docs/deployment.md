@@ -111,4 +111,6 @@ Runner 的 Reconcile 日志自动携带 `executionId`；资源与 Printer IPC �
 
 `Plugin Runner Host operation slow` 记录超过 1 秒的非 verb Host 操作、结果数量和耗时；verb 沿用已有起止日志。`Plugin Runner Host round trip slow` 在 Runner 记录超过 1 秒的非 verb RPC 往返时间，并附 Host 回复前的处理耗时与差额。差额包含请求/回复传输、序列化和调度，不能单独等同网络延迟。Host 操作日志耗时从收到请求到回复发出，不包含请求到达 Host 之前的传输等待；并行操作的累计耗时不能当作执行墙钟时间。若未完成操作为空，可结合最近完成操作、Source 阶段日志判断 Runner 内部处理、IPC 传输或事件循环阻塞的可能性，不能仅据此断言 CPU 卡死。
 
+Host 每 250 毫秒采样一次事件循环。定时器比预期晚执行至少 1 秒时，`runtime.log` 记录 `Host event loop delayed` 和延迟值 `delayMs`。多条慢 RPC 同时结束时，可以核对这一时段的延迟和 `Resource collection pass completed`。GC 总时长包含批次间让出执行权的时间。
+
 Repository Source 记录清单状态、交接批次与当前子观察器；PullRequest Source 记录策略检查、扫描、冻结批次、消费进度与游标提交。按同一个 `executionId` 查询即可区分外部调用、资源访问和批处理阶段。诊断不输出资源正文、patch、配置或不透明游标，不包含业务正文。

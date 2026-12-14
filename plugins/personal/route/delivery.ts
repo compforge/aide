@@ -43,8 +43,12 @@ export async function deliver(context: RoutingContext, original: RoutingInput, d
     }
     try {
       await commitStatus(context.resources, [
-        ...touched.map(c => ({ operation: "replace", resource: c, spec: inferNames && !c.spec.name ? { ...c.spec, name: initialTopicName(input.spec.text) } : c.spec,
-          status: { ...c.status, ...(externalInput(input.spec) ? externalActivity(c, input.metadata.creationTimestamp) : {}) } }) as ResourceCommit),
+        ...touched.map((c): ResourceCommit => {
+          const patch = externalInput(input.spec) ? externalActivity(c, input.metadata.creationTimestamp) : {};
+          // Keep every ancestor in the version-checked commit even if its activity is already newer.
+          if (!inferNames || c.spec.name) return { operation: "patchStatus", resource: c, patch };
+          return { operation: "replace", resource: c, spec: { ...c.spec, name: initialTopicName(input.spec.text) }, status: { ...c.status, ...patch } };
+        }),
         { operation: "patchStatus", resource: input, patch: { initialTopic: input.status.initialTopic ?? resourceRef(topics[0]!), topic: resourceRef(topics[0]!), assess, route: { ...input.status.route, ...(completedBy ? { completedBy } : {}), completedAt: at,
           result: { topics: topics.map(resourceRef), reason } } } },
       ]);

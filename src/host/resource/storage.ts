@@ -41,6 +41,9 @@ export class ResourceCapacityError extends Error {
 }
 const kindKey = (type: ResourceType) => `${type.apiVersion.split("/")[0]}/${type.kind}`;
 const databases = new Map<string, ResourceStorage>();
+// @why Start with matching index entries. Driving the join by scope or kind scans unrelated resources to satisfy ORDER BY.
+// @case tests/topic.test.ts
+const indexedResources = "FROM resource_indexes i INDEXED BY resource_index_lookup CROSS JOIN resources r ON r.key=i.source";
 /** @spec All persisted Resources share quotas by Group/Kind across versions and scopes. Reads never materialize a whole database.
  * @spec Retention owners opt into expiry and pressure tiers; other resources require release and reference safety. Protected writes fail closed at capacity.
  * @case tests/resource-capacity.test.ts
@@ -315,7 +318,7 @@ export class ResourceStorage {
         if (options?.matchIndex && !this.hasIndex(scope, type, options.matchIndex.name))
           throw new Error(`Unknown resource index: ${options.matchIndex.name}`);
         const rows = options?.matchIndex
-          ? this.db.prepare("SELECT r.data FROM resource_indexes i JOIN resources r ON r.key=i.source WHERE r.scope=? AND r.kind=? AND i.name=? AND i.value=? ORDER BY r.created,r.rowid")
+          ? this.db.prepare(`SELECT r.data ${indexedResources} WHERE r.scope=? AND r.kind=? AND i.name=? AND i.value=? ORDER BY r.created,r.rowid`)
             .all(scope, kindKey(type), options.matchIndex.name, options.matchIndex.value)
           : this.db.prepare("SELECT data FROM resources WHERE scope=? AND kind=? ORDER BY created,rowid").all(scope, kindKey(type));
         return rows.map(row => { const resource = (JSON.parse(row.data as string) as StoredResource).object; this.parse(scope, resource); return resource; })
@@ -446,7 +449,7 @@ export class ResourceStorage {
   *indexedKeys(scope: string, type: ResourceType, prefix: string, name: string, value: string): Iterable<string> {
     this.assertPrepared(scope, type);
     if (!this.hasIndex(scope, type, name)) throw new Error(`Unknown resource index: ${name}`);
-    for (const row of this.db.prepare("SELECT r.key FROM resource_indexes i JOIN resources r ON r.key=i.source WHERE r.scope=? AND substr(r.key,1,?)=? AND i.name=? AND i.value=? ORDER BY r.created,r.rowid").iterate(scope, prefix.length, prefix, name, value)) yield row.key as string;
+    for (const row of this.db.prepare(`SELECT r.key ${indexedResources} WHERE r.scope=? AND substr(r.key,1,?)=? AND i.name=? AND i.value=? ORDER BY r.created,r.rowid`).iterate(scope, prefix.length, prefix, name, value)) yield row.key as string;
   }
   /** @spec Even idempotent patches validate against the current transaction's dependencies without producing a write.
    * @case tests/note-knowledge.test.ts
