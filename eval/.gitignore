@@ -1,0 +1,5 @@
+/trajectories/
+/runs/
+.env
+.env.*
+*.atif.jsonl
