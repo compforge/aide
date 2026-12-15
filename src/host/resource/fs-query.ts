@@ -8,6 +8,7 @@ export interface DirectoryEntry {
   name: string;
   segment: string;
   entryType: EntryType;
+  updatedAt?: string;
   ref?: ResourceOwnerReference;
   ownerRef?: ResourceOwnerReference;
   virtualPath?: string;
@@ -37,7 +38,7 @@ export type FSQuery =
   | { operation: "rg"; text: string; kind?: string };
 
 interface Frame { segment: string; identity: string; after: string | null }
-type Row = { key: string; item?: DirectoryEntry };
+type Row = { key: string; updatedAt?: string; item?: DirectoryEntry };
 export type DirectoryPage = { rows: Row[]; more: boolean };
 interface WalkSource {
   descend?(entry: DirectoryEntry, kind: string): boolean;

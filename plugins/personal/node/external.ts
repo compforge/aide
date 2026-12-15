@@ -5,7 +5,7 @@ import { OUTPUT_TYPE, type Output } from "../output/model.ts";
 import { outputView } from "../output/view.ts";
 import { PERSON_TYPE, type PersonResource } from "../person/model.ts";
 import { NOTE_TYPE, noteVersion, type NoteResource } from "../note/model.ts";
-import { ownerNotes, summaryContent, summaryText } from "../note/summary.ts";
+import { latestSummaryTime, ownerNotes, summaryContent, summaryText } from "../note/summary.ts";
 import { TOPIC_TYPE, type TopicResource } from "../topic/model.ts";
 import type { TopicStore } from "../topic/store.ts";
 
@@ -21,6 +21,8 @@ export function externalDirectory(topics: TopicStore) {
     view: "external-personal", compactNames: true,
     catalog: name => name === "topics" || name === "persons" || name === "outputs",
     virtual: (owner, path) => hasExternalNotes(owner.ref.kind) && (path === "notes" || path === "README.md"),
+    // Only direct Topic children can lead to more Topics in this view.
+    onlyChildKind: (owner, kind) => owner.ref.kind === TOPIC_TYPE.kind && kind === TOPIC_TYPE.kind,
     // The external notes directory contains only Note files, including Person links.
     descend: (entry, kind) => entry.virtualPath !== "notes" || kind === NOTE_TYPE.kind,
     visible(entry) {
@@ -67,7 +69,7 @@ export function externalDetails(topics: TopicStore, fs: ResourceFilesystem, ref:
   if (hasExternalNotes(ref.kind)) {
     const notes = ownerNotes(resources, { metadata: ref });
     if (!notes.length) return { name, hasSummary: false };
-    const updatedAt = notes.reduce((latest, note) => note.status.updatedAt > latest ? note.status.updatedAt : latest, "");
+    const updatedAt = latestSummaryTime(notes);
     if (!full) return { updatedAt, hasSummary: true, preview: preview(notes.find(note => note.spec.text.trim())?.spec.text ?? "") };
     const parts = summaryContent(notes).summaryNotes.map((part, index) => {
       const { writer, updatedAt } = notes[index]!.status;

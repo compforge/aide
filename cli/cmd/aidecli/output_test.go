@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTextPages(t *testing.T) {
@@ -167,8 +168,22 @@ func TestLongListingShowsUIDOnlyForAmbiguousNames(t *testing.T) {
 	if err := page.writeText(&out, io.Discard, "ls", true); err != nil {
 		t.Fatal(err)
 	}
-	want := "directory Person     Unique/\ndirectory Person     Shared/ [uid=first-uid]\ndirectory Person     Shared/ [uid=second-uid]\n"
+	want := "directory Person     -                 Unique/\ndirectory Person     -                 Shared/ [uid=first-uid]\ndirectory Person     -                 Shared/ [uid=second-uid]\n"
 	if out.String() != want {
 		t.Fatalf("long listing %q, want %q", out.String(), want)
+	}
+}
+
+func TestListingUsesNodeTimeAndFallsBackToLegacyDetails(t *testing.T) {
+	now := time.Date(2026, time.May, 12, 9, 17, 0, 0, time.Local)
+	entry := fsEntry{Segment: "notes", EntryType: "directory", UpdatedAt: now.UTC().Format(time.RFC3339),
+		Details: &fsDetails{UpdatedAt: now.Add(time.Hour).UTC().Format(time.RFC3339)}}
+	for _, want := range []string{"2026-05-12 09:17", "2026-05-12 10:17"} {
+		var out strings.Builder
+		entry.writeListing(&out, entry.label())
+		if !strings.Contains(out.String(), want+"  notes/") {
+			t.Fatalf("missing local time %s in %q", want, out.String())
+		}
+		entry.UpdatedAt = ""
 	}
 }

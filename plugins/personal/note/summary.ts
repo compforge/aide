@@ -43,6 +43,11 @@ function verify(owner: SummaryResource, notes: NoteResource[]) {
 export async function readSummaryNotes(resources: ResourceClient, owner: SummaryResource) {
   return active(await resources.list<NoteSpec, NoteStatus>(NOTE_TYPE, query(owner)));
 }
+export function latestSummaryTime(notes: readonly NoteResource[]) {
+  return notes.reduce<string | undefined>((latest, note) =>
+    !latest || note.status.updatedAt > latest ? note.status.updatedAt : latest, undefined);
+}
+
 export function summaryContent(notes: NoteResource[]) {
   let summary = "";
   const summaryNotes = notes.map(note => {

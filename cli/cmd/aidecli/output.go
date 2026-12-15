@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 )
 
 type fsLink struct {
@@ -23,6 +24,7 @@ type fsDetails struct {
 }
 
 type fsEntry struct {
+	UpdatedAt       string
 	Name            string
 	Details         *fsDetails
 	Target          *fsLink
@@ -47,17 +49,22 @@ func (e fsEntry) writeListing(text *strings.Builder, label string) {
 			target = e.Target.Kind + " " + e.Target.Name
 		}
 	}
-	fmt.Fprintf(text, "%-9s %-10s %s", e.EntryType, kind, label)
+	stamp := e.UpdatedAt
+	if stamp == "" && e.Details != nil {
+		// Older servers only supply the summary or Note timestamp.
+		stamp = e.Details.UpdatedAt
+	}
+	local := "-"
+	if at, err := time.Parse(time.RFC3339, stamp); err == nil {
+		local = at.Local().Format("2006-01-02 15:04")
+	}
+	fmt.Fprintf(text, "%-9s %-10s %-16s  %s", e.EntryType, kind, local, label)
 	if target != "" {
 		fmt.Fprintf(text, " -> %s", target)
 	}
 	if d := e.Details; d != nil {
 		if d.HasSummary != nil && !*d.HasSummary {
 			text.WriteString("  [no summary]")
-		}
-		if d.UpdatedAt != "" {
-			date, _, _ := strings.Cut(d.UpdatedAt, "T")
-			fmt.Fprintf(text, "  %s", date)
 		}
 		if d.Preview != "" && d.Preview != e.Name {
 			fmt.Fprintf(text, "  %s", d.Preview)
@@ -110,6 +117,9 @@ func (page fsPage) writeText(out, hints io.Writer, op string, long bool) error {
 		}
 		if page.UID != "" {
 			fmt.Fprintf(&text, "UID: %s\n", page.UID)
+		}
+		if page.UpdatedAt != "" {
+			fmt.Fprintf(&text, "Updated: %s\n", page.UpdatedAt)
 		}
 		if page.Parent != nil {
 			if page.Parent.Reason != "" {

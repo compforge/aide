@@ -25,6 +25,7 @@ test("FS registration backfills a projection over existing CRDs and dispatches t
   const before = old.db.prepare("SELECT key,data FROM resources ORDER BY key").all();
   let reads = 0, searches = 0;
   current.register("example", [{ ...definition, fs: { catalog: "projects", entryType: "file", open: r => ({
+    updatedAt: r.metadata.name === "project-21" ? "2026-01-02T09:00:00+08:00" : undefined,
     parentRef: null, name: r.spec.label, searchText() { searches++; return r.metadata.name; }, read() { reads++; return { text: r.metadata.name }; },
   }) } }, hidden]);
   await current.prepare();
@@ -35,6 +36,26 @@ test("FS registration backfills a projection over existing CRDs and dispatches t
   assert.equal(first.items.length, 20);
   assert.equal(second.items.length, 3);
   assert.equal(second.next, null);
+  const recent = fs.ls("/projects", "", "updatedAt");
+  assert.equal(recent.items[0]?.uid, "project-21");
+  assert.equal(recent.items[0]?.updatedAt, "2026-01-02T01:00:00.000Z");
+  assert.equal(fs.stat("/projects/project-21").updatedAt, recent.items[0]?.updatedAt);
+  assert.equal(recent.items[1]?.updatedAt, new Date(0).toISOString());
+  assert.ok(recent.next);
+  assert.throws(() => fs.ls("/projects", recent.next!), /cursor/);
+  assert.throws(() => fs.ls("/projects", first.next!, "updatedAt"), /cursor/);
+  const tail = fs.ls("/projects", recent.next!, "updatedAt");
+  assert.equal(tail.next, null);
+  const expected = [...first.items, ...second.items].reverse().filter(e => e.uid !== "project-21");
+  assert.deepEqual([...recent.items.slice(1), ...tail.items], expected);
+  const hiddenRecent = new ResourceFilesystem(current, "example", {} as FSReadContext, {
+    visible: item => item.ref.name < "project-03",
+  });
+  const emptyRecent = hiddenRecent.ls("/projects", "", "updatedAt");
+  assert.deepEqual(emptyRecent.items, []);
+  assert.ok(emptyRecent.next);
+  assert.deepEqual(hiddenRecent.ls("/projects", emptyRecent.next!, "updatedAt").items.map(e => e.ref?.name),
+    ["project-02", "project-01", "project-00"]);
   let visibilityChecks = 0;
   const unique = new ResourceFilesystem(current, "example", {} as FSReadContext, {
     visible(entry) { visibilityChecks++; return entry.ref.name !== "project-22"; },
@@ -171,7 +192,7 @@ test("Virtual files and grouped children use one traversal and defer explicit no
   let stats = 0, bodies = 0;
   const root: ResourceDefinition<{}, {}> = { type, schema, fs: { catalog: "folders", directories: { archive: [], "archive/records": ["Record"] },
     open: () => ({ name: "root", parentRef: null, read: () => "root", stat: () => { stats++; return { label: "primary" }; },
-      files: { "index.txt": { searchable: true, version: "v1", read: () => { bodies++; return { text: "Overview" }; } } } }) } };
+      files: { "index.txt": { searchable: true, version: "v1", updatedAt: () => "2026-01-02T09:00:00+08:00", read: () => { bodies++; return { text: "Overview" }; } } } }) } };
   const record: ResourceDefinition<{}, {}> = { type: { ...type, kind: "Record" }, schema, fs: { entryType: "file",
     open: r => ({ parentRef: parent, name: r.metadata.name, read: () => "record" }) } };
   store.register("example", [root, record]);
@@ -202,6 +223,10 @@ test("Virtual files and grouped children use one traversal and defer explicit no
   store.register("example", [child]);
   store.write("child", "example", { object: { ...child.type, metadata: { ...parent, uid: "child", name: "index.txt",
     creationTimestamp: new Date(0).toISOString(), resourceVersion: "1", generation: 1 }, spec: {}, status: {} } });
+  const recent = fs.ls(rootPath, "", "updatedAt");
+  assert.deepEqual(recent.items.map(e => e.updatedAt), ["2026-01-02T01:00:00.000Z", new Date(0).toISOString(), undefined]);
+  assert.equal(recent.items[0]?.virtualPath, "index.txt");
+  assert.equal(bodies, 1);
   const collision = fs.ls(rootPath).items.filter(item => item.name === "index.txt");
   assert.equal(collision.length, 2);
   assert.equal(fs.read(rootPath + "/" + collision[0]!.segment).text, "Overview");

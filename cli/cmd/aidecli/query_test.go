@@ -31,6 +31,9 @@ func TestHelpFollowsCommandPath(t *testing.T) {
 		{[]string{"fs", "tree", "-h"}, "aidecli fs tree [PATH]", "input submit"},
 		{[]string{"fs", "tree", "--help"}, "--depth", "--scan-limit"},
 		{[]string{"help", "fs", "tree"}, "/topics", "--authenticated"},
+		{[]string{"fs", "find", "-h"}, "--after <next>", "sort-time"},
+		{[]string{"fs", "rg", "-h"}, "until next is null", "sort-time"},
+		{[]string{"fs", "-h"}, "ls -lt", "--authenticated"},
 		{[]string{"fs", "-h"}, "Browse the Aide filesystem", "--authenticated"},
 		{[]string{"input", "submit", "-h"}, "--stdin", "--depth"},
 		{[]string{"version", "--help"}, "Print the aidecli version", "--depth"},
@@ -58,6 +61,7 @@ func TestQueryArguments(t *testing.T) {
 		args []string
 		want map[string]any
 	}{
+		{"ls", []string{"-lt", "--limit", "3"}, map[string]any{"op": "ls", "path": "/", "details": true, "sort": "updatedAt"}},
 		{"ls", nil, map[string]any{"op": "ls", "path": "/"}},
 		{"ls", []string{"/topics"}, map[string]any{"op": "ls", "path": "/topics"}},
 		{"rg", []string{"decision", "--kind", "Topic"}, map[string]any{"op": "rg", "query": "decision", "kind": "Topic"}},

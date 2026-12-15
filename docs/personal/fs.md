@@ -55,6 +55,12 @@ Route、Weave 和领域 Chief 可以从 `/topics` 开始遍历，不能由此读
 
 拼接路径时使用目录返回的 `segment`，以处理重名、保留入口和转义字符。`stat` 查看目录项，跟随链接后查看目标。读取资源时，当前主父节点可见才会返回对应的 `move`。查看链接自身或虚拟文件只能得到该入口的关系。
 
+## 目录项时间
+
+`ls` 和 `stat` 的 `updatedAt` 由各类节点选择。Topic 用最近一次输入时间 `status.lastInputAt`，Note、Person 和 Ongoing 用各自的 `status.updatedAt`。缺少专用时间的资源使用创建时间，包括 Input 和 Output。链接与主路径共享同一时间。
+
+`README.md` 使用当前组成摘要的各篇 Note 中最新的修订时间。读 Topic 目录项可以判断最近何时收到输入，读它的 `README.md` 可以判断摘要何时修订。合成目录如 `notes/` 没有独立时间。
+
 ## 读取和变更
 
 1. 用 `ls`、`tree` 或 `find` 发现路径，或用 `rg` 搜索当前视图提供的文本。列表有 `next` 时继续翻页，即使这页没有命中。
