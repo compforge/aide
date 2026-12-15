@@ -38,7 +38,7 @@ export type FSQuery =
   | { operation: "rg"; text: string; kind?: string };
 
 interface Frame { segment: string; identity: string; after: string | null }
-type Row = { key: string; updatedAt?: string; item?: DirectoryEntry };
+type Row = { key: string; orderKey?: string; item?: DirectoryEntry };
 export type DirectoryPage = { rows: Row[]; more: boolean };
 interface WalkSource {
   descend?(entry: DirectoryEntry, kind: string): boolean;

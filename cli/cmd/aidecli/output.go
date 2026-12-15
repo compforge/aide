@@ -66,8 +66,8 @@ func (e fsEntry) writeListing(text *strings.Builder, label string) {
 		if d.HasSummary != nil && !*d.HasSummary {
 			text.WriteString("  [no summary]")
 		}
-		if d.Preview != "" && d.Preview != e.Name {
-			fmt.Fprintf(text, "  %s", d.Preview)
+		if preview := strings.Join(strings.Fields(d.Preview), " "); preview != "" && preview != e.Name {
+			fmt.Fprintf(text, "\n    %s", preview)
 		}
 	}
 	text.WriteByte('\n')

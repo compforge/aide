@@ -174,6 +174,23 @@ func TestLongListingShowsUIDOnlyForAmbiguousNames(t *testing.T) {
 	}
 }
 
+func TestListingSeparatesPreviewFromCopyableLink(t *testing.T) {
+	page := fsPage{Items: []fsEntry{
+		{EntryType: "symlink", Target: &fsLink{Kind: "Note"}, Segment: "review%2Fplan@12345678",
+			TargetPath: "/topics/Release/notes/review%2Fplan", Details: &fsDetails{Preview: "First line\n next line"}},
+		{EntryType: "file", Kind: "Note", Segment: "done", Name: "done", Details: &fsDetails{Preview: "done"}},
+	}}
+	var out bytes.Buffer
+	if err := page.writeText(&out, io.Discard, "ls", true); err != nil {
+		t.Fatal(err)
+	}
+	want := "symlink   Note       -                 review%2Fplan@12345678 -> /topics/Release/notes/review%2Fplan\n" +
+		"    First line next line\nfile      Note       -                 done\n"
+	if out.String() != want {
+		t.Fatalf("long listing %q, want %q", out.String(), want)
+	}
+}
+
 func TestListingUsesNodeTimeAndFallsBackToLegacyDetails(t *testing.T) {
 	now := time.Date(2026, time.May, 12, 9, 17, 0, 0, time.Local)
 	entry := fsEntry{Segment: "notes", EntryType: "directory", UpdatedAt: now.UTC().Format(time.RFC3339),

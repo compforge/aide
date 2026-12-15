@@ -58,7 +58,7 @@ func run(args []string, in io.Reader, out io.Writer) error {
 
 Use stat or cat for a known path. Use find --depth 1 for direct children, or
 find without --depth for recursive search. Search summaries with rg --kind Topic.
-Use ls -lt for recent entries with local times and previews.
+Use ls for name order or ls -lt for recent entries with local times and previews.
 Use the returned path exactly, including escapes and @ suffixes. Read README.md
 when present, then check notes/ for evidence. Use cat -l for section dates,
 Note ownership and related people.`,

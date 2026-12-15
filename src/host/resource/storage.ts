@@ -185,7 +185,7 @@ export class ResourceStorage {
 
   private indexVersion(definition: ResourceDefinition): string {
     return JSON.stringify([1, definition.indexVersion ?? 1, Object.keys(definition.indexes ?? {}).sort(), Object.keys(definition.orderedIndexes ?? {}).sort(),
-      ...(definition.fs ? [["fs/v5", definition.fs.catalog, !!definition.fs.mountRoot]] : [])]);
+      ...(definition.fs ? [["fs/v6", definition.fs.catalog, !!definition.fs.mountRoot]] : [])]);
   }
   private markPrepared(scope: string, definition: ResourceDefinition): void {
     this.db.prepare("INSERT INTO resource_index_versions VALUES (?,?,?,?) ON CONFLICT(scope,api_version,kind) DO UPDATE SET version=excluded.version")
@@ -379,6 +379,7 @@ export class ResourceStorage {
       const alias = fsAlias(label, resource.metadata.uid);
       const updatedAt = new Date(node.updatedAt ?? resource.metadata.creationTimestamp).toISOString();
       const indexChild = (directory: string) => {
+        addOrdered("aide.fs.name", directory, label);
         addOrdered("aide.fs.updatedAt", directory, updatedAt);
         const index = fsChildNameIndex(directory, label);
         add.run(key, index.name, index.value);

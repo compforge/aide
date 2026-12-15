@@ -36,6 +36,13 @@ test("FS registration backfills a projection over existing CRDs and dispatches t
   assert.equal(first.items.length, 20);
   assert.equal(second.items.length, 3);
   assert.equal(second.next, null);
+  const named = fs.ls("/projects", "", "name");
+  assert.ok(named.next);
+  const rest = fs.ls("/projects", named.next, "name");
+  assert.equal(rest.next, null);
+  assert.deepEqual([...named.items, ...rest.items], [...first.items, ...second.items]
+    .sort((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name))));
+  assert.throws(() => fs.ls("/projects", named.next!, "updatedAt"), /cursor/);
   const recent = fs.ls("/projects", "", "updatedAt");
   assert.equal(recent.items[0]?.uid, "project-21");
   assert.equal(recent.items[0]?.updatedAt, "2026-01-02T01:00:00.000Z");
@@ -66,6 +73,10 @@ test("FS registration backfills a projection over existing CRDs and dispatches t
   const scoped = new ResourceFilesystem(current, "example", {} as FSReadContext, {
     view: "limited", visible: entry => entry.ref.name > "project-19",
   });
+  const filtered = scoped.ls("/projects", "", "name");
+  assert.deepEqual(filtered.items.map(e => e.uid), ["project-22"]);
+  assert.ok(filtered.next);
+  assert.deepEqual(scoped.ls("/projects", filtered.next, "name").items.map(e => e.uid), ["project-20", "project-21"]);
   const empty = scoped.ls("/projects");
   assert.deepEqual(empty.items, []);
   assert.ok(empty.next);
@@ -137,6 +148,15 @@ test("FS registration backfills a projection over existing CRDs and dispatches t
   const qualified = compact.find("/projects", { name: "duplicate", limit: 100 }).items[0]!;
   assert.equal(qualified.segment, segment);
   assert.equal(compact.stat(qualified.path).uid, info.uid);
+
+  // Equal names straddle the 20-row boundary. Both short paths must still resolve.
+  current.write("twin", "example", { object: { ...type, metadata: { ...first.items[0]!.ref!, name: "twin", uid: "twin",
+    creationTimestamp: new Date(0).toISOString(), resourceVersion: "1", generation: 1 }, spec: { label: "project-17" }, status: {} } });
+  const head = compact.ls("/projects", "", "name");
+  const next = compact.ls("/projects", head.next!, "name");
+  const twins = [head.items.at(-1)!, next.items[0]!];
+  assert.deepEqual(twins.map(e => e.name), ["project-17", "project-17"]);
+  assert.deepEqual(twins.map(e => compact.stat("/projects/" + e.segment).uid), ["project-17", "twin"]);
 });
 
 test("Recursive FS queries respect link cycles, live visibility and a view's search projection", t => {
@@ -227,6 +247,7 @@ test("Virtual files and grouped children use one traversal and defer explicit no
   assert.deepEqual(recent.items.map(e => e.updatedAt), ["2026-01-02T01:00:00.000Z", new Date(0).toISOString(), undefined]);
   assert.equal(recent.items[0]?.virtualPath, "index.txt");
   assert.equal(bodies, 1);
+  assert.deepEqual(fs.ls(rootPath, "", "name").items.map(e => e.virtualPath ?? e.uid), ["archive", "index.txt", "child"]);
   const collision = fs.ls(rootPath).items.filter(item => item.name === "index.txt");
   assert.equal(collision.length, 2);
   assert.equal(fs.read(rootPath + "/" + collision[0]!.segment).text, "Overview");
