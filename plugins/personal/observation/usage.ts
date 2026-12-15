@@ -2,7 +2,7 @@ import { usageRoles, usageCall, type UsageStore, type Tokens, type UsageRole, ty
 
 export interface UsageFilter { window: "24h" | "7d"; role?: UsageRole; provider?: string; model?: string }
 
-class Group {
+export class UsageGroup {
   calls = 0;
   auxiliaryRecords = 0;
   auxiliaryTokens = 0;
@@ -26,9 +26,9 @@ class Group {
       median: quantile(0.5), p95: quantile(0.95), total: Object.values(this.totals).reduce((a,b) => a+b, 0) };
   }
 }
-function group(map: Map<string,Group>, key: string) {
+function group(map: Map<string,UsageGroup>, key: string) {
   let value = map.get(key);
-  if (!value) { value = new Group(); map.set(key, value); }
+  if (!value) { value = new UsageGroup(); map.set(key, value); }
   return value;
 }
 const windowStart = (now: number, filter: UsageFilter) => now - (filter.window === "7d" ? 7 : 1) * 86_400_000;
@@ -38,10 +38,10 @@ export function sessionCalls(store: UsageStore, id: string, filter: UsageFilter 
 }
 export function usageReport(store: UsageStore, filter: UsageFilter, now = Date.now()) {
   const since = windowStart(now, filter);
-  const roles = new Map(usageRoles.map(role => [role, new Group()]));
-  const byOrigin = new Map<string, Group>();
-  const byModel = new Map<string, Group>();
-  const bySession = new Map<string, Group>();
+  const roles = new Map(usageRoles.map(role => [role, new UsageGroup()]));
+  const byOrigin = new Map<string, UsageGroup>();
+  const byModel = new Map<string, UsageGroup>();
+  const bySession = new Map<string, UsageGroup>();
   const minuteTotals = new Map<number, number>();
   const identities = new Map<string, UsageRole>();
   for (const row of store.calls(since, now, filter)) {

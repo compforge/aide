@@ -103,14 +103,14 @@ export class UsageStore {
       .run(session, id, role, at, provider, model, origin ?? null, auxiliary ?? null,
         tokens?.input ?? null, tokens?.output ?? null, tokens?.cacheRead ?? null, tokens?.cacheWrite ?? null);
   }
-  private filter(since: number, until: number, filter: UsageFilter, session?: string) {
+  private filter(since: number, until: number, filter: Partial<UsageFilter>, session?: string) {
     const where = ["at BETWEEN ? AND ?"], params: SQLInputValue[] = [since, until];
     for (const [field, value] of [["role", filter.role], ["provider", filter.provider], ["model", filter.model], ["session", session]]) {
       if (value) { where.push(field + " = ?"); params.push(value); }
     }
     return { sql: where.join(" AND "), params };
   }
-  *calls(since: number, until: number, filter: UsageFilter) {
+  *calls(since: number, until: number, filter: Partial<UsageFilter>) {
     const { sql, params } = this.filter(since, until, filter);
     yield* this.db.prepare("SELECT * FROM calls WHERE " + sql).iterate(...params) as Iterable<UsageRow>;
   }
