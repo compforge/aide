@@ -46,13 +46,17 @@ function describe({ at, link, catalog, virtual, segment }: Resolved): DirectoryE
     ...(link ? { target: at.ref, targetEntryType: at.entryType } : {}) };
 }
 
+type DirectoryOrder = { by: "name" | "updatedAt"; value: string };
+
 /** Merge the bounded index page with virtual entries. Hidden rows also advance the encrypted cursor. */
-function recentPage(rows: DirectoryPage["rows"], after: string, before: string, limit: number, more = false): DirectoryPage {
-  // Match SQLite's binary order, including equal timestamps and non-ASCII resource keys.
-  const compare = (a: { key: string; updatedAt: string }, b: { key: string; updatedAt: string }) =>
-    a.updatedAt === b.updatedAt ? Buffer.compare(Buffer.from(b.key), Buffer.from(a.key)) : a.updatedAt > b.updatedAt ? -1 : 1;
-  const cursor = { key: after, updatedAt: before };
-  const candidates = rows.map(row => ({ ...row, updatedAt: row.updatedAt ?? row.item?.updatedAt ?? "" }))
+function orderedPage(rows: DirectoryPage["rows"], after: string, order: DirectoryOrder, limit: number, more = false): DirectoryPage {
+  // Match SQLite BINARY for both the indexed value and the resource key, including non-ASCII names.
+  const direction = order.by === "name" ? 1 : -1;
+  const binary = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
+  const compare = (a: { key: string; orderKey: string }, b: { key: string; orderKey: string }) =>
+    direction * (binary(a.orderKey, b.orderKey) || binary(a.key, b.key));
+  const cursor = { key: after, orderKey: order.value };
+  const candidates = rows.map(row => ({ ...row, orderKey: row.orderKey ?? row.item?.[order.by] ?? "" }))
     .filter(row => !after || compare(row, cursor) > 0).sort(compare);
   return { rows: candidates.slice(0, limit), more: more || candidates.length > limit };
 }
@@ -69,7 +73,9 @@ export class ResourceFilesystem {
     return this.storage.fsDefinitions(this.scope).filter(d => d.fs?.catalog && (this.access.catalog?.(d.fs.catalog) ?? true));
   }
 
-  private rows(where: string, args: string[], limit: number, recent = false) {
+  private rows(where: string, args: string[], limit: number, sort?: DirectoryOrder["by"]) {
+    const recent = sort === "updatedAt";
+    const orderBy = recent ? "e.order_key DESC,e.source DESC" : sort === "name" ? "e.order_key,e.source" : "e.source";
     const definitions = this.storage.fsDefinitions(this.scope);
     if (!definitions.length) return [];
     const types = definitions.flatMap(({ type }) => [type.apiVersion, type.kind]);
@@ -79,12 +85,12 @@ export class ResourceFilesystem {
       r.data->>'$.object.apiVersion' AS apiVersion,r.data->>'$.object.metadata.name' AS id,
       r.data->>'$.object.metadata.resourceVersion' AS version,n.value AS label,p.value AS parent,
       ${recent ? "e" : "t"}.order_key AS updatedAt
-      FROM ${recent ? "resource_ordered_indexes" : "resource_indexes"} e CROSS JOIN resources r ON r.key=e.source
+      FROM ${sort ? "resource_ordered_indexes" : "resource_indexes"} e CROSS JOIN resources r ON r.key=e.source
       JOIN resource_indexes n ON n.source=r.key AND n.name='aide.fs.name'
       JOIN resource_indexes p ON p.source=r.key AND p.name='aide.fs.parent'
       ${recent ? "" : "JOIN resource_ordered_indexes t ON t.source=r.key AND t.index_name='aide.fs.updatedAt' AND t.index_value=p.value"}
       WHERE r.scope=? AND r.data->>'$.object.metadata.namespace'=? AND (r.data->>'$.object.apiVersion',r.data->>'$.object.kind') IN (VALUES ${placeholders})
-        AND ${where} ORDER BY ${recent ? "e.order_key DESC,e.source DESC" : "e.source"} LIMIT ?`)
+        AND ${where} ORDER BY ${orderBy} LIMIT ?`)
       .all(this.scope, this.access.namespace ?? "v1", ...types, ...args, limit);
     return rows.map(row => ({ key: String(row.key), entry: {
       entryType: this.storage.definition(this.scope, { apiVersion: String(row.apiVersion), kind: String(row.kind) }).fs!.entryType ?? "directory",
@@ -121,15 +127,16 @@ export class ResourceFilesystem {
 
   private visible(entry: FSEntry) { return this.access.visible?.(entry, this) ?? true; }
 
-  private children(parent: string, after: string, match?: Match, limit = pageSize, kinds?: readonly string[], exclude = false, before?: string) {
+  private children(parent: string, after: string, match?: Match, limit = pageSize, kinds?: readonly string[], exclude = false, order?: DirectoryOrder) {
     let where: string;
     let args: string[];
-    if (before !== undefined) {
-      where = "e.index_name='aide.fs.updatedAt' AND e.scope=? AND e.namespace=? AND e.index_value=?";
+    if (order) {
+      const index = order.by === "name" ? "aide.fs.name" : "aide.fs.updatedAt";
+      where = `e.index_name='${index}' AND e.scope=? AND e.namespace=? AND e.index_value=?`;
       args = [this.scope, this.access.namespace ?? "v1", parent];
       if (after) {
-        where += " AND (e.order_key,e.source)<(?,?)";
-        args.push(before, after);
+        where += " AND (e.order_key,e.source)" + (order.by === "name" ? ">" : "<") + "(?,?)";
+        args.push(order.value, after);
       }
     } else if (match) {
       const index = fsChildNameIndex(parent, match.name);
@@ -147,7 +154,7 @@ export class ResourceFilesystem {
       where += " AND r.data->>'$.object.metadata.name'=? AND r.data->>'$.object.kind'=? AND r.data->>'$.object.apiVersion'=?";
       args.push(match.resource.name, match.resource.kind, match.resource.apiVersion);
     }
-    return this.rows(where, args, limit + 1, before !== undefined);
+    return this.rows(where, args, limit + 1, order?.by);
   }
 
   private *matches(parent: string, match: Match, kinds?: readonly string[], exclude = false) {
@@ -268,50 +275,49 @@ export class ResourceFilesystem {
   }
 
   private page({ at, virtual }: Resolved, after: string, limit: number,
-    { project = describe, kind, before }: { project?: typeof describe; kind?: string; before?: string } = {}): DirectoryPage {
-    const recent = before !== undefined;
+    { project = describe, kind, order }: { project?: typeof describe; kind?: string; order?: DirectoryOrder } = {}): DirectoryPage {
     if (at === "/") {
       const definitions = this.catalogs();
-      const catalogs = [...new Set(definitions.map(d => d.fs!.catalog!))].sort().filter(name => recent || name > after);
-      const rows = catalogs.slice(0, recent ? catalogs.length : limit).map(name => {
+      const catalogs = [...new Set(definitions.map(d => d.fs!.catalog!))].sort().filter(name => order || name > after);
+      const rows = catalogs.slice(0, order ? catalogs.length : limit).map(name => {
         const definition = definitions.find(d => d.fs!.catalog === name)!;
         if (!definition.fs!.mountRoot) return { key: name, item: project({ at: "/" + name, link: false }) };
         const roots = this.children("/" + name, "", undefined, 1);
         const root = roots.length === 1 && roots[0]!.entry;
         return { key: name, item: root && this.visible(root) ? project({ at: root, link: false, catalog: name }) : undefined };
       });
-      return recent ? recentPage(rows, after, before, limit) : { rows, more: catalogs.length > limit };
+      return order ? orderedPage(rows, after, order, limit) : { rows, more: catalogs.length > limit };
     }
     if (virtual?.type === "file" || (typeof at !== "string" && at.entryType === "file")) return { rows: [], more: false };
-    // Virtual entries sort before stored resources in the directory keyset.
+    // Virtual entries precede stored resources only in the unsorted walk.
     const virtualKey = "\u0000";
     const inVirtual = !after || after.startsWith(virtualKey);
     const virtuals = typeof at === "string" ? [] : this.virtuals(at, virtual?.path);
     const reserved = new Set(virtuals.map(v => v.path.split("/").at(-1)!));
     const narrow = kind && !virtual && typeof at !== "string" && this.access.onlyChildKind?.(at, kind) ? [kind] : undefined;
-    const entries = narrow || (!recent && !inVirtual) ? [] : virtuals
+    const entries = narrow || (!order && !inVirtual) ? [] : virtuals
       .map(v => ({ key: virtualKey + v.path, item: project({ at, link: false, virtual: v }) }))
-      .filter(row => recent || row.key > after).sort((a, b) => a.key < b.key ? -1 : 1);
-    if (!recent && entries.length > limit) return { rows: entries.slice(0, limit), more: true };
+      .filter(row => order || row.key > after).sort((a, b) => a.key < b.key ? -1 : 1);
+    if (!order && entries.length > limit) return { rows: entries.slice(0, limit), more: true };
     const parent = typeof at === "string" ? at : "@" + at.ref.uid;
     const folders = typeof at === "string" ? undefined : this.layout(at).directories;
     const kinds = virtual ? folders?.[virtual.path] : folders && Object.values(folders).flat();
-    const remaining = recent ? limit : limit - entries.length;
-    const rows = this.children(parent, !recent && inVirtual ? "" : after, undefined, remaining,
-      narrow ?? kinds, !narrow && !virtual, before);
+    const remaining = order ? limit : limit - entries.length;
+    const rows = this.children(parent, !order && inVirtual ? "" : after, undefined, remaining,
+      narrow ?? kinds, !narrow && !virtual, order);
     const page = rows.slice(0, remaining);
     const names = page.map(({ entry }) => this.access.compactNames && shortLabel(entry.name) !== entry.name
       ? fsAlias(entry.name, entry.ref.uid) : entry.name);
     const duplicates = this.duplicateNames(parent, names);
     const projected = page.map(({ key, entry }, index) => {
-      if (!this.visible(entry)) return { key, updatedAt: entry.updatedAt };
+      if (!this.visible(entry)) return { key, orderKey: order && entry[order.by] };
       const name = names[index]!;
       const segment = reserved.has(name) || duplicates.has(name)
         ? this.segment(parent, entry, reserved, kinds, !virtual) : fsNameSegment(name);
       return { key, item: project({ at: entry, link: entry.parent !== parent, segment }) };
     });
     const combined = [...entries, ...projected];
-    return recent ? recentPage(combined, after, before, limit, rows.length > limit)
+    return order ? orderedPage(combined, after, order, limit, rows.length > limit)
       : { rows: combined, more: rows.length > remaining };
   }
 
@@ -375,13 +381,13 @@ export class ResourceFilesystem {
    * @link docs/plugin/resource.md#resource-fs
    * @case tests/resource-fs.test.ts
    */
-  ls(path = ".", after = "", sort?: "updatedAt") {
+  ls(path = ".", after = "", sort?: DirectoryOrder["by"]) {
     return this.storage.transaction(() => {
       const location = this.resolve(path);
       const binding = JSON.stringify([this.cursorScope(), "ls", path, entryId(describe(location)), sort]);
-      const position = after ? decodeCursor<{ key: string; updatedAt?: string }>(after, binding) : undefined;
+      const position = after ? decodeCursor<{ key: string; orderKey?: string }>(after, binding) : undefined;
       const page = this.page(location, position?.key ?? "", pageSize, {
-        before: sort ? position?.updatedAt ?? "" : undefined,
+        order: sort && { by: sort, value: position?.orderKey ?? "" },
         project: child => {
           const item = describe(child);
           if (child.virtual?.type === "file" && typeof child.at !== "string") {
@@ -397,7 +403,7 @@ export class ResourceFilesystem {
         return [targetPath ? { ...item, targetPath } : item];
       });
       const last = page.rows.at(-1);
-      return { items, next: page.more && last ? encodeCursor({ key: last.key, updatedAt: last.updatedAt }, binding) : null };
+      return { items, next: page.more && last ? encodeCursor({ key: last.key, orderKey: last.orderKey }, binding) : null };
     });
   }
 

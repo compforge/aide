@@ -22,6 +22,8 @@ export function installPageIndex(db: DatabaseSync) {
         PRIMARY KEY(source,index_name,index_value));
       CREATE INDEX IF NOT EXISTS resource_ordered_lookup ON resource_ordered_indexes
         (scope,api_version,kind,index_name,index_value,namespace,order_key,resource_name,source);
+      CREATE INDEX IF NOT EXISTS resource_fs_name ON resource_ordered_indexes
+        (scope,namespace,index_value,order_key,source) WHERE index_name='aide.fs.name';
       CREATE INDEX IF NOT EXISTS resource_fs_recent ON resource_ordered_indexes
         (scope,namespace,index_value,order_key DESC,source DESC) WHERE index_name='aide.fs.updatedAt';
       CREATE TABLE IF NOT EXISTS resource_page_secrets (id INTEGER PRIMARY KEY, secret TEXT NOT NULL);

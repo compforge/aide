@@ -289,9 +289,9 @@ test("aidecli reads the authenticated FS from a different cwd and preserves page
   assert.equal(profile.details.preview, "Coordinates releases.");
   assert.ok(profile.details.updatedAt);
   const matches = await run(["find", "-l", "/persons", "--depth", "1", "--name", "Lee", "--limit", "1"]);
-  assert.match(matches.stdout, /\d{4}-\d\d-\d\d \d\d:\d\d  \/persons\/Lee@[a-f0-9]{8}  Coordinates releases\./);
+  assert.match(matches.stdout, /\d{4}-\d\d-\d\d \d\d:\d\d  \/persons\/Lee@[a-f0-9]{8}\n    Coordinates releases\./);
   assert.match(matches.stdout, /Lee@[a-f0-9]{8}  \[no summary\]/);
-  assert.match((await run(["ls", "-l", "/persons"])).stdout, /Coordinates releases\./);
+  assert.match((await run(["ls", "-l", "/persons"])).stdout, /\n    Coordinates releases\.\n/);
   assert.match((await run(["cat", "-l", profile.path + "/README.md"])).stdout, /^# Lee\nUpdated: .+\n\nCoordinates releases\./);
   const linked = await run(["cat", "-l", profile.path + "/notes/routing evidence"]);
   assert.match(linked.stdout, /Subject: \/topics\/Example\nNature: semantic\nPeople: \/persons\/Lee@[a-f0-9]{8}\n\nrouting evidence$/);
@@ -307,6 +307,8 @@ test("aidecli reads the authenticated FS from a different cwd and preserves page
     { id: "a", text: "earlier", updatedAt: "2024-01-01T00:00:00.000Z" },
     { id: "z", text: "latest", updatedAt: "2030-01-01T10:20:30.000Z", people: [personRef(person)] },
   ]);
+  assert.equal((await run(["ls", notes])).stdout, "earlier\nlatest\nrouting evidence\n");
+  assert.equal((await run(["ls", notes, "--limit", "1"])).stdout, "earlier\n");
   assert.equal((await run(["ls", "-t", notes, "--limit", "1"])).stdout, "latest\n");
   assert.match((await run(["ls", "-lt", notes, "--limit", "1"])).stdout, /\d{4}-\d\d-\d\d \d\d:\d\d  latest\n$/);
   const newest = (await page("ls", "-t", profile.path + "/notes")).items[0];

@@ -13,7 +13,7 @@ type fsOperation struct{ use, short, detail string }
 const searchHelp = " Text scans up to --scan-limit entries across pages. JSON returns one page. Even if items is empty, repeat the same query with --after <next> until next is null."
 
 var fsOperations = []fsOperation{
-	{"ls [PATH]", "List directory entries", "PATH defaults to /. Use -lt for local times and previews, newest first. Sorting precedes pagination and --limit. Text lists all visible entries unless --limit is supplied."},
+	{"ls [PATH]", "List directory entries", "PATH defaults to /. Entries are sorted by full name. Use -t for newest first and -l for local times and indented previews. Sorting precedes pagination and --limit. Text lists all visible entries unless --limit is supplied. JSON returns one page."},
 	{"stat [PATH]", "Show metadata for an entry", "PATH defaults to /topics."},
 	{"tree [PATH]", "Show a directory tree", "PATH defaults to /topics. Text follows pages automatically. --limit counts visible entries, including the root. JSON returns one page with its continuation cursor."},
 	{"find [PATH]", "Find entries by name, kind or type", "PATH defaults to /topics. Use --depth 1 for direct children." + searchHelp},

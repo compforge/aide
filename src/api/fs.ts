@@ -23,7 +23,7 @@ export function queryFS(topics: TopicStore, q: z.infer<typeof FSQuerySchema>) {
   switch (q.op) {
     case "ls":
     case "find": return topics.resources.storage.transaction(() => {
-      const page = q.op === "ls" ? fs.ls(q.path, q.after, q.sort) : fs.find(q.path, q);
+      const page = q.op === "ls" ? fs.ls(q.path, q.after, q.sort ?? "name") : fs.find(q.path, q);
       if (!q.details) return page;
       return { ...page, items: page.items.map(item => item.ref
         ? { ...item, details: externalDetails(topics, fs, item.ref, false) } : item) };
