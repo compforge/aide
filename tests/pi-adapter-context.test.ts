@@ -5,6 +5,53 @@ import type { HarnessEvent } from "../src/host/harness/adapter.ts";
 import type { LogEntry } from "../src/host/logging.ts";
 import { PiAdapter, type PiSession } from "../src/host/harness/pi/adapter.ts";
 
+/** @case A tool-only ending requires explicit success for every call in the last batch, even with interleaved progress. */
+test("Pi validates the last tool batch before settling without final text", { timeout: 5000 }, async () => {
+  let emit!: (event: AgentSessionEvent) => void;
+  let scenario = "";
+  const native: PiSession = {
+    sessionId: "native", sessionFile: "/nonexistent/aide-test-pi-tools.jsonl",
+    subscribe(listener) { emit = listener; return () => {}; },
+    async bindExtensions() {}, dispose() {}, async abort() {},
+    extensionRunner: { async emit() {} } as unknown as PiSession["extensionRunner"],
+    async prompt() {
+      const batch = (...ids: string[]) => emit({ type: "message_end", message: {
+        role: "assistant", api: "openai-completions", provider: "fixture", model: "test", stopReason: "toolUse", timestamp: Date.now(),
+        content: [{ type: "text", text: "Working" }, ...ids.map(id => ({ type: "toolCall" as const, name: "commit", id, arguments: {} }))],
+        usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+      } });
+      const result = (toolCallId: string, terminate: boolean, isError = false) => emit({
+        type: "tool_execution_end", toolName: "commit", toolCallId, result: { terminate }, isError,
+      });
+      batch("a", "b");
+      result("b", true);
+      if (scenario !== "missing") result(scenario === "wrong-id" ? "c" : "a", scenario !== "mixed", scenario === "failed");
+      if (scenario === "next-round") batch("c");
+      emit({ type: "agent_settled", aborted: scenario === "cancelled" });
+    },
+  };
+  const adapter = new PiAdapter({ createSession: async () => native });
+  const events: HarnessEvent[] = [];
+  let idle!: () => void;
+  const ref = await adapter.create({ cwd: "/tmp" }, event => {
+    events.push(event);
+    if (event.kind === "state_update" && event.payload.state === "idle") idle();
+  }, () => {});
+  try {
+    for (scenario of ["success", "missing", "wrong-id", "mixed", "failed", "next-round", "cancelled"]) {
+      const done = new Promise<void>(resolve => { idle = resolve; });
+      const receipt = await adapter.prompt(ref, { invocationId: scenario, messageId: scenario, blocks: [{ type: "text", text: "Run" }] });
+      assert.ok(receipt.accepted);
+      await done;
+      const stop = events.at(-1);
+      assert.ok(stop?.kind === "state_update");
+      assert.equal(stop.payload.stopReason, scenario === "success" ? "end_turn" : scenario === "cancelled" ? "cancelled" : "error", scenario);
+    }
+    assert.ok(!events.some(e => e.kind === "agent_message" && e.payload.phase === "final"));
+  } finally { await adapter.close(ref); }
+});
+
 /** @case A failed invocation cannot accept more inputs, but independent calls reuse the native session. */
 for (const rejects of [false, true]) test(`Pi compaction failure is scoped to the turn (native rejection: ${rejects})`, { timeout: 5000 }, async () => {
   let emit!: (event: AgentSessionEvent) => void;

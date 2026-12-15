@@ -23,7 +23,7 @@ interface Turn {
   compactionFailure?: string;
   id: string; done?: Promise<void>; cancelled: boolean;
   streaming?: { messageId: string; thoughtId: string };
-  lastMessage?: { id: string; text: string; stop: string; error?: string };
+  lastMessage?: { id: string; text: string; stop: string; error?: string; pendingTermination?: Set<string> };
   settled?: { reason: "end_turn" | "error" | "cancelled"; error?: string };
 }
 interface Session {
@@ -237,6 +237,7 @@ export class PiAdapter implements Harness {
       });
     }
     if (event.type === "message_start") {
+      if (event.message.role !== "toolResult" && turn.lastMessage) turn.lastMessage.pendingTermination = undefined;
       const customType = event.message.role === "custom" ? event.message.customType : undefined;
       const messageId = deliveredMessageId(event.message, customType);
       if (messageId && turn.steering.get(messageId) === customType && turn.steering.delete(messageId)) {
@@ -271,6 +272,12 @@ export class PiAdapter implements Harness {
         payload: { messageId: ids.thoughtId, content: [{ type: "text", text: thought }] } });
       turn.lastMessage = { id: ids.messageId, text: message.content.filter((part) => part.type === "text").map((part) => part.text).join("\n"),
         stop: message.stopReason, error: message.errorMessage };
+      // @spec Only a complete batch of explicitly terminating tool successes can settle without a final answer.
+      if (message.stopReason === "toolUse") {
+        const calls = message.content.filter(part => part.type === "toolCall");
+        const ids = new Set(calls.map(call => call.id));
+        if (ids.size && ids.size === calls.length) turn.lastMessage.pendingTermination = ids;
+      }
       if (turn.lastMessage.text) session.sink({ kind: "agent_message", invocationId: turn.id,
         payload: { messageId: turn.lastMessage.id, content: [{ type: "text", text: turn.lastMessage.text }] } });
       session.sink({ kind: "usage_update", invocationId: turn.id, payload: { inputTokens: message.usage.input,
@@ -279,10 +286,15 @@ export class PiAdapter implements Harness {
       session.sink({ kind: "tool_call_update", invocationId: turn.id, payload: { toolCallId: event.toolCallId,
         title: event.toolName, status: "in_progress", rawInput: event.args } });
     } else if (event.type === "tool_execution_end") {
+      const last = turn.lastMessage;
+      if (last?.pendingTermination && (event.isError || event.result?.terminate !== true || !last.pendingTermination.delete(event.toolCallId))) {
+        last.pendingTermination = undefined;
+      }
       session.sink({ kind: "tool_call_update", invocationId: turn.id, payload: { toolCallId: event.toolCallId,
         title: event.toolName, status: event.isError ? "failed" : "completed", rawOutput: event.result } });
     } else if (event.type === "agent_settled") {
       if (turn.cancelled || event.aborted || turn.lastMessage?.stop === "aborted") turn.settled = { reason: "cancelled" };
+      else if (turn.lastMessage?.pendingTermination?.size === 0 && !turn.steering.size) turn.settled = { reason: "end_turn" };
       else if (turn.lastMessage?.stop === "stop" && turn.lastMessage.text.trim()) turn.settled = { reason: "end_turn" };
       else turn.settled = { reason: "error", error: turn.lastMessage?.error ?? `Pi settled without a complete answer (${turn.lastMessage?.stop ?? "no assistant message"})` };
     }
@@ -304,12 +316,13 @@ export class PiAdapter implements Harness {
       payload: { messageId, state: "failed", detail: "Invocation ended before queued steer was applied" } });
     turn.steering.clear();
     session.active = undefined;
-    if (reason === "end_turn" && turn.lastMessage) session.sink({ kind: "agent_message", invocationId: turn.id,
+    if (reason === "end_turn" && turn.lastMessage?.stop === "stop") session.sink({ kind: "agent_message", invocationId: turn.id,
       payload: { messageId: turn.lastMessage.id, phase: "final", content: [{ type: "text", text: turn.lastMessage.text }] } });
     if (reason === "error") session.sink({ kind: "_aide_error_update", invocationId: turn.id,
       payload: { code: turn.compactionFailure ? "harness_compaction_failed" : "harness_execution_failed", message: error ?? "Pi execution failed", retryable: false, willRetry: false } });
     this.log("Pi turn settled", turn.id, reason, {
       sessionId: session.native.sessionId,
+      ...(reason === "end_turn" && turn.lastMessage?.stop === "toolUse" ? { terminatedByTools: true } : {}),
       ...(turn.timing ? { durationMs: Math.round(performance.now() - turn.timing.acceptedAt), rounds: turn.timing.round } : {}),
     });
     session.sink({ kind: "state_update", invocationId: turn.id, payload: { state: "idle", stopReason: reason } });
