@@ -1,6 +1,7 @@
 import { isResourceVersionConflict, type PluginContext } from "@compforge/aide-plugin";
 import { summaryDemand } from "../context.ts";
-import { NOTE_TYPE, noteVersion, SUMMARY_SPLIT_CHARS, type NoteResource } from "../note/model.ts";
+import { notePolicy } from "../note/config.ts";
+import { NOTE_TYPE, noteVersion, type NoteResource } from "../note/model.ts";
 import { readSummaryNotes, type SummaryResource } from "../note/summary.ts";
 import { ADDRESS_TYPE } from "../address/model.ts";
 import { PERSON_TYPE } from "../person/model.ts";
@@ -19,6 +20,7 @@ import type { InternalCandidate } from "./candidate.ts";
  * @link docs/personal/note.md#作为-summary-的-note
  */
 export async function summaryDemands(context: PluginContext, root: TopicResource, topics: readonly TopicResource[]): Promise<InternalCandidate[]> {
+  const { summaryMaxChars } = notePolicy(context.instance.config.note);
   const owners = new Map<string, SummaryResource>();
   const scope = new Map(topics.map(t => [t.metadata.uid, t]));
   for (const t of topics) if (t.status.summaryRevision?.startsWith("group-")) owners.set(t.metadata.uid, t);
@@ -44,17 +46,19 @@ export async function summaryDemands(context: PluginContext, root: TopicResource
     let cursor = "";
     do {
       const page = await context.resources.page<NoteResource["spec"], NoteResource["status"]>(NOTE_TYPE, {
-        matchIndex: { name: "oversizedSummary", value: key }, limit: 32, continue: cursor });
+        matchIndex: { name: "summaryLength", value: key }, direction: "desc", limit: 32, continue: cursor });
+      const oversized = page.items.filter(n => n.spec.text.length > summaryMaxChars);
+      if (!oversized.length) break;
       const eligible = await participatingProfiles(context.resources, topics,
-        page.items.flatMap(n => n.spec.summaryOf!.kind === "Topic" ? [] : [n.spec.summaryOf!.uid]));
-      for (const note of page.items) {
+        oversized.flatMap(n => n.spec.summaryOf!.kind === "Topic" ? [] : [n.spec.summaryOf!.uid]));
+      for (const note of oversized) {
         const ref = note.spec.summaryOf!;
         if (!scope.has(ref.uid) && !eligible.has(ref.uid)) continue;
         const owner = scope.get(ref.uid) ?? await context.resources.get<unknown, SummaryResource["status"] & { retiring?: boolean }>(ref);
         if (owner?.metadata.uid === ref.uid && !owner.metadata.deletionTimestamp && !("retiring" in owner.status && owner.status.retiring) && owner.status.summaryRevision === noteVersion(note))
           owners.set(ref.uid, owner);
       }
-      cursor = page.metadata.continue;
+      cursor = oversized.length === page.items.length ? page.metadata.continue : "";
     } while (cursor);
   }
   return [...owners.values()].flatMap<InternalCandidate>(owner => {
@@ -72,14 +76,14 @@ export async function summaryDemands(context: PluginContext, root: TopicResource
       const parts = notes.map(n => ({ noteId: n.metadata.name, version: noteVersion(n) }));
       const at = new Date().toISOString();
       const name = origin.slice(5) + "-" + digest([trigger, target.uid, revision, owner.metadata.resourceVersion]);
-      const instructions = target.kind !== "Topic" ? summaryGuidance(target, root)
+      const instructions = target.kind !== "Topic" ? summaryGuidance(target, root, summaryMaxChars)
         : origin === "aide:organize" ? "Read all parts together. Keep each part that future readers should know by default about this Topic. Move a part specific to a narrower Topic intact to the deepest Topic covering its entire meaning. Use move_note with asSummary=false and nature for an ordinary fact or procedure."
         : [
           "Read the whole oversized Summary. Before splitting, reconsider every claim.",
-          summaryGuidance(target, root),
+          summaryGuidance(target, root, summaryMaxChars),
           "Distill those insights and merge repetition. Keep the evidence, conditions and exceptions needed to interpret them. Preserve useful case details in ordinary Notes, using split_note with nature when needed.",
           "Only if the remaining insights still need separate parts, use split_note with asSummary=true under this owner. Each part, including the original, must independently answer a distinct question worth including in the owner's default context.",
-          `Aim for at most ${SUMMARY_SPLIT_CHARS} characters per part and keep indivisible material intact.`,
+          `Aim for at most ${summaryMaxChars} characters per part and keep indivisible material intact.`,
         ].join(" ");
       try {
         await context.resources.commit([

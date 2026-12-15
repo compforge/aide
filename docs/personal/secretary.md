@@ -35,7 +35,7 @@ Chief 忙时，秘书仍可为它准备下一批材料。兼容的 Deferred Inpu
 | `aide:organize` | 领域交接（`domain_change`）触发 Normal | 从最早未通知的变更起计，默认满 30 分钟为 High |
 | `aide:organize` | Topic 的直属未归集 Input、受托 Work 或子 Topic 数量超限时为 Normal | 从首次观察到持续超限开始计时，默认满 30 分钟为 High |
 | `aide:summary` | 全局每 15 分钟检查 Topic、Person、Address | 到复核时刻为 Normal，从本轮复核计时起点满 30 分钟为 High |
-| `aide:summary` / `aide:organize` | 单篇摘要超过 1500 字符时派发 summary。多篇时，Topic 派发 organize，Person 和 Address 派发 summary | Normal，同一对象的同一材料版本只派发一次此类请求 |
+| `aide:summary` / `aide:organize` | 单篇摘要超过 `note.summaryMaxChars`（默认 1500 字符）时派发 summary。多篇时，Topic 派发 organize，Person 和 Address 派发 summary | Normal，同一对象的同一材料版本只派发一次此类请求 |
 | `aide:followup` | 开放的 Ongoing 收到补充材料，或到了 `nextCheckAt` | Normal，等待起点取到期时间与材料挂入时间中较早的一项 |
 | `aide:stow` | 当前 Chief 会话实测 prompt 严格超过 `stowPromptTokens` | Normal，以本轮首次超阈值为起点，与其他 Normal 按时间排序 |
 

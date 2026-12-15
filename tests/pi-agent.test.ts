@@ -2065,7 +2065,7 @@ test("Weave queues a review Input after busy Chief business without mixing tools
   for (let n = 0; n < 200 && !fixture.requests.length; n++) await Bun.sleep(10);
   assert.equal(fixture.requests.length, 1);
   await groupTopics(resources, weave, { topics: [{ reason: "A shared investigation uses both sources", uid: child.metadata.uid, version: understandingVersion(child) }],
-    parent: { uid: parent.metadata.uid, version: understandingVersion(aide.topics.resource("parent")!) } }, 4000);
+    parent: { uid: parent.metadata.uid, version: understandingVersion(aide.topics.resource("parent")!) } });
   await Bun.sleep(100);
   assert.equal(aide.topics.resource("parent")!.status.notifiedWeaveRevision ?? 0, 0);
   assert.equal(notices.length, 0);

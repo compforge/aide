@@ -26,6 +26,7 @@ import { updateTopic } from "./topic/state.ts";
 import { personalExecution } from "./execution/context.ts";
 import type { OutputStore } from "./output/store.ts";
 import { attemptPatch, resourceRef, changeAttempt, changeDelivery } from "./input/state.ts";
+import type { NotePolicy } from "./note/config.ts";
 import { topicPolicy } from "./topic/config.ts";
 import { finalizeExecution, type LoopStatus } from "./execution/loop.ts";
 import { canActivate, eligible, immediate } from "./execution/input.ts";
@@ -73,14 +74,14 @@ export class Personal {
   readonly core: ApplicationRuntime;
   private readonly pending = new Set<Promise<unknown>>();
 
-  constructor(private readonly options: { timezone: string; persons: Persons; channelMe: Me; readSession?: ReadSession; topic?: unknown; weave?: unknown }, private readonly log: Logger,
+  constructor(private readonly options: { timezone: string; persons: Persons; channelMe: Me; readSession?: ReadSession; topic?: unknown; note?: NotePolicy; weave?: unknown }, private readonly log: Logger,
     runtime: { runtime: ApplicationRuntime; connectors: ConnectorClient; inputs: InputStore; outputs: OutputStore; resolveContact?: ConstructorParameters<typeof TopicStore>[4] }) {
     this.core = runtime.runtime;
     this.connectors = runtime.connectors;
     this.plugins = this.core.plugins;
     const resources = new PluginResourceStore({ home: runtime.inputs.storage.home, pluginInstanceId: "personal" });
     const client = this.plugins.resourceClient("personal");
-    this.store = new Store(resources, client, new TopicStore(resources, client, runtime.inputs, runtime.outputs, runtime.resolveContact));
+    this.store = new Store(resources, client, new TopicStore(resources, client, runtime.inputs, runtime.outputs, runtime.resolveContact), options.note);
     this.mailSender = new MailSender(runtime.outputs, this.store.topics, runtime.inputs, this.core.executions, log);
   }
 
@@ -91,7 +92,7 @@ export class Personal {
   }
 
   weaveSession(scope: ExecutionScope, config: PiConfig): PiSessionFactory {
-    return weaveSession(scope, config, this.store, this.plugins, topicPolicy(this.options.topic).maxChars, this.options.persons, this.log);
+    return weaveSession(scope, config, this.store, this.plugins, this.options.persons, this.log);
   }
 
   routineSession(scope: ExecutionScope, config: PiConfig): PiSessionFactory {

@@ -35,7 +35,7 @@ export interface TopicWorldDependencies {
  */
 export function topicWorld(topic: TopicResource, sessionId: string | undefined, active: () => TopicResource,
   dependencies: TopicWorldDependencies, currentTask: () => ChiefInputTask | undefined): World {
-  const { store, plugins, log, persons, mailSender, connectors, policy } = dependencies;
+  const { store, plugins, log, persons, mailSender, connectors } = dependencies;
   if (isRootTopic(topic)) return rootWorld(topic, sessionId, active, store, plugins, log, persons, mailSender, currentTask);
   const topicId = topic.spec.id;
   const inputOrigin = () => currentTask()?.origin ?? "chief";
@@ -53,7 +53,7 @@ export function topicWorld(topic: TopicResource, sessionId: string | undefined, 
     return receipt;
   }, (id, offset) => {
     const c = active();
-    return readChiefInput(store, c, id, offset, policy.maxChars);
+    return readChiefInput(store, c, id, offset, store.notePolicy.summaryMaxChars);
   }, confirm, notes => mailSender.cite(active().status.execution!.id, notes));
   const visibleNote = domainNoteFilter(store, topic);
   return domainWorld({
@@ -65,10 +65,10 @@ export function topicWorld(topic: TopicResource, sessionId: string | undefined, 
       ...topicTools(store, active, log, inputOrigin),
     ],
     background: () => new TopicBackground(store, active()),
-    readNote: id => readNote(store.client, id, domainNoteFilter(store, active())),
+    readNote: id => readNote(store.client, id, domainNoteFilter(store, active()), store.notePolicy),
     topicNote: async (input, callId) => {
       const c = active();
-      const result = await upsertTopicNote(plugins.resourceClient("personal"), c, c.status.execution!.id, input, callId, policy.maxChars, inputOrigin());
+      const result = await upsertTopicNote(plugins.resourceClient("personal"), c, c.status.execution!.id, input, callId, inputOrigin());
       log.info({ topicId, targetTopicId: input.topicId, noteId: result.noteId, version: result.version,
         sensitivity: result.sensitivity, visibility: result.visibility }, "Topic Note updated");
       return result;

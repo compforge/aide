@@ -1,3 +1,4 @@
+import { notePolicy } from "../note/config.ts";
 import { noteResult } from "../messages.ts";
 import { writeSummary } from "../note/summary.ts";
 import { listNotes } from "../note/query.ts";
@@ -17,7 +18,7 @@ const result = (value: unknown) => ({ content: [{ type: "text" as const, text: J
 
 /** @spec Work agents can maintain only their live, host-bound resource; neither operation acknowledges Inputs. */
 export function workContextTools(kind: "task" | "routine", resources: ResourceClient,
-  current: () => Resource<WorkSpec, WorkAgentStatus>, log: Logger): ToolDefinition[] {
+  current: () => Resource<WorkSpec, WorkAgentStatus>, log: Logger, policy = notePolicy()): ToolDefinition[] {
   const read = () => {
     const resource = current();
     if (resource.metadata.deletionTimestamp || !resource.status.execution || resource.kind.toLowerCase() !== kind) throw new Error(`${kind} execution is no longer active`);
@@ -30,15 +31,15 @@ export function workContextTools(kind: "task" | "routine", resources: ResourceCl
     tool({ name: "read_note", label: "Read note", description: "Read a complete Note identified by a directory or citation, including its name, body and version. Accepts a full Note ID, UID or unique note- ID prefix with at least 8 hex digits. Reading evidence grants no ownership or permission to change its subject.",
       parameters: Type.Object({ noteId: Type.String({ minLength: 1 }) }, { additionalProperties: false }),
       async execute(_id, args) {
-        read(); const note = await readNote(resources, args.noteId);
+        read(); const note = await readNote(resources, args.noteId, undefined, policy);
         return noteResult(note);
       } }),
     tool({ name: `summarize_${kind}`, label: `Summarize ${kind}`, description: `${summaryDescription} Retain findings, constraints and conclusions that remain useful within this ${kind === "task" ? "task's lifetime" : "ongoing responsibility"}. The Host binds the target. Never changes the objective, schedule or business status.`,
-      parameters: Type.Object({ version: Type.String({ minLength: 1 }), summary: Type.String({ maxLength: 16000 }), nature: noteFields.nature, maxChars: noteFields.maxChars, people: noteFields.people, sensitivity: noteFields.sensitivity, visibility: noteFields.visibility }, { additionalProperties: false }),
+      parameters: Type.Object({ version: Type.String({ minLength: 1 }), summary: Type.String({ maxLength: 16000 }), nature: noteFields.nature, people: noteFields.people, sensitivity: noteFields.sensitivity, visibility: noteFields.visibility }, { additionalProperties: false }),
       async execute(_id, args, signal) {
         signal?.throwIfAborted(); const owner = read();
         if (contentVersion(owner) !== args.version) throw new Error(`${kind} summary version conflict; read it again`);
-        const updated = await writeSummary(resources, owner, { nature: args.nature, maxChars: args.maxChars, text: args.summary, people: args.people, sensitivity: args.sensitivity, visibility: args.visibility },
+        const updated = await writeSummary(resources, owner, { nature: args.nature, text: args.summary, people: args.people, sensitivity: args.sensitivity, visibility: args.visibility },
           { resource: WriterResourceSchema.parse(resourceRef(owner)), executionId: owner.status.execution!.id }, args.version);
         log.info({ workUid: owner.metadata.uid, executionId: owner.status.execution!.id, kind, version: contentVersion(updated) }, "Work summary updated");
         return result({ version: contentVersion(updated) });

@@ -18,7 +18,7 @@ import { decisionTopic, type TopicDecision } from "../topic/organization.ts";
  * @link docs/personal/topic.md
  * @case tests/weave.test.ts
  */
-export async function groupTopics(resources: ResourceClient, weave: WeaveResource, raw: unknown, maxChars: number) {
+export async function groupTopics(resources: ResourceClient, weave: WeaveResource, raw: unknown) {
   const group = GroupSchema.parse(raw);
   const review = weave.status.review;
   if (review?.kind === "placement" && (!group.topics.some(t => t.uid === review.topicUid)
@@ -49,7 +49,7 @@ export async function groupTopics(resources: ResourceClient, weave: WeaveResourc
     throw new Error("Topic organization is cooling down; respect the recorded boundary and retry later");
   const parent = await commitTopicGroup(resources, selection, { actorUid: weave.metadata.uid,
     fence: { operation: "patchStatus", resource: weave, patch: {} },
-    summary: group.parent === undefined ? { maxChars, text: group.summary!, people: group.people } : undefined });
+    summary: group.parent === undefined ? { text: group.summary!, people: group.people } : undefined });
   const moved = new Set(changes.map(t => t.metadata.uid));
   const action = group.parent === undefined ? "group" : group.parent === null ? "promote" : "move";
   const decisions = children.map((topic): TopicDecision => moved.has(topic.metadata.uid)

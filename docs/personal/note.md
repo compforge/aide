@@ -12,7 +12,7 @@ Note 的分类约束它可以向谁披露。引用如何影响实际投递，见
 
 Chief 先决定当前 Input 是否需要回应或行动。预期还有下文、值得持续跟进的事项用 Ongoing 承接；Task 和 Routine 通过办理报告记录本轮结果。办理中遇到值得留存的事实或方法，Chief 可顺手写一篇普通 Note 草稿。分类明确时填写 nature，拿不准时留空。即使已填写 nature，这个版本也要等 curate 核对后才算梳理过。
 
-Secretary 把同一 domain Topic 下有实质变化的普通 Note 放进同一份梳理议程。默认攒到 8 篇或最早一篇等满 15 分钟就申请一次 `aide:curate`。正文、归属、关联对象、披露范围、nature 变化都值得再看。改名或调整篇幅预算沿用上次梳理结果。工作量、子摘要变化与预算压力也可以触发梳理。
+Secretary 把同一 domain Topic 下有实质变化的普通 Note 放进同一份梳理议程。默认攒到 8 篇或最早一篇等满 15 分钟就申请一次 `aide:curate`。正文、归属、关联对象、披露范围、nature 变化都值得再看。改名或调整系统篇幅策略沿用上次梳理结果。工作量、子摘要变化与预算压力也可以触发梳理。
 
 Chief 处理 `aide:curate` 时，对照相关 Input、Work 和其他 Note 核对事实，为保留的内容选定 `nature`，按需纠正早先的判断、拆开混杂的事项或合并重复记录。若现有内容和分类已经恰当，核对后即可确认当前版本。Chief 在 `confirm_curated_notes` 中提交实际梳理过的普通 Note 及其最终版本，包括拆分、合并的目标。如果草稿里还有要办的事，先查已有 Work。在授权范围内追加材料、更新 Ongoing，或引用这篇 Note 创建合适的责任。确认 Work 已承接后，保留 Note 中仍有独立价值的事实与方法；整篇仅重复工作安排时可以退役。
 
@@ -26,7 +26,7 @@ Chief 处理 `aide:curate` 时，对照相关 Input、Work 和其他 Note 核对
 
 ## 作为 summary 的 Note
 
-summary 与普通事项使用同一种 Note 载体，共用正文、关联、内容版本、分类与 maxChars 软预算；差别在于认识的视角、内容层级与上下文使用方式。普通 Note 保存有依据的事实或可复用的方法；summary Note 从特定对象的视角提炼跨事项、长期有效的认识：Topic 面向主题与领域，Person 面向人物，Address 面向沟通场合。summary Note 面向常驻上下文，提供紧凑、稳定的对象认识，具体加载范围由当前任务和上下文预算决定；普通 Note 通过名称目录发现，使用 read_note 按稳定 ID 获取正文及其依据。
+summary 与普通事项使用同一种 Note 载体，共用正文、关联、内容版本和分类；差别在于认识的视角、内容层级与上下文使用方式。普通 Note 保存有依据的事实或可复用的方法；summary Note 从特定对象的视角提炼跨事项、长期有效的认识：Topic 面向主题与领域，Person 面向人物，Address 面向沟通场合。summary Note 面向常驻上下文，提供紧凑、稳定的对象认识，具体加载范围由当前任务和上下文预算决定；普通 Note 通过名称目录发现，使用 read_note 按稳定 ID 获取正文及其依据。
 
 每次维护摘要都要重新衡量已有认识和新增材料。换一个情境，关于这个对象的哪些认识仍值得默认读到？这个范围由摘要所属的对象决定。摘要让没跟过原事项的读者也能理解眼前的情况，知道哪些经验可以沿用、哪些信息值得追问，以及什么变化会影响原有判断。长期偏好、持续职责和反复出现的做法，都应写清证据支持的适用范围。具体经过留在可回查的普通 Note。
 
@@ -83,7 +83,6 @@ recent 展示排除 summaryOf 非空的 Note，摘要通过独立位置展示；
 | spec.addresses | 涉及的 Address UID 集合，近期记录按此关联分页，不改变 subject |
 | spec.sensitivity / visibility | 整条 Note 统一适用的敏感度与可见范围；定级和拆分规则见 [披露边界](disclosure.md#定级与-note-边界) |
 | spec.nature | semantic 表示事实性知识，procedural 表示方法与步骤。Chief 初记草稿可暂缺，curate 确认保留版本前须归类。Task、Routine 新建及拆分出的每篇普通 Note 均须指定；更新可省略并保留原值，对象摘要可省略 |
-| spec.maxChars | 正文字符数软预算，缺省 4000；普通 Note 与 summary 共用，可按篇覆盖，超额仍能保存 |
 | spec.text | 事项或长期摘要的完整正文，最多 16000 字符；摘要正文可清空 |
 | metadata.creationTimestamp | 创建时间 |
 | status.updatedAt | 最近一次内容修改时间 |
@@ -135,11 +134,17 @@ Secretary 在 Topic 内按到期顺序选取待整理的普通 Note，每次最�
 
 Input 保留大量短暂、步骤级证据；普通 Note 提炼事实与方法；summary Note 沉淀对人、事、场合的长期认识。nature 描述知识性质，不是成熟度或独立的 Skill。整理通过现有 Topic 组织与 Note 工具完成，不引入 Note tree 或知识点实体。
 
-每个 Topic 用 spec.maxNotes 覆盖全局 topic.maxNotes（默认 10），只统计直属活跃普通 Note，排除 summary、退役和正在删除的记录，子 Topic 独立计算。maxChars 属于 Note，普通 Note 与 summary 使用同一字段和规则。topic.maxChars 为新建 Topic Note 提供默认篇幅预算；其余入口缺省 4000，更新保留原预算。字符计量沿用正文上限的 JavaScript UTF-16 length。预算不自动截断正文，不拒绝超额保存；16000 字符仍是单篇存储上限。读取上下文的总字符预算独立管理。
+每个 Topic 用 spec.maxNotes 覆盖全局 topic.maxNotes（默认 10），只统计直属活跃普通 Note，排除 summary、退役和正在删除的记录，子 Topic 独立计算。
 
-Topic Reconcile 在 Note 变化时检查压力，周期唤醒兜底。数量查询最多读取 maxNotes+1 条；普通 Note 的篇幅压力使用独立索引，最多取 20 条。每个 Topic 持有有界压力快照，按当前 root 与下次尝试时间建立索引，Chief 每轮最多取得 8 个 Topic；不会在每次 root 唤醒时全量遍历 Note 历史。
+[Personal 配置](../configuration.md#topic-消费策略)统一决定普通 Note 和摘要的篇幅软预算，默认分别为 4000 和 1500 字符。按 JavaScript 的 UTF-16 length 计量。超额仍能保存，单篇硬上限为 16000 字符。读取上下文的总字符预算独立管理。
 
-Topic、Person、Address 只有一篇摘要且正文超过 1500 字符时，Secretary 通过 `aide:summary` 提醒 Chief 重新取舍。1500 字符是复核阈值。Chief 通读整份摘要，合并重复表达，把有价值的具体经过保存在普通 Note 中。保留影响结论的依据、条件和例外，必要时允许超额。
+`read_note` 按当前策略返回 `maxChars` 和 `overBudget`。Agent 不能改预算。拆分时各篇按落地后的类型应用策略，例如从摘要中提取的普通 Note 使用普通篇幅预算。后续策略变化不会改写正文或内容版本。
+
+首次升级在启动准备阶段移除旧 Note 的 `spec.maxChars`，同一事务重算受影响的摘要版本，并保留对应版本已有的复核记录。Note 的 UID、正文和更新时间不变。持有旧版本的写入方遇到冲突时需重新读取。原先放宽预算的长篇可能重新进入整理队列。
+
+Topic Reconcile 在 Note 变化时检查压力，周期唤醒兜底。数量查询最多读取 maxNotes+1 条；普通 Note 按篇幅降序取前 21 条，最多报告 20 条超额记录，第 21 条用于判断是否还有超额记录。每个 Topic 持有有界压力快照，按当前 root 与下次尝试时间建立索引，Chief 每轮最多取得 8 个 Topic；不会在每次 root 唤醒时全量遍历 Note 历史。
+
+Topic、Person、Address 只有一篇摘要且正文超过摘要复核阈值时，Secretary 通过 `aide:summary` 提醒 Chief 重新取舍。Chief 通读整份摘要，合并重复表达，把有价值的具体经过保存在普通 Note 中。保留影响结论的依据、条件和例外，必要时允许超额。
 
 - Topic 有子题可以承接更具体的认识。提炼后仍需分篇时，每篇应独立回答一个值得预先了解的问题。多篇摘要交给 `aide:organize` 逐篇归位，能完整覆盖内容的子题可以接收整篇摘要或普通 Note。
 - Person（含 Me）和 Address 以一篇摘要概括跨情境仍有用的认识。只在特定主题下有用的细节留在该主题的普通 Note 中，通过 people 或 addresses 回查。已有多篇时，即使各篇都短，也由 `aide:summary` 通读各篇，保留其他领域仍有效的认识。先核实依据、写入并确认保留篇，再退役重复篇。合并会改变披露范围或丢失依据时保留原篇。
@@ -150,7 +155,7 @@ upsert_note 负责整合目标信息；prune_note 接受 noteId、version、完�
 
 split_note 接受 noteId、version、reason、来源保留的更短非空正文 text 和新篇 parts。在同一事务写入来源、所有新篇和摘要对象指纹。来源保留 UID 与角色，新篇继承来源的披露范围和人物、场合关联。普通新篇须指定 nature，可分别提供 name 和 subject。只有 Topic 摘要在 aide:summary 中可以指定 asSummary=true，新篇暂挂原 Topic。随后 aide:organize 可将整篇移动到覆盖其完整含义的子 Topic，或以 asSummary=false 和 nature 将其归为普通 Note。Person 和 Address 摘要只能拆出普通 Note。人物细节默认留在该 Person 下，具体事项可指定当前域内合适的 Topic。Address 摘要拆出的普通 Note 默认挂到当前 Chief 的领域主题。拆分继承已有的 people 和 addresses，不因摘要归属自动增加披露对象。已有位置合适时可以原样保留。重复相同请求返回已有 ID，复核后再提交梳理版本。
 
-合并到已有 Note 时先成功写入目标，再 prune 来源；来源没有独立价值才 retire。中断可以留下重复，不能先删来源再尝试保存目标。Agent 按重要性、稳定性、证据与未决问题决定合并、归位或沉淀，不为达到数量强行删除，也不通过抬高预算逃避整理。
+合并到已有 Note 时先成功写入目标，再 prune 来源；来源没有独立价值才 retire。中断可以留下重复，不能先删来源再尝试保存目标。Agent 按重要性、稳定性、证据与未决问题决定合并、归位或沉淀，不为达到数量强行删除。
 
 ## 生命周期与容量
 

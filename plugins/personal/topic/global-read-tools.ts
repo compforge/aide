@@ -67,7 +67,7 @@ export function gateReadTools(store: Store, active: () => unknown): ToolDefiniti
       async execute(_id, args) { return result(await listNotes(store.client, args)); } }),
     tool({ name: "read_note", label: "Read Note", description: "Read a complete Note with provenance, nature and uid/version for citations. Accepts a full Note ID, UID or unique note- ID prefix with at least 8 hex digits. The returned URL opens the evidence in Gate.",
       parameters: Type.Object({ noteId: text }),
-      async execute(_id, { noteId }) { const note = await readNote(store.client, noteId);
+      async execute(_id, { noteId }) { const note = await readNote(store.client, noteId, undefined, store.notePolicy);
         return noteResult({ ...note, url: `/gate?note=${encodeURIComponent(note.id)}` }); } }),
     tool({ name: "list_inputs", label: "Find Topic inputs", description: "Page retained Inputs for one Topic. Read full original evidence with read_input; foreign Inputs cannot be assessed or assigned by Gate.",
       parameters: Type.Object({ topicUid: text, continue: Type.Optional(text) }),

@@ -1,3 +1,4 @@
+import { notePolicy as parseNotePolicy } from "../note/config.ts";
 import { summaryText, summaryReference } from "../note/summary.ts";
 import { ONGOING_TYPE, type OngoingSpec, type OngoingStatus } from "../ongoing/model.ts";
 import { notes } from "../note/query.ts";
@@ -28,7 +29,7 @@ export class Store {
     return topic.spec.id;
   }
   toWork(resource: WorkResource) { return toWork(resource, this.topicId(resource.status.move!.parentRef), notes(this.resources, resource.metadata.uid, "subject"), summaryText(this.resources, resource), summaryReference(this.resources, resource)); }
-  constructor(readonly resources: PluginResourceStore, readonly client: ResourceClient, readonly topics: TopicStore) {}
+  constructor(readonly resources: PluginResourceStore, readonly client: ResourceClient, readonly topics: TopicStore, readonly notePolicy = parseNotePolicy()) {}
 
   read(): { works: Work[]; outputs: OutputView[] } {
     return {

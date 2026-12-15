@@ -77,7 +77,7 @@ test("Note discovery covers retained history beyond recent with bounded search p
 test("Chief Note writes honor the selected Input for new and existing summaries", async t => {
   const f = await setup(t);
   const write = (origin: import("../plugins/personal/input/model.ts").InputOrigin, args: unknown) =>
-    upsertTopicNote(f.resources, f.read(), "live", args, "call", 4000, origin);
+    upsertTopicNote(f.resources, f.read(), "live", args, "call", origin);
   const create = { summaryOf: resourceRef(f.read()), text: "Verified scope" };
   for (const origin of ["channel", "chief", "source", "aide:followup", "aide:curate", "aide:organize"] as const)
     await assert.rejects(write(origin, create), /read-only/);
@@ -144,9 +144,9 @@ test("a long Summary splits into three readable parts and organizes into an exis
   const getChild = async () => (await f.resources.get<TopicSpec, TopicStatus>(resourceRef(child)))!;
   const demand = async () => summaryDemands(f.context, f.read(), [f.read(), await getChild()]);
   const atLimit = "要".repeat(1500);
-  await writeSummary(f.resources, f.read(), { text: atLimit, maxChars: 256 });
-  assert.equal((await demand()).length, 0, "the Summary threshold is independent of its soft budget");
-  const original = await writeSummary(f.resources, f.read(), { text: atLimit + "点", maxChars: 6000 });
+  await writeSummary(f.resources, f.read(), { text: atLimit });
+  assert.equal((await demand()).length, 0, "a Summary at the threshold needs no review");
+  const original = await writeSummary(f.resources, f.read(), { text: atLimit + "点" });
   const tool = (origin: "aide:summary" | "aide:organize", name: string, args: Record<string, unknown>) =>
     topicTools(f.aide.personal.store, f.read, log, () => origin).find(t => t.name === name)!.execute("call", args, undefined, undefined, {} as never);
   await f.resources.patchStatus(f.read(), { execution: null });
@@ -195,7 +195,7 @@ test("a long Summary splits into three readable parts and organizes into an exis
   await assert.rejects(groupTopics(f.resources, weave, {
     topics: [{ reason: "A shared investigation uses both sources", uid: f.root.metadata.uid, version: snapshot.contentVersion }],
     parent: { uid: peer.metadata.uid, version: weaveDir.read("/topics/" + (peer.spec.name ?? peer.spec.id)).contentVersion },
-  }, 4000), /understanding changed/);
+  }), /understanding changed/);
   const placement = await (await demand())[0]!.dispatch();
   assert.equal(placement?.spec.origin, "aide:organize");
   assert.equal(placement?.spec.observation?.trigger, "multiple_summaries");
@@ -281,7 +281,7 @@ test("shared profiles consolidate previously organized parts once and protect co
     assert.equal(view.summaryNotes[0]?.version, noteVersion(first));
     assert.ok(view.summaryText.includes("Revised independently."));
     const retained = await upsertTopicNote(f.resources, f.read(), "reviewed", { noteId: first.metadata.name, version: noteVersion(first),
-      text: "General observations. Domain evidence." }, "merge", 4000, "aide:summary");
+      text: "General observations. Domain evidence." }, "merge", "aide:summary");
     assert.equal((await readNote(f.resources, retained.noteId)).version, retained.version);
     await retireNote(f.resources, f.read(), { noteId: third.metadata.name, version: noteVersion(third), reason: "Merged into retained Summary" }, "aide:summary");
     assert.ok((await readNote(f.resources, third.metadata.uid)).retired);
@@ -295,7 +295,7 @@ test("shared profiles consolidate previously organized parts once and protect co
 
 test("splitting and retiring a Summary preserve role, historical citations and the replacement identity", async t => {
   const f = await setup(t);
-  const create = (text: string) => upsertTopicNote(f.resources, f.read(), "live", { summaryOf: resourceRef(f.read()), text }, "summary", 4000, "aide:summary");
+  const create = (text: string) => upsertTopicNote(f.resources, f.read(), "live", { summaryOf: resourceRef(f.read()), text }, "summary", "aide:summary");
   const run = (name: string, args: Record<string, unknown>) =>
     topicTools(f.aide.personal.store, f.read, log, () => "aide:summary").find(t => t.name === name)!.execute("call", args, undefined, undefined, {} as never);
   const original = await create("Long-lived scope. A temporary responsibility.");
@@ -481,22 +481,97 @@ test("recent Note projection reads at most 40 objects and no full list", async t
   } finally { storage.read = read; }
 });
 
-test("Ordinary and summary Notes retain knowledge nature and soft budgets", async t => {
+test("changing Personal budgets reselects stored Notes without rewriting them", async t => {
+  const f = await setup(t);
+  const { refreshNotePressure } = await import("../plugins/personal/note/pressure.ts");
+  const { summaryDemands } = await import("../plugins/personal/secretary/summary-demand.ts");
+  const { writeSummary } = await import("../plugins/personal/note/summary.ts");
+  const ordinary = await f.note({ text: "x".repeat(1000), nature: "semantic" }, "long");
+  // Force the longest entry past one page if sorting accidentally becomes lexicographic.
+  for (let i = 0; i < 22; i++) await f.note({ text: "x".repeat(999), nature: "semantic" }, "short-" + i);
+  const summary = await writeSummary(f.resources, f.read(), { text: "y".repeat(800) });
+  const context = (maxChars: number, summaryMaxChars: number) => ({ ...f.context,
+    instance: { ...f.context.instance, config: { topic: { maxNotes: 30 }, note: { maxChars, summaryMaxChars } } } });
+  const atLimit = context(1000, 800);
+  await refreshNotePressure(atLimit, f.read());
+  assert.equal(f.read().status.notePressure, undefined);
+  assert.equal((await summaryDemands(atLimit, f.read(), [f.read()])).length, 0);
+  const reduced = context(999, 799);
+  await refreshNotePressure(reduced, f.read());
+  assert.deepEqual(f.read().status.notePressure?.oversized.map(n => n.noteId), [ordinary.noteId]);
+  await refreshNotePressure(atLimit, f.read());
+  assert.equal(f.read().status.notePressure, undefined);
+  await f.resources.patchStatus(f.read(), { execution: null });
+  const [demand] = await summaryDemands(reduced, f.read(), [f.read()]);
+  const review = await demand!.dispatch();
+  assert.match(review!.spec.text, /at most 799 characters/);
+  assert.equal(f.read().status.summaryRevision, summary.summaryNote!.version);
+  assert.equal(noteVersion(await f.get(ordinary.noteId)), ordinary.version);
+});
+
+test("legacy budgets migrate once and preserve single and multi-part Summary ownership and review", async t => {
+  const f = await setup(t);
+  const { upgradeNoteBudgets } = await import("../plugins/personal/note/upgrade.ts");
+  const { writeSummary, ownerSummary } = await import("../plugins/personal/note/summary.ts");
+  const { splitNote } = await import("../plugins/personal/note/split.ts");
+  const { NoteSpecSchema } = await import("../plugins/personal/note/model.ts");
+  const storage = f.aide.personal.store.resources.storage;
+  const db = storage.db;
+  const ordinary = await f.note({ text: "Keep classification.", nature: "semantic" }, "ordinary");
+  const source = await writeSummary(f.resources, f.read(), { text: "Initial context. More details." });
+  const id = source.summaryNote!.id;
+  const original = await f.get(id);
+  assert.throws(() => NoteSpecSchema.parse({ ...original.spec, maxChars: 8000 }));
+  const inject = db.prepare("UPDATE resources SET data=json_set(data,'$.object.spec.maxChars',8000) WHERE uid=?");
+  const revision = db.prepare("UPDATE resources SET data=json_set(data,'$.object.status.summaryRevision',?,'$.object.status.summaryDemandSeen',?) WHERE uid=?");
+  inject.run(original.metadata.uid);
+  inject.run((await f.get(ordinary.noteId)).metadata.uid);
+  revision.run("legacy", "legacy", f.root.metadata.uid);
+  assert.equal(upgradeNoteBudgets(storage), 2);
+  assert.equal(upgradeNoteBudgets(storage), 0);
+  assert.equal(f.read().status.summaryDemandSeen, source.summaryNote!.version);
+  assert.equal(ownerSummary(f.aide.topics.resources, f.read()).summaryNote!.version, source.summaryNote!.version);
+  assert.equal(noteVersion(await f.get(ordinary.noteId)), ordinary.version);
+  const args = { noteId: id, version: source.summaryNote!.version, text: "Initial context.", reason: "Separate questions",
+    parts: [{ text: "More details.", asSummary: true }] };
+  const result = await splitNote(f.resources, f.read(), args, "aide:summary");
+  assert.equal(result.replayed, false);
+  assert.equal((await splitNote(f.resources, f.read(), args, "aide:summary")).replayed, true);
+  assert.ok(!("maxChars" in (await f.get(result.parts[0]!.noteId)).spec));
+  const group = f.read().status.summaryRevision;
+  inject.run(original.metadata.uid);
+  revision.run("group-legacy", "older", f.root.metadata.uid);
+  assert.equal(upgradeNoteBudgets(storage), 1);
+  assert.equal(f.read().status.summaryRevision, group);
+  assert.equal(f.read().status.summaryDemandSeen, "older");
+  assert.equal(ownerSummary(f.aide.topics.resources, f.read()).summaryNotes.length, 2);
+});
+
+test("Note budgets come from policy, never from the stored knowledge or writer", async t => {
   const f = await setup(t);
   const { upsertNote } = await import("../plugins/personal/note/service.ts");
   const { upsertTopicNote } = await import("../plugins/personal/topic/state.ts");
   const { contentVersion } = await import("../plugins/personal/context-write.ts");
-  const created = await f.note({ text: "知".repeat(600), nature: "procedural", maxChars: 256 }, "budget");
-  const note = await readNote(f.resources, created.noteId);
+  const policy = { maxChars: 256, summaryMaxChars: 700 };
+  const tool = chiefNoteTools(f.note).find(tool => tool.name === "upsert_note")!;
+  assert.doesNotMatch(JSON.stringify(tool.parameters), /"maxChars"/);
+  await assert.rejects(f.note({ text: "too long", maxChars: 16000 }, "override"), /maxChars/);
+  const created = await f.note({ text: "知".repeat(600), nature: "procedural" }, "budget");
+  const note = await readNote(f.resources, created.noteId, undefined, policy);
+  assert.equal(note.overBudget, true);
+  assert.ok(!("maxChars" in (await f.get(created.noteId)).spec));
   assert.equal(note.text.length, 600); assert.equal(note.nature, "procedural"); assert.equal(note.maxChars, 256);
   const updated = await upsertNote(f.resources, f.read(), { ...created, nature: "semantic" }, "classify");
-  assert.equal(updated.overBudget, true); assert.equal(updated.chars, 600);
+  assert.equal(updated.chars, 600);
   const latest = await readNote(f.resources, created.noteId);
-  assert.equal(latest.text, note.text); assert.equal(latest.maxChars, 256);
-  await upsertTopicNote(f.resources, f.read(), "live", { summaryOf: resourceRef(f.read()), text: "长".repeat(600), nature: "semantic", maxChars: 256, version: contentVersion(f.read()) }, "summary", 256, "aide:summary");
+  assert.equal(latest.text, note.text); assert.equal(latest.maxChars, 4000); assert.equal(latest.overBudget, false);
+  await upsertTopicNote(f.resources, f.read(), "live", { summaryOf: resourceRef(f.read()), text: "长".repeat(600), nature: "semantic", version: contentVersion(f.read()) }, "summary", "aide:summary");
   const summary = (await listNotes(f.resources, { subject: f.root.metadata.uid })).items.find(n => n.summaryOf)!;
-  assert.equal(summary.maxChars, 256); assert.equal(summary.nature, "semantic");
-  assert.equal((await readNote(f.resources, summary.id)).text.length, 600);
+  assert.ok(!("maxChars" in summary)); assert.equal(summary.nature, "semantic");
+  const view = await readNote(f.resources, summary.id, undefined, policy);
+  assert.equal(view.text.length, 600);
+  assert.equal(view.maxChars, 700);
+  assert.equal(view.overBudget, false);
   await assert.rejects(upsertNote(f.resources, f.read(), { noteId: created.noteId, version: latest.version, nature: "static" }, "bad"));
 });
 
@@ -522,7 +597,7 @@ test("prune and retire enforce versions, active ownership and summary lifetime w
   assert.ok(!(await listNotes(f.resources, { subject: f.root.metadata.uid })).items.some(n => n.id === source.noteId));
   assert.ok(!notes(f.aide.topics.resources, f.root.metadata.uid).some(n => n.id === source.noteId));
   await assert.rejects(f.note({ noteId: source.noteId, version: retired.version, text: "revive" }, "revive"), /retired/);
-  const summary = await writeSummary(f.resources, f.read(), { text: "Stable summary with repeated detail", maxChars: 256 }, { resource: resourceRef(f.read()) as typeof before.spec.parentRef & { kind: "Topic" }, executionId: "live" });
+  const summary = await writeSummary(f.resources, f.read(), { text: "Stable summary with repeated detail" }, { resource: resourceRef(f.read()) as typeof before.spec.parentRef & { kind: "Topic" }, executionId: "live" });
   const summaryRef = { noteId: summary.summaryNote!.id, version: summary.summaryNote!.version };
   await assert.rejects(retireNote(f.resources, f.read(), { ...summaryRef, reason: "discard" }), /read-only/);
   const summaryPruned = await pruneNote(f.resources, f.read(), { ...summaryRef, text: "Stable summary", reason: "Remove duplication" }, "prune-summary");
@@ -550,11 +625,12 @@ test("Note pressure counts direct ordinary Notes and delegates oversized summari
   await retireNote(f.resources, f.read(), { ...second, reason: "redundant" });
   await refreshNotePressure(f.context, f.read());
   assert.equal(f.read().status.notePressure, undefined);
-  await writeSummary(f.resources, f.read(), { text: "s".repeat(300), maxChars: 256 });
-  await refreshNotePressure(f.context, f.read());
+  const context = { ...f.context, instance: { ...f.context.instance, config: { note: { maxChars: 256 } } } };
+  await writeSummary(f.resources, f.read(), { text: "s".repeat(300) });
+  await refreshNotePressure(context, f.read());
   assert.equal((await dueNotePressure(f.resources, f.read())).length, 0);
-  await f.note({ nature: "semantic", text: "x".repeat(300), maxChars: 256 }, "too-long");
-  await refreshNotePressure(f.context, f.read());
+  await f.note({ nature: "semantic", text: "x".repeat(300) }, "too-long");
+  await refreshNotePressure(context, f.read());
   agenda = await dueNotePressure(f.resources, f.read());
   assert.equal(agenda[0]!.pressure.count, 2); assert.equal(agenda[0]!.pressure.oversized.length, 1);
   await completePressure(f, agenda);
@@ -1007,7 +1083,7 @@ test("curate batches classified drafts and acknowledges only final versions it a
   assert.equal(pendingCuration(await f.get(destination.noteId)), undefined);
   assert.ok(pendingCuration(await f.get(concurrent.noteId)));
   assert.equal(await prepareNoteMaintenance(f.context, await f.get(first.noteId), policy), undefined);
-  const renamed = await f.note({ ...revised, name: "Metrics handover", maxChars: 500 }, "display");
+  const renamed = await f.note({ ...revised, name: "Metrics handover" }, "display");
   assert.equal(pendingCuration(await f.get(renamed.noteId)), undefined);
   const closed = await f.note({ ...renamed, text: "Verified the final assignment" }, "confirmed");
   assert.ok(pendingCuration(await f.get(closed.noteId)));

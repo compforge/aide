@@ -176,16 +176,16 @@ test("summary edits survive scheduling and Note changes, but reject concurrent c
   const f = await setup(t), original = f.read(), version = contentVersion(original);
   await f.resources.patchStatus(original, { reviewCheckedAt: new Date().toISOString(), idleReviewCount: 2 });
   await f.upsert({ nature: "semantic", text: "Recent evidence" }, "evidence");
-  const result = await upsertTopicNote(f.resources, original, "live", { summaryOf: resourceRef(original), version, text: "Durable correction" }, "summary", 4000, "aide:summary");
+  const result = await upsertTopicNote(f.resources, original, "live", { summaryOf: resourceRef(original), version, text: "Durable correction" }, "summary", "aide:summary");
   assert.equal(result.version, f.read().status.summaryRevision); assert.equal(f.read().status.idleReviewCount, 2);
   assert.equal(f.recent().length, 1);
-  await assert.rejects(upsertTopicNote(f.resources, original, "live", { summaryOf: resourceRef(original), version, text: "old interpretation" }, "summary", 4000, "aide:summary"), /version conflict/);
+  await assert.rejects(upsertTopicNote(f.resources, original, "live", { summaryOf: resourceRef(original), version, text: "old interpretation" }, "summary", "aide:summary"), /version conflict/);
   const current = f.read();
   const race: ResourceClient = { ...f.resources, async commit(writes) {
     await patchSummary(f.resources, current, { summary: "Concurrent user correction" });
     return f.resources.commit(writes);
   } };
-  await assert.rejects(upsertTopicNote(race, current, "live", { summaryOf: resourceRef(current), version: contentVersion(current), text: "overwrite" }, "summary", 4000, "aide:summary"), /Test operation failed/);
+  await assert.rejects(upsertTopicNote(race, current, "live", { summaryOf: resourceRef(current), version: contentVersion(current), text: "overwrite" }, "summary", "aide:summary"), /Test operation failed/);
   assert.equal(summaryText(f.aide.topics.resources, f.read()), "Concurrent user correction");
 });
 test("content writes validate execution and intermediate Topic ownership inside the transaction", async t => {
@@ -197,7 +197,7 @@ test("content writes validate execution and intermediate Topic ownership inside 
     await f.resources.replace(middle, middle.spec, { ...middle.status, move: { parentRef: resourceRef(other) } });
     return f.resources.commit(writes);
   } };
-  await assert.rejects(upsertTopicNote(race, f.root, "live", { summaryOf: resourceRef(leaf), version: contentVersion(leaf), text: "outside" }, "summary", 4000, "aide:summary"), /outside/);
+  await assert.rejects(upsertTopicNote(race, f.root, "live", { summaryOf: resourceRef(leaf), version: contentVersion(leaf), text: "outside" }, "summary", "aide:summary"), /outside/);
   const switchExecution: ResourceClient = { ...f.resources, async create(type, init) {
     await f.resources.patchStatus(f.root, { execution: { id: "new", startedAt: new Date().toISOString() } });
     return f.resources.create(type, init);
@@ -288,7 +288,7 @@ test("Weave grouping rejects Note-only changes between review and commit", async
   await assert.rejects(groupTopics(race, weave, {
     topics: [{ reason: "A shared investigation uses both sources", uid: root.metadata.uid, version: understandingVersion(root) }],
     parent: { uid: parent.metadata.uid, version: understandingVersion(parent) },
-  }, 4000), /understanding changed/);
+  }), /understanding changed/);
   assert.equal(f.read().metadata.resourceVersion, root.metadata.resourceVersion, "Only the independent Note changed");
   assert.equal(f.read().status.move?.parentRef.name, digest("gate"));
   assert.deepEqual(f.aide.topics.resource("parent"), parent, "The grouping transaction rolled back");
@@ -303,9 +303,9 @@ test("summary response version identifies its committed content, not a later con
     await patchSummary(f.resources, f.read(), { summary: "Later correction" });
     return written;
   } };
-  const result = await upsertTopicNote(race, initial, "live", { summaryOf: resourceRef(initial), version: contentVersion(initial), text: "My synthesis" }, "summary", 4000, "aide:summary");
+  const result = await upsertTopicNote(race, initial, "live", { summaryOf: resourceRef(initial), version: contentVersion(initial), text: "My synthesis" }, "summary", "aide:summary");
   assert.equal(result.version, committedVersion);
-  await assert.rejects(upsertTopicNote(f.resources, initial, "live", { summaryOf: resourceRef(initial), version: result.version, text: "Would overwrite unseen correction" }, "summary", 4000, "aide:summary"), /version conflict/);
+  await assert.rejects(upsertTopicNote(f.resources, initial, "live", { summaryOf: resourceRef(initial), version: result.version, text: "Would overwrite unseen correction" }, "summary", "aide:summary"), /version conflict/);
 });
 
 

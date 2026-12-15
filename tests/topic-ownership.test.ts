@@ -146,10 +146,10 @@ test("Chief can move a child Topic within its domain while Weave requires a doma
   const reason = "Release planning belongs here";
   const args = { uid: child.metadata.uid, parentUid: target.metadata.uid, version, reason };
   await assert.rejects(groupTopics(f.resources, weave, { topics: [{ uid: child.metadata.uid, version, reason }],
-    parent: { uid: target.metadata.uid, version: understandingVersion(target) } }, 4000), /Chief Organize/);
+    parent: { uid: target.metadata.uid, version: understandingVersion(target) } }), /Chief Organize/);
   await assert.rejects(groupTopics(f.resources, weave, { topics: [child, target].map(t => ({
     uid: t.metadata.uid, version: understandingVersion(t), reason,
-  })), name: "Combined", summary: "Related work" }, 4000), /one subtree per domain/);
+  })), name: "Combined", summary: "Related work" }), /one subtree per domain/);
   await assert.rejects(moveTopicWithinDomain(f.resources, f.root(), { ...args, parentUid: outside.metadata.uid }), /within this domain/);
   const { topic: moved } = await moveTopicWithinDomain(f.resources, f.root(), args);
   assert.equal(moved.metadata.uid, child.metadata.uid);
@@ -189,7 +189,7 @@ test("Detaching preserves a subtree, releases its root responsibility and preven
   assert.equal((await readTopicSubtree(f.resources, resourceRef(f.root()))).length, 1);
   const weave = (await f.resources.get<{}, import("../plugins/personal/weave/model.ts").WeaveStatus>({ ...WEAVE_TYPE, name: "global", namespace: "v1" }))!;
   await assert.rejects(groupTopics(f.resources, weave, { topics: [{ reason: "A shared investigation uses both sources", uid: independent.metadata.uid, version: understandingVersion(independent) }],
-    parent: { uid: f.root().metadata.uid, version: understandingVersion(f.root()) } }, 4000), /cooling down/);
+    parent: { uid: f.root().metadata.uid, version: understandingVersion(f.root()) } }), /cooling down/);
 });
 
 test("Concurrent grouping fences Chief material moves without partial ownership changes", async t => {
@@ -392,7 +392,7 @@ test("Curate files a placement finding once and the destination Chief resumes th
   const note = await f.resources.get(resourceRef(draft));
   const before = read();
   await groupTopics(f.resources, weave, { topics: [{ uid: source.metadata.uid, version: understandingVersion(before, await readNotes(f.resources, source.metadata.uid)), reason: finding.reason }],
-    parent: { uid: destination.metadata.uid, version: understandingVersion(destination) } }, 4000);
+    parent: { uid: destination.metadata.uid, version: understandingVersion(destination) } });
   assert.equal(read().status.move?.parentRef.uid, destination.metadata.uid);
   assert.equal(read().status.move?.reason, finding.reason);
   assert.ok(read().status.move?.since);
