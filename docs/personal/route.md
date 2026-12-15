@@ -76,6 +76,8 @@ Input 自身保护未完成的 route、assess、handle。全部完成后才进�
 
 `route_input` 仅提供给 Route。工具验证本次 execution 确实接纳了 Input，目标必须是现存 Topic UID。一次事务写入 `Input.status.topic`、`Input.status.route.result`、completedAt 和一条全局空 `assess`；status.initialTopic 固定首次接收方，status.topic 是唯一的当前归属，route.result 保存初次路由判断。沿 parentRef 找到负责办理的 Topic，Weave 归组不搬迁 Input，Chief 可以在树内细化归属；建立 assess 即完成路由，Chief 接纳另由 Topic Reconcile 竞争。目标版本检查与写入处于同一事务，删除或替换目标不能导致误投。
 
+Route 只跟踪本次调用中已投递给模型、尚未完成分派的 Input。最后一条成功提交时，`route_input` 请求 Pi 结束当前工具循环，省去生成内部总结的模型调用。运行中已接纳、尚未投递的 Input 仍由 Pi 通过 steer 或 followUp 推进。失败或重复提交不能跳过其他已投递的 Input。见 [Pi 的工具结束条件](../harness/pi.md#工具结束条件)。
+
 已完成的重复调用不改分派结果、不重置 assess。工具调用成功才表示路由完成；模型结束或说“已分派”不算确认。运行时确认 Chief 收到材料，`say` 另行产生 Output。
 
 ### 连续上下文与记忆

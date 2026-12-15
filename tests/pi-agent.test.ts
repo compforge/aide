@@ -1366,26 +1366,22 @@ test("Domain Chief finds an off-page child through FS and moves the whole Note w
   assert.equal(notes(aide.topics.resources, adjacent.metadata.uid, "subject")[0]?.text, "Private material");
 });
 
-/** @case Route compares two off-page domains with similar names and files the Input under the one whose child has matching activity. */
+/** @case Reusing a Route session after a terminal tool receipt needs no closing model call. */
 test("Route reads only same-source candidates and chooses a nested Topic or the primary", { timeout: 30_000 }, async t => {
   const { ConfigSchema } = await import("../src/config.ts");
   const { ensureSourceTopic } = await import("../plugins/personal/topic/tree.ts");
   let aide: Aide, step = 0, primaryUid = "", childUid = "";
   const fixture = await setup(t, request => {
     if (!JSON.stringify(request.tools).includes('"route_input"')) return { text: "Filed" };
-    const i = step++, inputId = i < 3 ? "specific" : "unclear";
-    if (i % 3 === 0) return { tool: "read_input", args: { inputId } };
+    const i = step++, inputId = i < 2 ? "specific" : "unclear";
+    if (i % 2 === 0) return { tool: "read_input", args: { inputId } };
     const messages = request.messages as Array<{ content: unknown }>;
     const view = JSON.parse(messageText(messages.at(-1)!.content));
-    if (i % 3 === 1) {
-      const candidates = view.sourceCandidates.items;
-      assert.equal(candidates.length, 2);
-      assert.equal(candidates.find((c: { primary: boolean }) => c.primary).uid, primaryUid);
-      assert.equal(candidates.find((c: { uid: string }) => c.uid === childUid).summary, "Periodicals have separate renewal rules.");
-      return { tool: "route_input", args: { inputId, destination: i === 1 ? { topicUid: childUid } : "fallback", reason: "Source scope" } };
-    }
-    assert.equal(view.destination.uid, i === 2 ? childUid : primaryUid);
-    return { text: "Routed" };
+    const candidates = view.sourceCandidates.items;
+    assert.equal(candidates.length, 2);
+    assert.equal(candidates.find((c: { primary: boolean }) => c.primary).uid, primaryUid);
+    assert.equal(candidates.find((c: { uid: string }) => c.uid === childUid).summary, "Periodicals have separate renewal rules.");
+    return { tool: "route_input", args: { inputId, destination: i === 1 ? { topicUid: childUid } : "fallback", reason: "Source scope" } };
   });
   const cwd = fixture.config.cwd;
   aide = new Aide(join(cwd, "split-route"), { cwd, timezone: "UTC",
@@ -1413,9 +1409,13 @@ test("Route reads only same-source candidates and chooses a nested Topic or the 
     assert.equal(receipt.topic?.uid, id === "specific" ? childUid : primaryUid);
     assert.equal(receipt.assess?.topic?.uid, id === "specific" ? other.metadata.uid : primaryUid);
   }
-  assert.equal(step, 6);
+  assert.equal(step, 4);
+  const invocations = aide.invocations().filter(i => i.harnessName === "route");
+  assert.deepEqual(invocations.map(i => i.result?.stopReason), ["end_turn", "end_turn"]);
+  assert.ok(invocations.every(i => i.result?.finalText === undefined));
 });
 
+/** @case Route compares two off-page domains and commits the one with matching child activity. */
 test("Route follows FS paths outside its preview and commits the domain supported by child activity", { timeout: 30_000 }, async t => {
   const { ConfigSchema } = await import("../src/config.ts");
   const { NodeDirectory } = await import("../plugins/personal/node/directory.ts");
@@ -1451,9 +1451,7 @@ test("Route follows FS paths outside its preview and commits the domain supporte
       assert.equal(view.uid, targetUid);
       return { tool: "route_input", args: { inputId: "package", destination: { topicUid: view.uid }, reason: "Child activity covers signature verification" } };
     }
-    assert.equal(view.destination.uid, targetUid);
-    if (step === 7) return { tool: "route_input", args: { inputId: "package", destination: "fallback", reason: "Retry after commit" } };
-    return { text: "Routed" };
+    assert.fail("Unexpected model request after route_input");
   });
   const cwd = fixture.config.cwd;
   aide = new Aide(join(cwd, "off-page-route"), { cwd, timezone: "UTC",
@@ -1482,7 +1480,7 @@ test("Route follows FS paths outside its preview and commits the domain supporte
   await aide.topics.submit("package", { origin: "source", originId: "fixture", text: "Who checks the package signature?" });
   await aide.settled();
   assert.equal(aide.topics.inputStore.get("package")!.status.topic?.uid, targetUid);
-  assert.equal(routeStep, 9);
+  assert.equal(routeStep, 7);
 });
 
 for (const related of [true, false]) {
@@ -1627,6 +1625,32 @@ test("Pi cancellation clears unapplied steering before the next invocation", { t
   assert.doesNotMatch(JSON.stringify(fixture.requests.at(-1)!.messages), /never-applied-marker/);
 });
 
+/** @case A steer during read_input must not leave the interrupted Input without a decision. */
+test("Route finishes both visible Inputs when a steer interrupts a read", { timeout: 10_000 }, async t => {
+  let release!: () => void;
+  const pause = new Promise<void>(resolve => { release = resolve; });
+  t.after(() => release());
+  const fixture = await setup(t, (_request, i) => {
+    if (i === 0) return { tool: "read_input", args: { inputId: "original" }, pause };
+    if (i > 2) return { text: "Unexpected extra round" };
+    return { tool: "route_input", args: { inputId: i === 1 ? "urgent" : "original", destination: "fallback", reason: "Shared" } };
+  }, "route");
+  const message = (id: string) => ({ customType: "aide.input", details: { deliveryId: id, inputs: [{ id, origin: "source" }] } });
+  const running = fixture.run("original", "run", message("original"));
+  for (let i = 0; i < 200 && !fixture.requests.length; i++) await Bun.sleep(10);
+  assert.equal(fixture.requests.length, 1);
+  const admission = await fixture.adapter.steer!(fixture.ref(), { invocationId: "run", messageId: "urgent",
+    blocks: [{ type: "text", text: "urgent", message: message("urgent") }] });
+  release();
+  assert.ok(admission.accepted);
+  const summary = await running;
+  assert.equal(fixture.requests.length, 3);
+  assert.deepEqual(summary.toolCalls.map(call => call.title), ["read_input", "route_input", "route_input"]);
+  assert.equal(summary.stopReason, "end_turn");
+  assert.equal(summary.finalText, undefined);
+  assert.ok(fixture.logs.some(entry => entry.message === "Pi turn settled" && entry.attributes?.terminatedByTools === true));
+});
+
 /** @case Route validates ownership and current UIDs, then follows up using its own persistent context. */
 test("Aide Route commits tool decisions, rejects invented targets and reuses its context for later input", { timeout: 30_000 }, async t => {
   let release!: () => void; const pause = new Promise<void>(resolve => { release = resolve; });
@@ -1643,7 +1667,9 @@ test("Aide Route commits tool decisions, rejects invented targets and reuses its
       if (routeCalls === 1) return { tool: "route_input", args: { inputId: "not-admitted", destination: { topicUid: targetUid }, reason: "invalid" } };
       if (routeCalls === 2) return { tool: "route_input", args: { inputId, destination: { topicUid: "invented-uid" }, reason: "invalid" } };
       if (routeCalls === 3) return { tool: "route_input", args: { inputId, destination: { topicUid: targetUid }, reason: "same subject" }, pause };
-      if (messages.at(-1)!.role === "tool") return { text: "Routed" };
+      if (routeCalls === 4) return { tool: "route_input", args: { inputId: "route-first", destination: "fallback", reason: "Retry after commit" } };
+      if (routeCalls === 5) assert.equal(JSON.parse(messageText(messages.at(-1)!.content)).destination.uid, targetUid);
+      assert.ok(routeCalls <= 6, "Unexpected closing model request");
       return { tool: "route_input", args: { inputId, destination: { topicUid: targetUid }, reason: "continuing subject" } };
     }
     const ids: string[] = raw.includes("New Input:")
@@ -1681,9 +1707,13 @@ test("Aide Route commits tool decisions, rejects invented targets and reuses its
   assert.match(second.text, /subject-two/);
   assert.throws(() => read("rule-match"), /not been admitted/);
   assert.throws(() => readRouteInput(aide.personal.store, "another-execution", "route-first", 0), /not been admitted/);
+  await aide.topics.submit("route-third", { origin: "source", originId: "fixture", text: "subject-three" });
+  for (let i = 0; i < 300 && !aide.topics.inputStore.get("route-third")!.status.route?.executionId; i++) await Bun.sleep(10);
+  assert.equal(aide.topics.inputStore.get("route-third")!.status.route?.executionId, executionId);
   release(); await aide.settled();
+  assert.equal(routeCalls, 6, "Two failures, three decisions, one duplicate, no closing request");
   assert.deepEqual(read().inputs, []);
-  for (const id of ["route-first", "route-second"]) {
+  for (const id of ["route-first", "route-second", "route-third"]) {
     const input = aide.topics.inputStore.get(id)!;
     assert.ok(input.status.route?.completedAt);
     assert.ok(input.status.route.agent?.sessionId);
@@ -1704,7 +1734,10 @@ test("Aide Route commits tool decisions, rejects invented targets and reuses its
   assert.match(context(followup), /topic-state-two/);
   assert.doesNotMatch(context(followup), /topic-state-one/);
   assert.equal(aide.topics.list().length, 1);
-  assert.equal(aide.invocations().filter(i => i.harnessName === "route").length, 1);
+  const routes = aide.invocations().filter(i => i.harnessName === "route");
+  assert.equal(routes.length, 1);
+  assert.equal(routes[0]!.result?.stopReason, "end_turn");
+  assert.equal(routes[0]!.result?.finalText, undefined);
 });
 
 
