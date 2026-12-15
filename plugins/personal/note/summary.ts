@@ -4,12 +4,12 @@ import { personRefs, type PersonRef } from "../person/model.ts";
 import { type MaterialDisclosure } from "../disclosure.ts";
 import { equalResourceValue } from "../../../src/resource/value.ts";
 import type { Resource, ResourceClient, ResourceCommit, ResourceValidationContext } from "@compforge/aide-plugin";
-import { NOTE_TYPE, currentNoteSpec, noteMaxChars, SubjectSchema, NoteSpecSchema, noteReference, previewNoteReference, noteVersion, type NoteResource, type NoteSpec, type NoteStatus } from "./model.ts";
+import { NOTE_TYPE, currentNoteSpec, SubjectSchema, NoteSpecSchema, noteReference, previewNoteReference, noteVersion, type NoteResource, type NoteSpec, type NoteStatus } from "./model.ts";
 import { resourceRef } from "../input/state.ts";
 import { contentVersion } from "../context-write.ts";
 import type { ResourceContext } from "../context.ts";
 
-export interface SummaryUpdate extends MaterialDisclosure { name?: string; pruned?: NoteStatus["pruned"]; nature?: NoteSpec["nature"]; maxChars?: number; text?: string; people?: Iterable<PersonRef>; addresses?: Iterable<AddressRef> }
+export interface SummaryUpdate extends MaterialDisclosure { name?: string; pruned?: NoteStatus["pruned"]; nature?: NoteSpec["nature"]; text?: string; people?: Iterable<PersonRef>; addresses?: Iterable<AddressRef> }
 export type SummaryResource = Resource<unknown, ResourceContext>;
 export const summaryName = (resource: SummaryResource) => `summary-${resource.metadata.uid}${resource.status.lastRetiredSummaryUid ? "-" + resource.status.lastRetiredSummaryUid : ""}`;
 type Reader = Pick<ResourceValidationContext, "page">;
@@ -98,7 +98,7 @@ export async function prepareSummary(resources: ResourceClient, owner: SummaryRe
   const incomingPeople = update.people === undefined ? undefined : personRefs(update.people);
   const text = update.text ?? (replaceGroup ? summaryContent(notes).summary : note?.spec.text ?? "");
   if (text.length > 16000) throw new Error("Summary exceeds 16000 characters");
-  if (!note && !text && !incomingPeople?.size && update.sensitivity === undefined && update.visibility === undefined && update.nature === undefined && update.maxChars === undefined) return { note: undefined, writes: [] as ResourceCommit[], status: { summaryRevision: "" } };
+  if (!note && !text && !incomingPeople?.size && update.sensitivity === undefined && update.visibility === undefined && update.nature === undefined) return { note: undefined, writes: [] as ResourceCommit[], status: { summaryRevision: "" } };
   if (!note) {
     // An empty reserved Note is safe across retries; only the commit below publishes content and its reference.
     const name = summaryName(owner);
@@ -119,7 +119,7 @@ export async function prepareSummary(resources: ResourceClient, owner: SummaryRe
   const visibility = update.visibility ?? note.spec.visibility ?? "people";
   const spec = NoteSpecSchema.parse({ ...note.spec, ...(update.name !== undefined ? { name: update.name } : {}), summaryOf: resourceRef(owner), text, people,
     ...(update.nature !== undefined ? { nature: update.nature } : {}),
-    ...(update.maxChars !== undefined ? { maxChars: update.maxChars } : !note.spec.summaryOf && note.spec.maxChars === undefined ? { maxChars: noteMaxChars({}) } : {}), addresses: update.addresses === undefined ? note.spec.addresses : addressRefs(update.addresses),
+    addresses: update.addresses === undefined ? note.spec.addresses : addressRefs(update.addresses),
     sensitivity: update.sensitivity ?? note.spec.sensitivity ?? "L3", visibility });
   const changed = !equalResourceValue(note.spec, spec);
   const { writer: _previousWriter, ...noteStatus } = note.status;

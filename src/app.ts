@@ -3,6 +3,7 @@ import { appendComment, type CommentTarget, type Comment } from "../plugins/pers
 import { commentTarget } from "../plugins/personal/node/targets.ts";
 import { upgradeOutputPreviews } from "../plugins/personal/output/upgrade.ts";
 import { importNodeAdvice, stageNodeAdvice, upgradeNodeMoves } from "../plugins/personal/node/upgrade.ts";
+import { upgradeNoteBudgets } from "../plugins/personal/note/upgrade.ts";
 import { upgradeOngoingChecks } from "../plugins/personal/ongoing/upgrade.ts";
 import { TopicSessionPolicy, type AgentSessionMode } from "../plugins/personal/execution/session.ts";
 import { isMe } from "../plugins/personal/person/model.ts";
@@ -105,7 +106,8 @@ export class Aide {
     if (!options.connectors && Object.values(config?.connectors ?? {}).some(c => c.enabled)) {
       throw new Error("Configured Connectors require await Connectors.load() before constructing Aide");
     }
-    const { sources, output } = parsePersonalConfig(config?.plugins.personal);
+    const personalConfig = parsePersonalConfig(config?.plugins.personal);
+    const { sources, output } = personalConfig;
     const personalConnectors = personalConnectorConfig(config?.connectors);
     const connectorCatalog = options.connectorCatalog ?? (options.connectors instanceof Connectors ? options.connectors.registry.descriptions() : []);
     const discoveredForges = forgeCatalog(connectorCatalog);
@@ -159,7 +161,7 @@ export class Aide {
     let personal: Personal | undefined;
     this.runtime = new ApplicationRuntime(home, {
       cwd: options.cwd,
-      instances: [{ pluginInstanceId: "personal", pluginId: "aide.personal", packageVersion: "0.1.0", marketplace: "builtin", config: JSON.parse(JSON.stringify({ weave: parsePersonalConfig(config?.plugins.personal).weave, route: parsePersonalConfig(config?.plugins.personal).route, topic: parsePersonalConfig(config?.plugins.personal).topic, task: parsePersonalConfig(config?.plugins.personal).task, routine: parsePersonalConfig(config?.plugins.personal).routine, watches: this.watches,
+      instances: [{ pluginInstanceId: "personal", pluginId: "aide.personal", packageVersion: "0.1.0", marketplace: "builtin", config: JSON.parse(JSON.stringify({ weave: personalConfig.weave, route: personalConfig.route, topic: personalConfig.topic, note: personalConfig.note, task: personalConfig.task, routine: personalConfig.routine, watches: this.watches,
         forgeConnectionRevisions, repositorySources: sources.repositories, pullRequestSources: sources.pullRequests, environmentSources: this.environmentSources, ...(this.messageSource ? { messageSource: this.messageSource } : {}) })) }],
       harness: { harnesses: [{ ...this.defaultHarnessConfig }, { id: "weave", harness: "weave" }, { id: ROUTE_HARNESS, harness: "route" }, { id: "chief", harness: "chief" }, { id: "task", harness: "task" }, { id: "routine", harness: "routine" }],
         defaultHarness: this.defaultHarnessConfig.id, createAdapter: options.createAdapter, traceNativeEvents: options.traceNativeEvents },
@@ -215,7 +217,7 @@ export class Aide {
       },
     });
     this.personal = personal = new Personal({ timezone: options.timezone, persons: this.persons, channelMe, readSession: options.readSession,
-      topic: parsePersonalConfig(config?.plugins.personal).topic, weave: parsePersonalConfig(config?.plugins.personal).weave }, log,
+      topic: personalConfig.topic, note: personalConfig.note, weave: personalConfig.weave }, log,
       { runtime: this.runtime, connectors: this.connectors, inputs: this.inputs, outputs: this.outputStore, resolveContact: () => this.resolveContact() });
     this.outputApproval = new OutputApproval(this.outputStore, { marks: this.meMarks,
       audience: async target => this.addresses.audience(target), contactMe: async () => { const address = this.defaultAddress(); return { address, target: this.addresses.endpoint(address), receivers: [] }; } }, log);
@@ -353,6 +355,8 @@ export class Aide {
     return this.starting ??= Promise.resolve().then(async () => {
       const moves = upgradeNodeMoves(this.inputs.storage);
       if (moves) this.log.info({ moves }, "Current node placements upgraded");
+      const notes = upgradeNoteBudgets(this.inputs.storage);
+      if (notes) this.log.info({ notes }, "Removed legacy per-Note character budgets");
       const staged = stageNodeAdvice(this.inputs.storage);
       const upgraded = upgradeOngoingChecks(this.inputs.storage);
       if (upgraded) this.log.info({ upgraded }, "Ongoing appointments upgraded");

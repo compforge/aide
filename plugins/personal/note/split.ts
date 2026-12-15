@@ -53,7 +53,7 @@ export async function splitNote(resources: ResourceClient, actor: TopicResource,
     const { subject, ...fields } = part;
     const spec = { ...fields, parentRef: subject ?? defaultSubject,
       ...(asSummary ? { summaryOf: source.spec.summaryOf } : {}), people: source.spec.people, addresses: source.spec.addresses,
-      sensitivity: source.spec.sensitivity, visibility: source.spec.visibility, maxChars: source.spec.maxChars };
+      sensitivity: source.spec.sensitivity, visibility: source.spec.visibility };
     return { name: ids[i]!, spec, updatedAt: now };
   });
   const writes: ResourceCommit[] = parts.map(({ name, spec }) => ({ operation: "create", type: NOTE_TYPE, name, spec,

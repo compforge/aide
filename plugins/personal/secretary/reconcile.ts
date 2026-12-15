@@ -1,4 +1,5 @@
 import { InputAttention } from "../input/model.ts";
+import { notePolicy, type NotePolicy } from "../note/config.ts";
 import { summaryDemands } from "./summary-demand.ts";
 import { reviewAttention, type InternalCandidate } from "./candidate.ts";
 import { distributionCandidates } from "./distribution.ts";
@@ -30,11 +31,11 @@ import { TOPIC_TYPE, type TopicResource } from "../topic/model.ts";
 import { idleReviewSchedule } from "./review.ts";
 import { topicReview } from "../topic/review.ts";
 
-function maintenanceInstructions(plan: ReviewPreparation, maxChars: number): string {
+function maintenanceInstructions(plan: ReviewPreparation, policy: NotePolicy): string {
   return [
     "Inspect list_work for related or superseded responsibilities. Start from Work when its outcome or scope calls for revisiting a Note or another Work.",
     plan.notePressure.length ? `Note consolidation (reason: note_pressure): ${JSON.stringify(plan.notePressure.map(({ uid, pressure: p }) => ({ uid, maxNotes: p.maxNotes, count: p.count, oversized: p.oversized.slice(0, 3).map(n => n.noteId), moreOversized: p.oversized.length > 3 })))}. Counts are lower bounds. Page list_notes by each subject and read complete Notes. Budgets are soft limits, not deletion targets. Merge compatible matters, use split_note for mixed material and move misplaced Notes. Follow subject, people and addresses to locate related ordinary Notes. Confirm destination writes before pruning sources; preserve evidence, uncertainty, unresolved work and disclosure. Inspect at most 8 Notes per Topic.` : "",
-    `Topic summary budget: ${maxChars}. Preparation is a snapshot; recheck current evidence before writing.`,
+    `Ordinary Note budget: ${policy.maxChars}. Summary budget: ${policy.summaryMaxChars}. Preparation is a snapshot; recheck current evidence before writing.`,
   ].filter(Boolean).join("\n");
 }
 
@@ -82,7 +83,7 @@ export async function listInternalCandidates(context: PluginContext, initial: To
     const attention = reviewAttention(createdAt, policy.review.idleSeconds * 1000, now);
     candidates.push({ attention, createdAt, dispatch: () => tryCreateMaintenanceInput(context, topic, observed, agenda, "aide:curate",
       notePressure.length ? "note_pressure" : countDue ? "workload" : "idle",
-      { plan, instructions: maintenanceInstructions(plan, policy.maxChars), cooldownSeconds: policy.capacityCooldownSeconds }, policy, fingerprint, attention) });
+      { plan, instructions: maintenanceInstructions(plan, notePolicy(context.instance.config.note)), cooldownSeconds: policy.capacityCooldownSeconds }, policy, fingerprint, attention) });
   } else if (due && !candidates.length && !readyAttention) {
     const patch = { reviewCheckedAt: new Date().toISOString(), idleReviewReset: null,
       idleReviewCount: policy.review.backoff ? Math.min(Number.MAX_SAFE_INTEGER, schedule.count + 1) : 0 };

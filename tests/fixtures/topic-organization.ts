@@ -21,6 +21,6 @@ export async function moveTopic(resources: ResourceClient, _root: TopicResource,
   const weave = await resources.get<WeaveResource["spec"], WeaveResource["status"]>(ref) ?? await resources.create(WEAVE_TYPE, { name: ref.name, spec: {}, status: {} });
   const version = async (uid: string) => ({ uid, version: understandingVersion(await byUid(resources, uid), await readNotes(resources, uid, "subject")) });
   await groupTopics(resources, weave, { topics: [{ ...await version(args.uid), reason: args.reason }],
-    parent: args.parentUid ? await version(args.parentUid) : null }, 4000);
+    parent: args.parentUid ? await version(args.parentUid) : null });
   return byUid(resources, args.uid);
 }

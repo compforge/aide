@@ -124,7 +124,7 @@ test("an existing Note can be selected as summary and edited through the shared 
   ]);
   const selected = f.aide.topics.resource("summary")!;
   assert.equal((await singleSummary(f.client, selected))!.metadata.name, entry.noteId);
-  await upsertTopicNote(f.client, selected, "chief", { summaryOf: resourceRef(selected), version: contentVersion(selected), text: note.text, people }, "summary", 16000, "aide:summary");
+  await upsertTopicNote(f.client, selected, "chief", { summaryOf: resourceRef(selected), version: contentVersion(selected), text: note.text, people }, "summary", "aide:summary");
   const linked = f.aide.topics.resource("summary")!;
   assert.notEqual(summaryVersion(linked), summaryVersion(selected), "people changes invalidate dependent understanding");
   const read = await readNote(f.client, (await singleSummary(f.client, linked))!.metadata.uid);

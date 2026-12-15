@@ -327,14 +327,18 @@ plugins:
       idleMs: 604800000       # 无新 Input 时释放 Chief 会话；Topic 由资源容量配额回收
       contextChars: 48000
       maxNotes: 10
+    note:
       maxChars: 4000
+      summaryMaxChars: 1500
 ```
 
 - Channel 默认 immediate，Source 默认 normal；EnvironmentSource 明确使用 deferred，定时回顾使用 normal；紧迫性不代表授权或必须外发。
 - 普通输入在当前调用结束后 followup，复用原生历史；immediate 通过 steer 进入当前调用。明确不支持或拒绝时留队等待 followup，不中断现有动作。
 - root Topic 的 `review.enabled` 默认开启；定时协调根据数据决定是否发起回顾，无事时退避且不调用模型。运行中的 Chief 不因定时检查追加执行，一次调用最多两天。
 - `contextChars` 限制 Chief 自动激活提示的总字符数，全文通过 `read_input` 分页读取；原生历史和压缩由 SDK 管理。
-- `maxNotes` 是每个 Topic 直属活跃普通 Note 的数量软预算，可由 Topic.spec.maxNotes 覆盖。`maxChars` 是新建 Topic Note 的默认篇幅软预算，普通 Note 与 summary 统一使用 Note.spec.maxChars，可按篇覆盖。超额触发整理，不拒绝保存或自动截断。旧配置键 `summaryChars` 在读取时归一为 `maxChars`，同时指定时新键优先；已有 Note 的预算不因配置变更自动重写。具体触发、退避与工具见 [Note 整理](personal/note.md#数量与篇幅驱动的整理)。
+- `topic.maxNotes` 是每个 Topic 直属活跃普通 Note 的数量软预算，可由 Topic.spec.maxNotes 覆盖。
+- `note.maxChars` 和 `note.summaryMaxChars` 分别控制普通 Note 和摘要的篇幅软预算，取值为 256 到 16000 的整数。重启后新策略对已有内容生效。超额可以保存，系统不会自动截断正文。
+- 旧键 `topic.maxChars` 和更早的 `topic.summaryChars` 仍可提供普通 Note 预算。优先级从高到低为 `note.maxChars`、`topic.maxChars`、`topic.summaryChars`。摘要复核使用独立的 `note.summaryMaxChars`。具体触发、退避与工具见 [Note 整理](personal/note.md#数量与篇幅驱动的整理)。
 - Chief 投递回执和 Work 办理记录按各自的资源生命周期保存。
 
 

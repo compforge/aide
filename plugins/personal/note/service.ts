@@ -10,15 +10,16 @@ import type { Resource, ResourceClient, ResourceCommit } from "@compforge/aide-p
 import { personRefs, PersonRefsSchema } from "../person/model.ts";
 import { readProcessingOwner } from "../topic/scope.ts";
 import { resourceRef } from "../input/state.ts";
-import { clearCurationSchedule, NOTE_TYPE, pendingCuration, noteMaterial, noteIdPrefix, NoteNameSchema, NoteNatureSchema, MaxCharsSchema, noteMaxChars, WriterResourceSchema, SubjectSchema, noteView, noteVersion, type NoteSpec, type NoteStatus, type NoteResource } from "./model.ts";
+import { notePolicy } from "./config.ts";
+import { clearCurationSchedule, NOTE_TYPE, pendingCuration, noteMaterial, noteIdPrefix, NoteNameSchema, NoteNatureSchema, WriterResourceSchema, SubjectSchema, noteView, noteVersion, type NoteSpec, type NoteStatus, type NoteResource } from "./model.ts";
 
 export const NoteUpdateSchema = z.object({ version: z.string().min(1).optional(), noteId: z.string().min(1).optional(),
-  name: NoteNameSchema.optional(), nature: NoteNatureSchema.optional(), maxChars: MaxCharsSchema.optional(),
+  name: NoteNameSchema.optional(), nature: NoteNatureSchema.optional(),
   sensitivity: SensitivitySchema.optional(), visibility: VisibilitySchema.optional(),
   addresses: AddressRefsSchema.optional(), subject: SubjectSchema.optional(), text: z.string().trim().max(16000).optional(), people: PersonRefsSchema().optional(),
 }).strict().refine(a => !a.noteId || !!a.version, "Updating a Note requires its version")
   .refine(a => !!a.noteId || !!a.text, "Creating a Note requires text")
-  .refine(a => [a.name, a.text, a.people, a.addresses, a.sensitivity, a.visibility, a.nature, a.maxChars].some(v => v !== undefined), "Supply Note content or classification");
+  .refine(a => [a.name, a.text, a.people, a.addresses, a.sensitivity, a.visibility, a.nature].some(v => v !== undefined), "Supply Note content or classification");
 export type NoteUpdate = z.infer<typeof NoteUpdateSchema>;
 export function requireSummaryOrigin(origin: InputOrigin, kind: string) {
   if (origin === "aide:summary" && ["Topic", "Person", "Address"].includes(kind)) return;
@@ -27,7 +28,7 @@ export function requireSummaryOrigin(origin: InputOrigin, kind: string) {
 
 export function noteReceipt(note: NoteResource) {
   return { noteId: note.metadata.name, uid: note.metadata.uid, version: noteVersion(note),
-    maxChars: noteMaxChars(note.spec), chars: note.spec.text.length, overBudget: note.spec.text.length > noteMaxChars(note.spec), nature: note.spec.nature,
+    chars: note.spec.text.length, nature: note.spec.nature,
     sensitivity: note.spec.sensitivity ?? "L3", visibility: note.spec.visibility ?? "people" };
 }
 /** @spec Receipts expose noteId for mutation, uid/version for citation and the stored sensitivity/visibility, including defaults and retries.
@@ -56,7 +57,7 @@ export async function upsertNote(resources: ResourceClient, actor: Resource<unkn
   const spec = { ...previous?.spec,
     ...(args.name !== undefined ? { name: args.name } : {}),
     ...(args.nature !== undefined ? { nature: args.nature } : {}),
-    ...(args.maxChars !== undefined ? { maxChars: args.maxChars } : !previous ? { maxChars: noteMaxChars({}) } : {}), sensitivity: args.sensitivity ?? previous?.spec.sensitivity ?? "L3", visibility,
+    sensitivity: args.sensitivity ?? previous?.spec.sensitivity ?? "L3", visibility,
     parentRef: previous ? previous.spec.parentRef : args.subject ?? writer.resource, text: args.text ?? previous?.spec.text ?? "",
     people: args.people ?? previous?.spec.people ?? personRefs([]), addresses: args.addresses ?? previous?.spec.addresses ?? addressRefs([]) };
   const now = Date.now();
@@ -64,11 +65,11 @@ export async function upsertNote(resources: ResourceClient, actor: Resource<unkn
   if (previous?.spec.summaryOf) {
     const owner = await resources.get<SummaryResource["spec"], SummaryResource["status"]>(previous.status.move!.parentRef);
     if (owner) {
-      const updated = await writeSummary(resources, owner, { name: args.name, text: args.text ?? previous?.spec.text ?? "", people: args.people, addresses: args.addresses, sensitivity: spec.sensitivity, visibility, nature: spec.nature, maxChars: spec.maxChars, pruned: pruning }, writer,
+      const updated = await writeSummary(resources, owner, { name: args.name, text: args.text ?? previous?.spec.text ?? "", people: args.people, addresses: args.addresses, sensitivity: spec.sensitivity, visibility, nature: spec.nature, pruned: pruning }, writer,
         undefined, owner.kind === "Person" ? { updatedAt: new Date().toISOString(), updatedBy: "chief" } : {}, previous);
       const note = updated.summaryNote!;
       return { noteId: note.id, uid: note.uid, version: note.version,
-        sensitivity: note.sensitivity, visibility: note.visibility, nature: note.nature, maxChars: note.maxChars, chars: spec.text.length, overBudget: spec.text.length > noteMaxChars(spec) };
+        sensitivity: note.sensitivity, visibility: note.visibility, nature: note.nature, chars: spec.text.length };
     }
   }
   if (previous && equalResourceValue(previous.spec, spec)) return noteReceipt(previous);
@@ -94,10 +95,14 @@ export async function upsertNote(resources: ResourceClient, actor: Resource<unkn
  * @case tests/notes.test.ts
  * @link docs/personal/note.md
  */
-export async function readNote(resources: ResourceClient, noteId: string, visible?: (note: NoteResource) => boolean) {
+export async function readNote(resources: ResourceClient, noteId: string, visible?: (note: NoteResource) => boolean, policy = notePolicy()) {
+  const project = async (note: NoteResource) => {
+    const maxChars = note.spec.summaryOf ? policy.summaryMaxChars : policy.maxChars;
+    return { ...noteView(note), maxChars, overBudget: note.spec.text.length > maxChars, ...await readCommentFields(resources, note.metadata.uid) };
+  };
   const resource = await resources.get<NoteSpec, NoteStatus>({ ...NOTE_TYPE, namespace: "v1", name: noteId })
     ?? (await resources.page<NoteSpec, NoteStatus>(NOTE_TYPE, { namespace: "v1", limit: 1, matchIndex: { name: "uid", value: noteId } })).items[0];
-  if (resource && !resource.metadata.deletionTimestamp && (!visible || visible(resource))) return { ...noteView(resource), ...await readCommentFields(resources, resource.metadata.uid) };
+  if (resource && !resource.metadata.deletionTimestamp && (!visible || visible(resource))) return project(resource);
 
   if (!resource && /^note-[0-9a-f]{0,7}$/.test(noteId))
     throw new Error("A Note ID prefix requires at least 8 hex digits after note-. Use list_notes to find the full Note ID.");
@@ -108,7 +113,7 @@ export async function readNote(resources: ResourceClient, noteId: string, visibl
     });
     const matches = candidates.filter(note => !note.metadata.deletionTimestamp && note.metadata.name.startsWith(noteId) && (!visible || visible(note)));
     if (matches.length > 1) throw new Error(`Ambiguous Note ID prefix: ${noteId}. Use list_notes to find the full Note ID.`);
-    if (matches[0]) return { ...noteView(matches[0]), ...await readCommentFields(resources, matches[0].metadata.uid) };
+    if (matches[0]) return project(matches[0]);
     throw new Error(`No Note matches ID prefix: ${noteId}. Use list_notes to find the full Note ID.`);
   }
   throw new Error(`Note no longer exists: ${noteId}`);

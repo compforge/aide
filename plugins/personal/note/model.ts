@@ -10,13 +10,7 @@ export const NoteNameSchema = z.string().trim().min(1).max(200);
 /** Mutable display name; legacy Notes derive a label without changing their stored identity. */
 export const noteName = (note: { name?: string; text: string }) => note.name ?? note.text.split(/\r?\n/).map(s => s.trim()).find(Boolean)?.slice(0, 200) ?? "Untitled Note";
 
-export const DEFAULT_MAX_CHARS = 4000;
-export const SUMMARY_SPLIT_CHARS = 1500;
-export const MaxCharsSchema = z.number().int().min(256).max(16000);
 export const NoteNatureSchema = z.enum(["semantic", "procedural"]);
-/** @why Resolve legacy budgets on read; persisting a default on decode would invalidate existing summary fingerprints. */
-export const noteMaxChars = (spec: { maxChars?: number }) => spec.maxChars ?? DEFAULT_MAX_CHARS;
-
 export const NOTE_TYPE = { apiVersion: "aide.dev/v1alpha5", kind: "Note" } as const;
 export const noteIdPrefix = (id: string) => /^(note-[0-9a-f]{8})[0-9a-f]{0,24}$/.exec(id)?.[1];
 export const WriterResourceSchema = z.object({ apiVersion: z.string().min(1), kind: z.enum(["Topic", "Task", "Routine"]),
@@ -27,7 +21,7 @@ export const SubjectSchema = WriterResourceSchema.extend({ kind: z.enum(["Topic"
  * @link docs/personal/disclosure.md
  */
 export const NoteSpecSchema = z.object({ name: NoteNameSchema.optional(), parentRef: SubjectSchema.optional(), summaryOf: SubjectSchema.optional(), people: PersonRefsSchema().prefault([]),
-  addresses: AddressRefsSchema.prefault([]), nature: NoteNatureSchema.optional(), maxChars: MaxCharsSchema.optional(), text: z.string().max(16000), ...DisclosureFields }).strict();
+  addresses: AddressRefsSchema.prefault([]), nature: NoteNatureSchema.optional(), text: z.string().max(16000), ...DisclosureFields }).strict();
 export const NoteWriterSchema = z.object({ resource: WriterResourceSchema, executionId: z.string().min(1) }).strict();
 const ReductionReceiptSchema = z.object({ at: z.string().datetime(), reason: z.string().trim().min(1).max(2000), writer: NoteWriterSchema }).strict();
 const RetirementReceiptSchema = ReductionReceiptSchema.extend({ writer: NoteWriterSchema.optional(),
@@ -83,7 +77,7 @@ export function noteTopicRef(note: NoteResource, subject: { status: { move?: { p
 export const noteVersion = (r: NoteResource) => createHash("sha256").update(JSON.stringify([r.metadata.uid, currentNoteSpec(r), r.status.updatedAt])).digest("hex");
 export const noteView = (r: NoteResource): Note => {
   const { parentRef, ...spec } = r.spec;
-  return { ...spec, subject: r.status.move!.parentRef, name: noteName(r.spec), ...(!r.spec.name && !r.spec.summaryOf ? { nameMissing: true } : {}), maxChars: noteMaxChars(r.spec), ...(r.status.retired ? { retired: r.status.retired } : {}), people: [...r.spec.people], addresses: [...r.spec.addresses], id: r.metadata.name, uid: r.metadata.uid,
+  return { ...spec, subject: r.status.move!.parentRef, name: noteName(r.spec), ...(!r.spec.name && !r.spec.summaryOf ? { nameMissing: true } : {}), ...(r.status.retired ? { retired: r.status.retired } : {}), people: [...r.spec.people], addresses: [...r.spec.addresses], id: r.metadata.name, uid: r.metadata.uid,
   version: noteVersion(r), createdAt: r.metadata.creationTimestamp, updatedAt: r.status.updatedAt };
 };
 
@@ -91,7 +85,7 @@ export const noteView = (r: NoteResource): Note => {
 export const NoteReferenceSchema = NoteViewSchema.omit({ nameMissing: true, retired: true, text: true, createdAt: true, updatedAt: true });
 export type NoteReference = z.infer<typeof NoteReferenceSchema>;
 export const noteReference = (note: NoteResource | undefined): NoteReference | undefined => note
-  ? { ...(note.spec.name ? { name: note.spec.name } : {}), id: note.metadata.name, uid: note.metadata.uid, version: noteVersion(note), maxChars: noteMaxChars(note.spec), ...(note.spec.nature ? { nature: note.spec.nature } : {}), subject: note.status.move!.parentRef, ...(note.spec.summaryOf ? { summaryOf: note.spec.summaryOf } : {}), people: [...note.spec.people], addresses: [...note.spec.addresses], sensitivity: note.spec.sensitivity ?? "L3", visibility: note.spec.visibility ?? "people" } : undefined;
+  ? { ...(note.spec.name ? { name: note.spec.name } : {}), id: note.metadata.name, uid: note.metadata.uid, version: noteVersion(note), ...(note.spec.nature ? { nature: note.spec.nature } : {}), subject: note.status.move!.parentRef, ...(note.spec.summaryOf ? { summaryOf: note.spec.summaryOf } : {}), people: [...note.spec.people], addresses: [...note.spec.addresses], sensitivity: note.spec.sensitivity ?? "L3", visibility: note.spec.visibility ?? "people" } : undefined;
 /** Automatic context bounds associations; explicit read_note returns the complete list. */
 export const previewNoteReference = (ref: NoteReference | undefined) => ref ? { ...ref, people: ref.people.slice(0, 8),
   ...(ref.people.length > 8 ? { peopleOmitted: ref.people.length - 8 } : {}) } : undefined;

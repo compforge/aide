@@ -52,7 +52,7 @@ function fixture(t: { after(fn: () => Promise<void>): void }) {
   const refresh = (t: TopicResource) => aide.topics.resource(t.spec.id)!;
   const group = async (...topics: TopicResource[]) => groupTopics(resources, await weave(), {
     topics: topics.map(t => ({ reason: "A shared investigation uses both sources", uid: t.metadata.uid, version: understandingVersion(refresh(t)) })), name: "Shared subject", summary: "Preserved child findings",
-  }, 4000);
+  });
   const input = async (id: string, key: string) => {
     const fact = await aide.topics.submit(id, { origin: "source", originId: "fixture", topicKey: key, text: id });
     await routeByRules(context, fact);
@@ -90,9 +90,9 @@ test("Grouping preserves each child's own rationale and fences a previously read
       { uid: b.metadata.uid, version: understandingVersion(b), reason: "The repo implements the release checks" }] };
   const weave = await f.weave();
   assert.throws(() => keepDomain(f.aide.topics.resources, () => weave, a.metadata.uid, candidateVersion(a), "Independent"), /candidate changed/);
-  await assert.rejects(groupTopics(f.resources, weave, group, 4000), /understanding changed/);
+  await assert.rejects(groupTopics(f.resources, weave, group), /understanding changed/);
   group.topics[0]!.version = understandingVersion(current);
-  await groupTopics(f.resources, weave, group, 4000);
+  await groupTopics(f.resources, weave, group);
   for (const [index, topic] of [a, b].entries()) {
     const updated = f.refresh(topic);
     assert.equal(updated.status.move?.parentRef.uid, parent.metadata.uid);
@@ -114,7 +114,7 @@ test("Weave reparents a running Chief immediately; materials and old Work stay w
     if (args.operation === "create") return { state: "success", value: { outcome: "accepted" }, agent: { harness: "chief", sessionId: "native-a" } };
     task1 = (await f.aide.work(a.spec.id).create(definition, "first")).id;
     await groupTopics(f.resources, await f.weave(), { topics: [{ reason: "A shared investigation uses both sources", uid: a.metadata.uid, version: understandingVersion(f.refresh(a)) }],
-      parent: { uid: b.metadata.uid, version: understandingVersion(f.refresh(b)) } }, 4000);
+      parent: { uid: b.metadata.uid, version: understandingVersion(f.refresh(b)) } });
     assert.equal(f.refresh(a).status.execution?.id, "old-chief");
     assert.equal(f.refresh(a).status.move?.parentRef.uid, b.metadata.uid);
     assert.equal(f.aide.topics.inputStore.get("first")!.status.assess?.executionId, "old-chief", "Weave preserves the original admission");
@@ -131,7 +131,7 @@ test("Weave reparents a running Chief immediately; materials and old Work stay w
     await reconcileChief(f.context, rootExecution, f.refresh(b));
     await deliverInput(f.resources, f.refresh(a), "old-chief", "first");
     const current = f.refresh(a);
-    await upsertTopicNote(f.resources, current, "old-chief", { summaryOf: resourceRef(current), version: contentVersion(current), text: "Late finding" }, "summary", 4000, "aide:summary");
+    await upsertTopicNote(f.resources, current, "old-chief", { summaryOf: resourceRef(current), version: contentVersion(current), text: "Late finding" }, "summary", "aide:summary");
     const afterSummary = f.refresh(a);
     await upsertTopicNote(f.resources, afterSummary, "old-chief", { nature: "semantic", version: afterSummary.metadata.resourceVersion, text: "Late progress from the draining Chief" }, "late-note");
     return { state: "success", value: { result: { stopReason: "end_turn" } } };
@@ -159,7 +159,7 @@ test("Weave rejects stale understanding and cycles but does not wait for uncerta
   const a = await ensureSourceTopic(f.resources, "a", "A"), b = await ensureSourceTopic(f.resources, "b", "B");
   const stale = { topics: [a, b].map(t => ({ reason: "A shared investigation uses both sources", uid: t.metadata.uid, version: understandingVersion(t) })), name: "Shared", summary: "Old facts" };
   await patchSummary(f.resources, f.refresh(a), { summary: "A late finding", lastError: "Inspect prior effects" });
-  await assert.rejects(groupTopics(f.resources, await f.weave(), stale, 4000), /understanding changed/);
+  await assert.rejects(groupTopics(f.resources, await f.weave(), stale), /understanding changed/);
   await f.group(a, b);
   const parent = f.aide.topics.resource(f.aide.topics.list().find(t => isRootTopicRef(t.parentRef))!.id)!;
   await assert.rejects(f.resources.replace(parent, parent.spec, { ...parent.status, move: { parentRef: resourceRef(a) } }), /cycle/);
@@ -204,7 +204,7 @@ test("Nested Weave preserves the full path and propagates Input activity through
   const grouped = f.aide.topics.resource(parent.id)!;
   await assert.rejects(f.group(grouped, c), /Topic name already exists under this parent/);
   await groupTopics(f.resources, await f.weave(), { name: "Combined subject", summary: "Combined evidence",
-    topics: [grouped, c].map(t => ({ reason: "A shared investigation uses both sources", uid: t.metadata.uid, version: understandingVersion(t) })) }, 4000);
+    topics: [grouped, c].map(t => ({ reason: "A shared investigation uses both sources", uid: t.metadata.uid, version: understandingVersion(t) })) });
   const input = await f.input("fresh", "a");
   const all = await f.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE);
   const path = topicPath(all, f.refresh(a));
@@ -347,7 +347,7 @@ test("Weave retains independent child Notes without copying them into the parent
     assert.equal("version" in page.items[0]!, false, "Discovery cannot supply a version that omits unread Notes");
   }
   const currentB = f.aide.topics.resource("noted-b")!;
-  const grouped = await groupTopics(f.resources, await f.weave(), { name: "Shared", summary: "Durable", topics: [currentA, currentB].map(t => ({ reason: "A shared investigation uses both sources", uid: t.metadata.uid, version: understandingVersion(t, notes(f.aide.topics.resources, t.metadata.uid, "subject")) })) }, 4000);
+  const grouped = await groupTopics(f.resources, await f.weave(), { name: "Shared", summary: "Durable", topics: [currentA, currentB].map(t => ({ reason: "A shared investigation uses both sources", uid: t.metadata.uid, version: understandingVersion(t, notes(f.aide.topics.resources, t.metadata.uid, "subject")) })) });
   const parent = f.aide.topics.resources.list<TopicResource["spec"], TopicResource["status"]>(TOPIC_TYPE).find(t => t.metadata.uid === grouped.parentUid)!;
   assert.equal(summaryText(f.aide.topics.resources, parent), "Durable");
   assert.equal(notes(f.aide.topics.resources, parent.metadata.uid, "subject").length, 0);
@@ -417,7 +417,7 @@ test("Weave distinguishes a single candidate from its catalog and extends an exi
     assert.equal(found.next, null);
     assert.deepEqual(found.items.map(c => c.uid), [parent.metadata.uid]);
     await groupTopics(f.resources, await f.weave(), { topics: [{ reason: "A shared investigation uses both sources", uid: candidate.metadata.uid, version: understandingVersion(f.refresh(candidate)) }],
-      parent: { uid: parent.metadata.uid, version: understandingVersion(f.refresh(parent), notes(f.aide.topics.resources, parent.metadata.uid, "subject")) } }, 4000);
+      parent: { uid: parent.metadata.uid, version: understandingVersion(f.refresh(parent), notes(f.aide.topics.resources, parent.metadata.uid, "subject")) } });
     return { state: "success", value: { result: { stopReason: "end_turn" } } };
   } } };
   await reconcile(execution, await f.weave());
@@ -553,7 +553,7 @@ test("A placement review below maxDomains can group two Gate children under a ne
     const group = { name: "Infrastructure", summary: "Shared runtime reliability decisions",
       topics: [peer, selected].map(d => ({ uid: d.metadata.uid, version: understandingVersion(d), reason: "Owns runtime reliability" })) };
     const owner = await f.weave();
-    await groupTopics(f.resources, owner, group, 4000);
+    await groupTopics(f.resources, owner, group);
     return { state: "success", value: { result: { stopReason: "end_turn" } } };
   } } };
   advance(2 * 3600_000);
@@ -586,8 +586,8 @@ test("Weave can host a source under Default and promote it again without changin
   const parent = read("/topics/Default");
   const topics = [{ ...read("/topics/Devices"), reason: "Occasional device support needs no dedicated Chief" }];
   await patchSummary(f.resources, fallback, { summary: "Independent support requests" });
-  await assert.rejects(groupTopics(f.resources, domains, { topics, parent }, 4000), /understanding changed/);
-  await groupTopics(f.resources, domains, { topics, parent: read("/topics/Default") }, 4000);
+  await assert.rejects(groupTopics(f.resources, domains, { topics, parent }), /understanding changed/);
+  await groupTopics(f.resources, domains, { topics, parent: read("/topics/Default") });
   const hosted = read("/topics/Default/Devices");
   assert.equal(hosted.uid, source.metadata.uid);
   assert.throws(() => dir.ls("/topics/Default/inputs"));
@@ -599,7 +599,7 @@ test("Weave can host a source under Default and promote it again without changin
     candidateVersion: candidateVersion(f.refresh(source)) } });
   const promoted = await groupTopics(f.resources, placement, { parent: null, topics: [
     { ...read("/topics/Default/Devices"), reason: "Fleet management needs dedicated attention" },
-  ] }, 4000);
+  ] });
   assert.deepEqual(promoted.decisions.map(d => d.action), ["promote"]);
   assert.ok(isDomainTopic(f.refresh(source)));
   assert.ok(isDomainTopic(f.refresh(fallback)));
@@ -613,10 +613,10 @@ test("Creating a common domain requires the selected placement and fresh evidenc
   const ref = (topic: TopicResource) => ({ uid: topic.metadata.uid, version: understandingVersion(topic), reason: "Shared planning" });
   const group = (topics: TopicResource[]) => groupTopics(f.resources, owner, {
     name: "Shared", summary: "Shared plans", topics: topics.map(ref),
-  }, 4000);
+  });
   await assert.rejects(group([b, c]), /selected Topic/);
   await assert.rejects(groupTopics(f.resources, owner, { topics: [ref(a), ref(b)],
-    parent: { uid: c.metadata.uid, version: understandingVersion(c) } }, 4000), /selected Topic/);
+    parent: { uid: c.metadata.uid, version: understandingVersion(c) } }), /selected Topic/);
   await patchSummary(f.resources, a, { summary: "New responsibility" });
   await assert.rejects(group([b, f.refresh(a)]), /candidate changed/);
   assert.equal(f.aide.topics.list().length, 3);
@@ -736,7 +736,7 @@ test("Weave FS evidence fences changed Notes at read continuation and grouping",
   await assert.rejects(groupTopics(f.resources, await f.weave(), {
     topics: [{ reason: "A shared investigation uses both sources", uid: a.metadata.uid, version: first.contentVersion }],
     parent: { uid: b.metadata.uid, version: parent.contentVersion },
-  }, 4000), /understanding changed/);
+  }), /understanding changed/);
   assert.equal(f.refresh(a).status.move?.parentRef.uid, a.status.move?.parentRef.uid);
 });
 
@@ -951,7 +951,7 @@ test("Weave hands a deep branch to a domain and both Chiefs organize their own t
     topicUid: branch.metadata.uid, candidateVersion: candidateVersion(branch) } });
   const transfer = (parent: TopicResource) => groupTopics(f.resources, owner, {
     topics: [{ ...inspected(branch), reason: "Borrowing rules belong with library services" }], parent: inspected(f.refresh(parent)),
-  }, 4000);
+  });
   await assert.rejects(transfer(match), /domain directly under Gate/);
   await assert.rejects(transfer(a), /Chief Organize/);
   const result = await transfer(b);
@@ -1036,7 +1036,7 @@ test("Weave dissolves a reviewed domain only after current Chief release, retain
   const store = f.aide.personal.store;
   const group = store.topics.byRef(f.refresh(a).status.move!.parentRef)!;
   const owner = await f.weave();
-  await groupTopics(f.resources, owner, { parent: null, topics: [{ ...inspected(f.refresh(b)), reason }] }, 4000);
+  await groupTopics(f.resources, owner, { parent: null, topics: [{ ...inspected(f.refresh(b)), reason }] });
   const actor = await f.resources.patchStatus(owner, { review: { kind: "domains" }, execution: execution("weave") });
   const tool = dissolveTopicTool(store, () => actor);
   const nested = await createChildTopic(f.resources, f.refresh(a), { name: "Nested", reason }, "nested");

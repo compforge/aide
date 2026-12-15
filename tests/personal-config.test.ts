@@ -14,7 +14,7 @@ import { fakeOptions } from "./fake-harness.ts";
 const agent = { async execute(): Promise<never> { throw new Error("Unexpected work"); } };
 
 test("Personal sources use one strict namespace, explicit scopes and no Lark kinds", () => {
-  assert.deepEqual(parsePersonalConfig(), { sources: { requirements: [], repositories: [], pullRequests: [] } });
+  assert.deepEqual(parsePersonalConfig(), { topic: undefined, note: { maxChars: 4000, summaryMaxChars: 1500 }, sources: { requirements: [], repositories: [], pullRequests: [] } });
   const policy = parsePersonalConfig({ sources: { lark: {}, environments: { targets: [] }, requirements: [] } });
   assert.equal(policy.sources.lark!.intervalMs, 60_000);
   assert.deepEqual(policy.sources.environments!.targets, []);
@@ -113,10 +113,17 @@ test("Only configured sources poll; removing policies stops restored observers w
 
 test("Topic configuration budgets context and rejects obsolete batching controls", () => {
   for (const key of ["maxPending", "batchSize", "maxWaitSeconds"]) assert.throws(() => parsePersonalConfig({ topic: { [key]: 5 } }), /Invalid Personal config/);
-  const legacy = parsePersonalConfig({ topic: { contextChars: 4096, summaryChars: 1000 } }).topic!;
-  assert.equal(legacy.contextChars, 4096); assert.equal(legacy.maxChars, 1000); assert.equal(legacy.maxNotes, 10);
-  assert.ok(!("summaryChars" in legacy));
-  assert.equal(parsePersonalConfig({ topic: { summaryChars: 1000, maxChars: 2000 } }).topic!.maxChars, 2000);
+  const legacy = parsePersonalConfig({ topic: { contextChars: 4096, summaryChars: 1000 } });
+  assert.equal(legacy.topic!.contextChars, 4096); assert.equal(legacy.note.maxChars, 1000); assert.equal(legacy.topic!.maxNotes, 10);
+  assert.ok(!("summaryChars" in legacy.topic!));
+  assert.equal(parsePersonalConfig({ topic: { summaryChars: 1000, maxChars: 2000 } }).note.maxChars, 2000);
+  assert.deepEqual(parsePersonalConfig().note, { maxChars: 4000, summaryMaxChars: 1500 });
+  assert.deepEqual(parsePersonalConfig({ topic: { maxChars: 3000 }, note: { maxChars: 500, summaryMaxChars: 700 } }).note,
+    { maxChars: 500, summaryMaxChars: 700 });
+  assert.deepEqual(parsePersonalConfig({ topic: { maxChars: 666 }, note: { summaryMaxChars: 555 } }).note,
+    { maxChars: 666, summaryMaxChars: 555 });
+  assert.throws(() => parsePersonalConfig({ note: { maxChars: 255 } }));
+  assert.throws(() => parsePersonalConfig({ note: { summaryMaxChars: 16001 } }));
   assert.throws(() => parsePersonalConfig({ topic: { maxNotes: 0 } }));
 });
 

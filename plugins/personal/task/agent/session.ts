@@ -45,7 +45,7 @@ export function taskSession(scope: ExecutionScope, config: PiConfig, store: Stor
     const tools: ToolDefinition[] = [
       ...addressReadTools(new Addresses(store.resources.storage.home), current, ref => store.topics.outputStore.deliveryCapability(ref)),
       commentTool(store, current, "task"),
-      ...workContextTools("task", plugins.resourceClient("personal"), current, log),
+      ...workContextTools("task", plugins.resourceClient("personal"), current, log, store.notePolicy),
       tool({ name: "list_work", label: "List related work", description: "Page through this Topic's Task, Routine and Ongoing summaries; does not delegate or resume work.",
         parameters: Type.Object({ offset: Type.Optional(Type.Integer({ minimum: 0 })) }),
         async execute(_id, { offset = 0 }) { return result(contextPage(relatedWork(store, store.topicId(current().status.move!.parentRef)), offset)); } }),

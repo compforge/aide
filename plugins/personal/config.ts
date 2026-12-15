@@ -1,3 +1,4 @@
+import { CharacterBudget, NoteConfigSchema, notePolicy } from "./note/config.ts";
 import { InputPolicySchema } from "./input/config.ts";
 import { OutputPolicySchema } from "./output/config.ts";
 import { RepositoryWatchSchema } from "./source/repository/config.ts";
@@ -21,7 +22,8 @@ import { WatchSchema } from "./source/requirement/config.ts";
 export const PersonalConfigSchema = z.object({
   input: InputPolicySchema.optional(),
   output: OutputPolicySchema.optional(),
-  topic: TopicPolicySchema.optional(),
+  topic: TopicPolicySchema.extend({ maxChars: CharacterBudget.optional(), summaryChars: CharacterBudget.optional() }).optional(),
+  note: NoteConfigSchema.optional(),
   task: TaskPolicySchema.optional(),
   routine: RoutinePolicySchema.optional(),
   route: RoutePolicySchema.optional(),
@@ -33,7 +35,12 @@ export const PersonalConfigSchema = z.object({
     repositories: z.array(RepositoryWatchSchema).default([]),
     pullRequests: z.array(PullRequestWatchSchema).default([]),
   }).strict().prefault({}),
-}).strict();
+}).strict().transform(({ topic, note, ...config }) => {
+  // Both legacy Topic keys supplied the ordinary Note default. Summary review had its own threshold.
+  if (!topic) return { ...config, topic, note: notePolicy(note) };
+  const { maxChars, summaryChars, ...policy } = topic;
+  return { ...config, topic: policy, note: notePolicy({ ...note, maxChars: note?.maxChars ?? maxChars ?? summaryChars }) };
+});
 
 export function parsePersonalConfig(config: Readonly<Record<string, unknown>> = {}) {
   const parsed = PersonalConfigSchema.safeParse(config);

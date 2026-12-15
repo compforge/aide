@@ -19,7 +19,7 @@ const keepParameters = Type.Object({ uid: Type.String(), reviewVersion: Type.Str
 const result = ({ decisions, ...value }: { decisions: TopicDecision[] }) => ({
   content: [{ type: "text" as const, text: JSON.stringify(value) }], details: { topicDecisions: decisions },
 });
-export function weaveSession(scope: ExecutionScope, config: PiConfig, store: Store, plugins: Manager, maxChars: number, persons?: Persons, log?: import("pino").Logger): PiSessionFactory {
+export function weaveSession(scope: ExecutionScope, config: PiConfig, store: Store, plugins: Manager, persons?: Persons, log?: import("pino").Logger): PiSessionFactory {
   const ref = scope.resourceRef;
   if (scope.pluginInstanceId !== "personal" || ref?.kind !== "Weave" || !ref.uid) throw new Error("Weave requires its resource scope");
   return async options => {
@@ -41,8 +41,8 @@ export function weaveSession(scope: ExecutionScope, config: PiConfig, store: Sto
         parameters: Type.Object({ topics: Type.Array(Type.Object({ uid: Type.String(), version: Type.String(),
           reason: Type.String({ minLength: 1, maxLength: 2000, description: "Why this child belongs under the proposed parent today" }) }), { minItems: 1, maxItems: 8 }),
           parent: Type.Optional(Type.Union([Type.Object({ uid: Type.String(), version: Type.String() }), Type.Null()])),
-          people: noteFields.people, name: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })), summary: Type.Optional(Type.String({ minLength: 1, maxLength: 16000, description: `Soft character budget: ${maxChars}` })) }),
-        async execute(_id, args) { return result(await groupTopics(plugins.resourceClient("personal"), active(), args, maxChars)); } },
+          people: noteFields.people, name: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })), summary: Type.Optional(Type.String({ minLength: 1, maxLength: 16000, description: `Soft character budget: ${store.notePolicy.summaryMaxChars}` })) }),
+        async execute(_id, args) { return result(await groupTopics(plugins.resourceClient("personal"), active(), args)); } },
     ];
     return createWeaveAgent({ ...options, config, scope: `weave:${ref.uid}`, tools, background: identityBackground(persons) });
   };
