@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { usageRoles } from "../plugins/personal/observation/usage-store.ts";
+import { usageRoles } from "../../plugins/personal/observation/usage-store.ts";
 import { analyze, type Report } from "./trajectory.ts";
 
 function render(report: Report) {
@@ -39,7 +39,7 @@ const { values } = parseArgs({ options: {
   until: { type: "string" }, role: { type: "string" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" },
 } });
 if (values.help) {
-  console.log("bun eval/main.ts [--home AIDE_HOME] [--sessions PI_SESSIONS] [--hours 24] [--until ISO_DATE_WITH_ZONE] [--role " + usageRoles.join("|") + "] [--json]");
+  console.log("bun eval/scripts/analyze.ts [--home AIDE_HOME] [--sessions PI_SESSIONS] [--hours 24] [--until ISO_DATE_WITH_ZONE] [--role " + usageRoles.join("|") + "] [--json]");
 } else {
   const role = usageRoles.find(r => r === values.role);
   if (values.role !== undefined && !role) throw new Error("Unknown role. Use " + usageRoles.join(", "));

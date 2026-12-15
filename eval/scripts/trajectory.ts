@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import { UsageStore, usageCall, usageRoles, type UsageRole } from "../plugins/personal/observation/usage-store.ts";
-import { UsageGroup } from "../plugins/personal/observation/usage.ts";
+import { UsageStore, usageCall, usageRoles, type UsageRole } from "../../plugins/personal/observation/usage-store.ts";
+import { UsageGroup } from "../../plugins/personal/observation/usage.ts";
 import { EvidenceGap, readSession, sessionFiles, type Selection, type Response } from "./native.ts";
 import { distribution, inputStages } from "./receipts.ts";
 

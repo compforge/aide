@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import type { InputStatus, ProcessingReceipt } from "../plugins/personal/input/model.ts";
-import type { UsageRole } from "../plugins/personal/observation/usage-store.ts";
+import type { InputStatus, ProcessingReceipt } from "../../plugins/personal/input/model.ts";
+import type { UsageRole } from "../../plugins/personal/observation/usage-store.ts";
 
 export function distribution(values: number[]) {
   values.sort((a, b) => a - b);
@@ -45,7 +45,7 @@ class Stage {
 }
 
 /** @spec Count retained Input receipts per stage, never charge a shared Session to each Input.
- * @link eval/README.md
+ * @link eval/references/observation.md
  * @case tests/trajectory-eval.test.ts
  */
 export function inputStages(path: string, since: number, until: number, role?: UsageRole) {

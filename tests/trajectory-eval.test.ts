@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { UsageStore } from "../plugins/personal/observation/usage-store.ts";
-import { analyze } from "../eval/trajectory.ts";
+import { analyze } from "../eval/scripts/trajectory.ts";
 
 const since = Date.parse("2026-01-01T00:00:00Z");
 const until = since + 3600000;

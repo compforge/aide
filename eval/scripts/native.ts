@@ -3,8 +3,8 @@ import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import type { FileEntry } from "@earendil-works/pi-coding-agent";
-import { TopicDecisionsSchema } from "../plugins/personal/topic/organization.ts";
-import type { UsageCall, UsageRole } from "../plugins/personal/observation/usage-store.ts";
+import { TopicDecisionsSchema } from "../../plugins/personal/topic/organization.ts";
+import type { UsageCall, UsageRole } from "../../plugins/personal/observation/usage-store.ts";
 
 export interface Selection {
   session: string;
@@ -54,7 +54,7 @@ export interface Response {
 
 /** @spec Join model responses on (session, entry). Match tool results only on the same
  * Pi branch with the requested call ID. A window ending mid-round leaves open calls.
- * @link eval/README.md
+ * @link eval/references/observation.md
  * @case tests/trajectory-eval.test.ts
  */
 export async function readSession(path: string, selected: Selection, until: number) {
