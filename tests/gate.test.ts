@@ -289,11 +289,11 @@ test("Gate read tools discover multiple roots and enforce the active owner on ev
     await aide.personal.store.client.create(TOPIC_TYPE, { name, spec: { id: name, parentRef: resourceRef(first) }, status: { receipts: [] } });
     children.push(name);
   }
-  const firstPage = await call("ls_nodes", { path: domainPath });
-  assert.ok(firstPage.next);
-  const secondPage = await call("ls_nodes", { path: domainPath, after: firstPage.next });
-  assert.equal(secondPage.next, null);
-  assert.deepEqual([...firstPage.items, ...secondPage.items].filter(entry => entry.kind === "Topic").map(entry => entry.name).sort(), children.sort());
+  const listing = await call("ls_nodes", { path: domainPath });
+  assert.equal(listing.truncated, false);
+  assert.ok(!("next" in listing));
+  assert.deepEqual(listing.items.filter((entry: { kind: string }) => entry.kind === "Topic").map((entry: { path: string }) => entry.path).sort(),
+    children.map(name => domainPath + "/" + name).sort());
   assert.equal((await call("read_topic", { uid: second.metadata.uid })).url, "/?topic=second");
   const work = await aide.work("first").create({ kind: "routine", title: "Existing domain work", instruction: "Domain responsibility", trigger: { cron: null, timezone: "UTC", event: "check" } });
   assert.equal((await call("read_work", { id: work.id })).id, work.id);

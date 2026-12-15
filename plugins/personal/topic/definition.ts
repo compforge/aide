@@ -25,7 +25,7 @@ import { z } from "zod";
 import { TopicReviewSchema } from "./review.ts";
 import type { ResourceDefinition, ResourceValidationContext } from "@compforge/aide-plugin";
 import { AddressRefSchema } from "../address/model.ts";
-import { TOPIC_TYPE, isPrimaryTopic, topicName, TopicDeletionBlocked, DEFAULT_TOPIC_ID, GATE_TOPIC_ID, type TopicStatus, type TopicSpec, type TopicResource } from "./model.ts";
+import { TOPIC_TYPE, isPrimaryTopic, TopicDeletionBlocked, DEFAULT_TOPIC_ID, GATE_TOPIC_ID, type TopicStatus, type TopicSpec, type TopicResource } from "./model.ts";
 import { LoopExecutionSchema } from "../execution/loop.ts";
 import { ResourceRefSchema } from "../topic/ref.ts";
 import { BATCH_TYPE } from "../batch/model.ts";
@@ -149,7 +149,7 @@ export const TopicDefinition: ResourceDefinition<TopicSpec, TopicStatus> = {
     if (!isDomainTopic(resource) && !knowledgeReleased(resource, context))
       throw new TopicDeletionBlocked("knowledge", "Release this Topic's current knowledge before deletion");
   } },
-  indexes: { weaveRootName: r => !r.metadata.deletionTimestamp && isDomainTopic(r) && !r.spec.default ? [topicName(r)] : [],
+  indexes: {
     liveId: r => r.metadata.deletionTimestamp ? [] : [r.spec.id], domain: r => !r.metadata.deletionTimestamp && !isRootTopic(r) ? ["domain"] : [], address: r => !r.metadata.deletionTimestamp && r.spec.address ? [r.spec.address.uid] : [], uid: r => [r.metadata.uid], default: r => r.spec.default && !r.metadata.deletionTimestamp ? ["default"] : [],
     primaryKey: r => !r.metadata.deletionTimestamp && isPrimaryTopic(r) ? [r.spec.topicKey!] : [],
     topicKey: r => r.metadata.deletionTimestamp || !r.spec.topicKey ? [] : [r.spec.topicKey],

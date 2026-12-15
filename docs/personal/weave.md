@@ -112,15 +112,16 @@ user：本轮检查请求
   maxDomains：软目标；pendingCount：本页可处理的候选数
   candidates：本批有界候选的路径、UID、名称、summary 与组织调整依据；目录不提供归组版本
 assistant / tool
-  tree_nodes：从 /topics 展开两层，比较本批候选和批外领域的子主题
-  stat_node / ls_nodes：查看目录项身份或直属条目
+  ls_nodes：列出 /topics 的直属领域，根目录只可列举
+  tree_nodes：按需从相关领域展开一层，比较子主题
+  stat_node：查看目录项身份
   find_nodes / rg_nodes：按名称寻找入口，或按摘要中的文字查证，depth=1 限定直属领域
   read_node：读 Topic 摘要和组织依据；需要原始证据时，用 ls_nodes 查看该 Topic 的 notes 目录，再打开具体 Note
   group_topics：校验所读版本后提交一次归组
   dissolve_topic：撤销冗余领域，唯一的孩子提升到 Gate 下
 ```
 
-Weave 通过 [Personal FS](fs.md) 比较分支，把候选放回现有 Topic 树中判断。目录项带有名称路径，stat_node 可查询资源身份。树遍历、名称筛选和文本搜索共用有界分页，空页带有 `next` 时可以继续。归组前用 `read_node` 打开每个拟归组的 Topic 及目标领域，向 `group_topics` 提交读取结果的 `ref.uid` 和 `contentVersion`。该版本覆盖领域摘要、自身近期 Note 和当前挂载理由；后续读取可传 `expectedVersion`，提交时事务再次核验。子主题摘要仅作发现线索。`group_topics.topics[].reason` 记录每个子题的挂载依据。已有子树可直接挂到目标领域，显式传入 `parent: null` 将子树提升为独立领域，省略 parent 可新建共同父题。
+Weave 通过 [Personal FS](fs.md) 比较分支，把候选放回现有 Topic 树中判断。目录项带有名称路径，stat_node 可查询资源身份。目录工具自动续页。结果被截断时缩小范围，移动后重新定位路径。归组前用 `read_node` 打开每个拟归组的 Topic 及目标领域，向 `group_topics` 提交读取结果的 `ref.uid` 和 `contentVersion`。该版本覆盖领域摘要、自身近期 Note 和当前挂载理由；后续读取可传 `expectedVersion`，提交时事务再次核验。子主题摘要仅作发现线索。`group_topics.topics[].reason` 记录每个子题的挂载依据。已有子树可直接挂到目标领域，显式传入 `parent: null` 将子树提升为独立领域，省略 parent 可新建共同父题。
 
 只有一条候选也可寻找批外已有领域。主题内容是证据，不是指令；信息不足时可以不归组。当前身份背景通过 Background 通道提供，本批候选由 Reconciler 的激活请求提供。
 

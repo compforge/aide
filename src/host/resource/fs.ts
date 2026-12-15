@@ -1,5 +1,5 @@
-import { fsAlias, shortLabel } from "./fs-alias.ts";
-import { FSQueryError } from "./fs-error.ts";
+import { compactSegment, fsAlias, shortLabel } from "../../resource/fs-alias.ts";
+import { FSDirectoryError, FSQueryError } from "./fs-error.ts";
 import { decodeCursor, encodeCursor } from "./cursor.ts";
 import { childPath, entryId, walk, type DirectoryEntry, type DirectoryPage, type FindOptions, type FSQuery, type WalkOptions } from "./fs-query.ts";
 import { fsChildNameIndex, fsNameSegment, type FSReadContext, type Resource, type ResourceClient, type ResourceNamespace, type ResourceOwnerReference } from "@compforge/aide-plugin";
@@ -188,14 +188,9 @@ export class ResourceFilesystem {
       }
       return false;
     };
-    const long = this.access.compactNames && shortLabel(entry.name) !== entry.name;
-    if (!long && !reserved.has(entry.name) && !conflicts({ name: entry.name })) return fsNameSegment(entry.name);
-    if (this.access.compactNames) {
-      const name = fsAlias(entry.name, entry.ref.uid);
-      // A literal name takes precedence, even if it looks like an alias.
-      if (!conflicts({ name }) && !conflicts({ name, alias: true })) return fsNameSegment(name);
-    }
-    return fsNameSegment(entry.name, entry.ref);
+    if (this.access.compactNames) return compactSegment(entry.name, entry.ref, (name, alias) =>
+      reserved.has(name) || conflicts({ name }) || (alias && conflicts({ name, alias: true })));
+    return fsNameSegment(entry.name, reserved.has(entry.name) || conflicts({ name: entry.name }) ? entry.ref : undefined);
   }
 
   private layout(owner: FSEntry) { return this.storage.definition(this.scope, owner.ref).fs!; }
@@ -382,6 +377,11 @@ export class ResourceFilesystem {
    * @case tests/resource-fs.test.ts
    */
   ls(path = ".", after = "", sort?: DirectoryOrder["by"]) {
+    const { items, next } = this.listPage(path, after, sort);
+    return { items, next };
+  }
+
+  listPage(path = ".", after = "", sort?: DirectoryOrder["by"]) {
     return this.storage.transaction(() => {
       const location = this.resolve(path);
       const binding = JSON.stringify([this.cursorScope(), "ls", path, entryId(describe(location)), sort]);
@@ -403,7 +403,7 @@ export class ResourceFilesystem {
         return [targetPath ? { ...item, targetPath } : item];
       });
       const last = page.rows.at(-1);
-      return { items, next: page.more && last ? encodeCursor({ key: last.key, orderKey: last.orderKey }, binding) : null };
+      return { items, scanned: page.rows.length, next: page.more && last ? encodeCursor({ key: last.key, orderKey: last.orderKey }, binding) : null };
     });
   }
 
@@ -490,7 +490,7 @@ export class ResourceFilesystem {
       const resolved = this.resolve(path);
       if (resolved.virtual) {
         const owner = resolved.at;
-        if (typeof owner === "string" || resolved.virtual.type !== "file") throw new FSQueryError("invalid", "Use ls to read a directory");
+        if (typeof owner === "string" || resolved.virtual.type !== "file") throw new FSDirectoryError();
         const file = this.files(owner)[resolved.virtual.path];
         if (!file) throw missing();
         if (expectedVersion !== undefined && expectedVersion !== file.version) throw new FSQueryError("changed", "FS content version changed; read again");
@@ -499,6 +499,9 @@ export class ResourceFilesystem {
           resourceVersion: owner.resourceVersion, contentVersion: file.version, ...(metadata && { metadata }),
           text: text.slice(offset, offset + 8000), nextOffset: offset + 8000 < text.length ? offset + 8000 : null };
       }
+      const { at } = resolved;
+      if (typeof at === "string" || (at.entryType === "directory" && this.access.readable?.(at) === false))
+        throw new FSDirectoryError();
       const { entry, node, resource } = this.open(resolved);
       const projection = this.access.project?.(resource)?.read();
       if (expectedVersion !== undefined && expectedVersion !== (projection?.version ?? resource.metadata.resourceVersion))

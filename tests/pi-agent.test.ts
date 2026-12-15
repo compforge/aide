@@ -96,10 +96,10 @@ test("Root Chief reads across domains, delegates analysis and resumes after rest
     for (const name of ["ls_nodes", "find_nodes", "rg_nodes", "stat_node", "read_node", "read_topic", "list_notes", "read_note", "list_work", "read_work", "read_input", "append_input"]) assert.ok(names.includes(name), name);
     for (const name of ["list_topics", "bash", "write", "edit", "upsert_note", "retire_note"]) assert.ok(!names.includes(name), name);
     if (phase === 0) switch (gateStep++) {
-      case 0: return { tool: "ls_nodes", args: { path: "/topics" } };
+      case 0: return { tool: "ls_nodes", args: { path: "/topics", limit: 20 } };
       case 1: {
         const firstPage = lastToolResult(request);
-        assert.ok(firstPage.next);
+        assert.equal(firstPage.truncated, true);
         assert.ok(firstPage.items.every((e: { name: string }) => !e.name.startsWith("Release engineering")));
         return { tool: "read_topic", args: { uid: firstUid } };
       }
@@ -1290,44 +1290,42 @@ test("Domain Chief finds an off-page child through FS and moves the whole Note w
     switch (step++) {
       case 0: return { tool: "ls_nodes", args: { path: "." } };
       case 1:
-        assert.ok(view().next);
-        assert.ok(view().items.every((e: { name: string }) => !e.name.startsWith("Sensor")));
-        return { tool: "ls_nodes", args: { path: ".", after: view().next } };
-      case 2:
-        candidates = view().items.filter((e: { name: string }) => e.name.startsWith("Sensor")).map((e: { segment: string }) => "./" + e.segment);
+        assert.equal(view().truncated, false);
+        assert.ok(!("next" in view()));
+        candidates = view().items.filter((e: { name: string }) => e.name.startsWith("Sensor")).map((e: { path: string }) => e.path);
         assert.equal(candidates.length, 2);
         return { tool: "rg_nodes", args: { path: ".", depth: 1, limit: 100, query: "pressure calibration" } };
-      case 3:
+      case 2:
         assert.equal(view().items.length, 1);
         selected = view().items[0].path;
         assert.ok(candidates.includes(selected));
         return { tool: "read_node", args: { path: selected + "/README.md" } };
-      case 4:
+      case 3:
         assert.match(view().text, /pressure calibration/);
         return { tool: "read_node", args: { path: "notes/" + body } };
-      case 5:
+      case 4:
         source = JSON.parse(view().text);
         assert.equal(source.text, body);
         return { tool: "read_node", args: { path: "/topics/Adjacent/notes/Private material" } };
-      case 6:
+      case 5:
         assert.match(last(), /unavailable/i);
         return { tool: "move_note", args: { noteId: source.id, version: source.version, subject: foreign, reason: "Test domain boundary" } };
-      case 7:
+      case 6:
         assert.match(last(), /outside/i);
         return { tool: "stat_node", args: { path: selected } };
-      case 8:
+      case 7:
         return { tool: "move_note", args: { noteId: source.id, version: source.version, subject: view().ref, reason: "The entire procedure concerns pressure calibration" } };
-      case 9:
+      case 8:
         assert.equal(view().noteId, source.id);
         return { tool: "list_notes", args: { subject: foreign.uid, q: "Private material" } };
-      case 10:
+      case 9:
         assert.deepEqual(view().items, []);
         return { tool: "read_note", args: { noteId: privateUid } };
-      case 11:
+      case 10:
         assert.match(last(), /no longer exists/i);
         assert.ok(!last().includes("Private material"));
         return { tool: "read_note", args: { noteId: source.uid } };
-      case 12: assert.equal(view().text, body);
+      case 11: assert.equal(view().text, body);
     }
     return { text: "Filed" };
   });
@@ -1361,7 +1359,7 @@ test("Domain Chief finds an off-page child through FS and moves the whole Note w
   await aide.start(); await aide.settled();
   const assessment = aide.topics.inputStore.get(input.metadata.name)?.status.assess;
   assert.ok(assessment?.completedAt, JSON.stringify({ step, assessment }));
-  assert.ok(step >= 13);
+  assert.ok(step >= 12);
   const moved = notes(aide.topics.resources, target.metadata.uid, "subject").find(n => n.uid === source.uid);
   assert.equal(moved?.text, body);
   assert.ok(!notes(aide.topics.resources, root.metadata.uid, "subject").some(n => n.uid === source.uid));
@@ -1507,7 +1505,8 @@ for (const related of [true, false]) {
         const activation = JSON.parse(messageText(last.content).split("\n").at(-1)!);
         reviewVersion = activation.candidates[0].reviewVersion;
         assert.deepEqual(activation.candidates.map((c: { path: string }) => c.path), ["/topics/Model startup latency"]);
-        return { tool: "tree_nodes", args: { path: "/topics", depth: 2 } };
+        assert.match(prompt, /ls_nodes on \/topics/);
+        return { tool: "ls_nodes", args: { path: "/topics" } };
       }
       const view = JSON.parse(messageText(last.content));
       switch (index) {
@@ -1515,24 +1514,27 @@ for (const related of [true, false]) {
           const peer = view.items.find((item: { name: string }) => item.name === "Startup investigation");
           assert.equal(peer.ref, undefined);
           peerPath = peer.path;
-          const child = view.items.find((item: { kind: string; path: string; depth: number }) => item.kind === "Topic" && item.depth === 2 && item.path.startsWith(peerPath + "/"));
+          return { tool: "tree_nodes", args: { path: peerPath, depth: 1 } };
+        }
+        case 2: {
+          const child = view.items.find((item: { kind: string; path: string; depth: number }) => item.kind === "Topic" && item.depth === 1 && item.path.startsWith(peerPath + "/"));
           assert.equal(child.entryType, "directory");
           assert.equal(child.kind, "Topic");
           return { tool: "read_node", args: { path: child.path } };
         }
-        case 2: {
+        case 3: {
           const summary = JSON.parse(view.text).summary;
           if (summary === "Company formation and incorporation filings") return { tool: "keep_domain", args: { uid: candidateUid, reviewVersion, reason: "Legal filings do not inform model startup latency" } };
           assert.equal(summary, "Model loading and first request latency");
           return { tool: "read_node", args: { path: "/topics/Model startup latency" } };
         }
-        case 3:
+        case 4:
           if (!related) { assert.equal(view.uid, candidateUid); assert.equal(view.version, reviewVersion); assert.equal(view.version, candidateVersion(aide.topics.resource("candidate")!)); return { text: "Reviewed independently" }; }
           assert.equal(view.ref.uid, candidateUid);
           assert.equal(view.comments[0].text, "Compare startup investigations");
           candidateRead = { uid: view.ref.uid, version: view.contentVersion };
           return { tool: "read_node", args: { path: peerPath } };
-        case 4:
+        case 5:
           assert.equal(view.ref.uid, peerUid);
           return { tool: "group_topics", args: { topics: [{ ...candidateRead, reason: "Both sources describe startup latency" }], parent: { uid: view.ref.uid, version: view.contentVersion } } };
         default:
@@ -1566,7 +1568,7 @@ for (const related of [true, false]) {
     });
     await aide.start(); await aide.settled();
     assert.equal(aide.topics.resource("candidate")!.status.move!.parentRef.uid, related ? peer.metadata.uid : candidate.status.move!.parentRef.uid);
-    assert.equal(fixture.requests.length, related ? 6 : 4);
+    assert.equal(fixture.requests.length, related ? 7 : 5, "list domains before exploring the selected branch");
     const weave = (await client.list<Record<string, never>, import("../plugins/personal/weave/model.ts").WeaveStatus>(WEAVE_TYPE))[0]!;
     assert.equal(weave.status.agent?.harness, "weave");
     assert.ok(weave.status.agent?.sessionId);

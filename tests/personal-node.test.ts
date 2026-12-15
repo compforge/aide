@@ -16,6 +16,7 @@ import { fsNameSegment } from "@compforge/aide-plugin";
 import { ResourceFilesystem } from "../src/host/resource/fs.ts";
 import { externalDirectory } from "../plugins/personal/node/external.ts";
 import { TOPIC_TYPE, type TopicSpec, type TopicStatus } from "../plugins/personal/topic/model.ts";
+import { directoryTools } from "../plugins/personal/node/tools.ts";
 import { NodeDirectory } from "../plugins/personal/node/directory.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
 import { personRef } from "../plugins/personal/person/model.ts";
@@ -36,6 +37,24 @@ async function fixture(t: TestContext) {
   const client = aide.personal.store.client, gate = aide.topics.resource("gate")!;
   return { home, aide, client, topic, person, gate, dir: new NodeDirectory(aide.personal.store, "gate", gate) };
 }
+
+test("Weave lists Gate without reading it and opens the exact escaped child path as evidence", async t => {
+  const { aide, topic } = await fixture(t);
+  const target = await aide.topics.ensure("special", undefined, "API/SDK%; " + "long ".repeat(9));
+  const tools = directoryTools(aide.personal.store, "weave", () => {});
+  const call = (name: string, path: string) => tools.find(t => t.name === name)!.execute("fs", { path }, undefined, undefined, {} as never);
+  for (const path of ["/topics", ".", "/topics/Example/notes"]) await assert.rejects(call("read_node", path), /list-only.*ls_nodes/);
+  for (const path of ["/persons/Lee", "/topics/Unknown"]) await assert.rejects(call("read_node", path), /unavailable/);
+  const listing = await call("ls_nodes", "/topics");
+  const paths = JSON.parse((listing.content[0] as { text: string }).text).items.map((i: { path: string }) => i.path);
+  const path = paths.find((p: string) => p.startsWith("/topics/API"));
+  assert.match(path, /API%2FSDK%25%3B.*…@[0-9a-f]{8}$/);
+  const result = await call("read_node", path);
+  const read = JSON.parse((result.content[0] as { text: string }).text);
+  assert.equal(read.ref.uid, target.metadata.uid);
+  assert.deepEqual((result.details as { details: unknown }).details, { kind: "topic", uid: target.metadata.uid, version: read.contentVersion });
+  assert.ok(paths.includes("/topics/" + topic.spec.name));
+});
 
 test("Peer catalogs, Note links, and Output links resolve one original record inside the role's scope", async t => {
   const { aide, client, topic, person, dir } = await fixture(t);
@@ -96,7 +115,10 @@ test("Historical Output previews reindex both paths once and streaming paths sur
   const mail = composeMail(store, "fixture", "legacy", { ...intent, content: { kind: "text", text } });
   const segmentOf = (uid: string) => dir.ls("/outputs").items.find(item => item.uid === uid)!.segment;
   const expected = segmentOf(mail.metadata.uid);
-  assert.ok(expected.endsWith("周报 %2F 汇总 " + "字".repeat(39) + "😀"));
+  assert.match(expected, /周报 %2F 汇总.*…@[0-9a-f]{8}$/);
+  const originalName = dir.stat("/outputs/" + expected).name;
+  assert.ok(originalName.endsWith("周报 / 汇总 " + "字".repeat(39) + "😀"));
+  assert.equal(dir.read("/outputs/" + fsNameSegment(originalName)).ref.uid, mail.metadata.uid);
   store.resources.patchMetadata(mail, "legacy", { annotations: { [outputPreviewAnnotation]: null } });
   assert.equal(segmentOf(mail.metadata.uid), "legacy");
   assert.equal(await upgradeOutputPreviews(store), 1);
