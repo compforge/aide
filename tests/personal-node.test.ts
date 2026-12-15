@@ -14,6 +14,8 @@ import { Aide } from "../src/app.ts";
 import { webAddress } from "../src/channel/address.ts";
 import { fsNameSegment } from "@compforge/aide-plugin";
 import { ResourceFilesystem } from "../src/host/resource/fs.ts";
+import { externalDirectory } from "../plugins/personal/node/external.ts";
+import { TOPIC_TYPE, type TopicSpec, type TopicStatus } from "../plugins/personal/topic/model.ts";
 import { NodeDirectory } from "../plugins/personal/node/directory.ts";
 import { resourceRef } from "../plugins/personal/input/state.ts";
 import { personRef } from "../plugins/personal/person/model.ts";
@@ -154,6 +156,35 @@ test("Unattached Inputs expose searchable text and metadata within the role scop
   assert.throws(() => dir.read("/topics/Example/README.md"), /unavailable/);
 });
 
+test("Topic searches skip unrelated rows but keep recursive matches and cursor order", async t => {
+  const { aide, topic, client } = await fixture(t);
+  const child = await client.create<TopicSpec, TopicStatus>(TOPIC_TYPE, { name: "nested", spec: {
+    id: "nested", name: "Nested", parentRef: resourceRef(topic) }, status: { receipts: [], lastInputAt: "2026-05-01T12:34:00.000Z" } });
+  await writeSummary(client, topic, { text: "shared phrase" });
+  await writeSummary(client, child, { text: "shared phrase" });
+  composeMail(aide.topics.outputStore, "fixture", "other", {
+    topic: resourceRef(topic), topicId: topic.spec.id, target: webAddress("example"), content: { kind: "text", text: "shared phrase" },
+  });
+  const fs = externalDirectory(aide.topics);
+  const path = "/topics/Example";
+  const expected = [path, path + "/Nested"];
+  for (const search of [
+    (after?: string) => fs.find(path, { kind: "Topic", limit: 2, after }),
+    (after?: string) => fs.rg(path, "shared phrase", { kind: "Topic", limit: 2, after }),
+  ]) {
+    const first = search();
+    assert.equal(first.scanned, 2);
+    assert.deepEqual(first.items.map(item => item.path), expected);
+    assert.equal(first.items[1]?.updatedAt, child.status.lastInputAt);
+    if (first.next) assert.deepEqual(search(first.next), { items: [], scanned: 0, next: null });
+  }
+  const miss = fs.find(path, { name: "nEsT*", kind: "Topic", limit: 1 });
+  assert.deepEqual(miss.items, []);
+  assert.ok(miss.next);
+  assert.equal(fs.find(path, { name: "nEsT*", kind: "Topic", limit: 1, after: miss.next }).items[0]?.path, expected[1]);
+  assert.equal(fs.find(path, { kind: "Output" }).items.length, 1);
+});
+
 test("HTTP FS admits loopback readers with a token and searches the external Topic, Person and Output view", async t => {
   const { aide, topic, client, person } = await fixture(t);
   const token = "fixture-token";
@@ -258,7 +289,7 @@ test("aidecli reads the authenticated FS from a different cwd and preserves page
   assert.equal(profile.details.preview, "Coordinates releases.");
   assert.ok(profile.details.updatedAt);
   const matches = await run(["find", "-l", "/persons", "--depth", "1", "--name", "Lee", "--limit", "1"]);
-  assert.match(matches.stdout, /Lee@[a-f0-9]{8}  \d{4}-\d\d-\d\d  Coordinates releases\./);
+  assert.match(matches.stdout, /\d{4}-\d\d-\d\d \d\d:\d\d  \/persons\/Lee@[a-f0-9]{8}  Coordinates releases\./);
   assert.match(matches.stdout, /Lee@[a-f0-9]{8}  \[no summary\]/);
   assert.match((await run(["ls", "-l", "/persons"])).stdout, /Coordinates releases\./);
   assert.match((await run(["cat", "-l", profile.path + "/README.md"])).stdout, /^# Lee\nUpdated: .+\n\nCoordinates releases\./);
@@ -271,8 +302,23 @@ test("aidecli reads the authenticated FS from a different cwd and preserves page
     assert.equal((await run(["cat", path + "/README.md"])).stdout, "Rollout details");
   }
   assert.match((await run(["rg", "-l", "Rollout", "/topics", "--kind", "Topic"])).stdout, /Topic  🥝.*criteria\n  Rollout details\n  \/topics\//);
+  const notes = "/topics/Example/notes";
+  await seedNotes(client, topic, [
+    { id: "a", text: "earlier", updatedAt: "2024-01-01T00:00:00.000Z" },
+    { id: "z", text: "latest", updatedAt: "2030-01-01T10:20:30.000Z", people: [personRef(person)] },
+  ]);
+  assert.equal((await run(["ls", "-t", notes, "--limit", "1"])).stdout, "latest\n");
+  assert.match((await run(["ls", "-lt", notes, "--limit", "1"])).stdout, /\d{4}-\d\d-\d\d \d\d:\d\d  latest\n$/);
+  const newest = (await page("ls", "-t", profile.path + "/notes")).items[0];
+  assert.equal(newest.updatedAt, "2030-01-01T10:20:30.000Z");
+  assert.equal(newest.targetPath, notes + "/latest");
+  const ordered = (await page("ls", "-lt", "/topics/Example")).items;
+  const readme = ordered.find((entry: { name: string }) => entry.name === "README.md");
+  assert.ok(readme.updatedAt);
+  assert.equal(readme.updatedAt, (await page("stat", "/topics/Example/README.md")).updatedAt);
+  assert.equal(ordered.at(-1).name, "notes");
   const listing = await run(["ls", "-l", "/topics/Example"]);
-  assert.match(listing.stdout, /^symlink\s+Output\s+(.+ report body) -> \/outputs\/\1$/m);
+  assert.match(listing.stdout, /^symlink\s+Output\s+\d{4}-\d\d-\d\d \d\d:\d\d  (.+ report body) -> \/outputs\/\1$/m);
   const summaries = await run(["rg", "routing", "/topics", "--kind", "Topic", "--limit", "2"]);
   assert.equal(summaries.stdout, "/topics/Example: routing overview\n");
   for (const args of [["find"], ["rg", "routing"]]) {

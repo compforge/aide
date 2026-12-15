@@ -56,12 +56,17 @@ func run(args []string, in io.Reader, out io.Writer) error {
   /topics    Browse topics and search notes about decisions and ongoing work.
   /outputs   Find and read messages and reports produced by Aide.
 
-Use ls -l or find -l for previews and dates. Search summaries with rg --kind Topic.
+Use stat or cat for a known path. Use find --depth 1 for direct children, or
+find without --depth for recursive search. Search summaries with rg --kind Topic.
+Use ls -lt for recent entries with local times and previews.
 Use the returned path exactly, including escapes and @ suffixes. Read README.md
 when present, then check notes/ for evidence. Use cat -l for section dates,
 Note ownership and related people.`,
 		Example: `  aidecli fs ls /
   aidecli fs find -l /persons --depth 1 --name '*Alex*'
+  aidecli fs stat /topics/Release
+  aidecli fs ls -lt /topics/Release/notes --limit 10
+  aidecli fs find /topics --depth 1 --kind Topic --name Release
   aidecli fs find /topics --kind Topic --name '*Release*'
   aidecli fs rg 'release decision' /topics --kind Topic
   aidecli fs cat -l '/topics/Release/README.md'

@@ -10,12 +10,12 @@ import (
 )
 
 func TestSearchPageSize(t *testing.T) {
-	for _, limit := range []int{0, 100} {
+	for _, limit := range []int{0, 20} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var query struct{ Limit int }
 			want := limit
 			if want == 0 {
-				want = 20
+				want = 100
 			}
 			if err := json.NewDecoder(r.Body).Decode(&query); err != nil || query.Limit != want {
 				t.Errorf("page size = %d, want %d, error %v", query.Limit, want, err)
@@ -64,7 +64,7 @@ func TestTextSearchBudget(t *testing.T) {
 	out.Reset()
 	hints.Reset()
 	err = client.search(&out, &hints, "rg", map[string]any{"op": "rg"}, 2, false)
-	if err != nil || out.Len() != 0 || hints.String() != "Search incomplete after scanning 2 entries. Increase --scan-limit or narrow the path.\n" {
+	if err != nil || out.Len() != 0 || hints.String() != "No matches in 2 scanned entries. Search incomplete.\nUse --depth 1 for direct children or increase --scan-limit.\n" {
 		t.Fatalf("bounded search: stdout=%q stderr=%q error=%v", out.String(), hints.String(), err)
 	}
 }

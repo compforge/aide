@@ -25,6 +25,8 @@ export interface FSReadContext {
 export interface FSVirtualFile {
   /** Opt in to literal searches of this file's text in readable views. */
   readonly searchable?: boolean;
+  /** Revision time of a derived file, resolved only for listings and stat. */
+  updatedAt?(context: FSReadContext): string | undefined;
   readonly version: string;
   read(context: FSReadContext): { text: string; metadata?: Readonly<Record<string, unknown>> };
 }
@@ -34,6 +36,8 @@ export interface FSVirtualFile {
  */
 export interface FSNode<W = unknown> {
   readonly name: string;
+  /** ISO timestamp selected by this kind for directory order and display. Defaults to creationTimestamp. */
+  readonly updatedAt?: string;
   readonly parentRef: ResourceOwnerReference | null;
   /** Why this node currently belongs under its primary parent. */
   readonly parent?: { readonly reason?: string; readonly since?: string };

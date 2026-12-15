@@ -185,7 +185,7 @@ export class ResourceStorage {
 
   private indexVersion(definition: ResourceDefinition): string {
     return JSON.stringify([1, definition.indexVersion ?? 1, Object.keys(definition.indexes ?? {}).sort(), Object.keys(definition.orderedIndexes ?? {}).sort(),
-      ...(definition.fs ? [["fs/v4", definition.fs.catalog, !!definition.fs.mountRoot]] : [])]);
+      ...(definition.fs ? [["fs/v5", definition.fs.catalog, !!definition.fs.mountRoot]] : [])]);
   }
   private markPrepared(scope: string, definition: ResourceDefinition): void {
     this.db.prepare("INSERT INTO resource_index_versions VALUES (?,?,?,?) ON CONFLICT(scope,api_version,kind) DO UPDATE SET version=excluded.version")
@@ -364,6 +364,11 @@ export class ResourceStorage {
         this.db.prepare("INSERT INTO resource_indexes VALUES (?,?,?)").run(key, name, value);
       }
     }
+    this.db.prepare("DELETE FROM resource_ordered_indexes WHERE source=?").run(key);
+    const addOrdered = (name: string, value: string, order: string) => {
+      this.db.prepare("INSERT INTO resource_ordered_indexes VALUES (?,?,?,?,?,?,?,?,?)").run(
+        key, name, value, scope, resource.apiVersion, resource.kind, resource.metadata.namespace, order, resource.metadata.name);
+    };
     const node = !resource.metadata.deletionTimestamp && definition?.fs?.open(resource);
     if (node) {
       const parent = node.parentRef ? "@" + node.parentRef.uid : "/" + (definition!.fs!.catalog ?? "");
@@ -372,12 +377,14 @@ export class ResourceStorage {
       const label = node.name || resource.metadata.name;
       add.run(key, "aide.fs.name", label);
       const alias = fsAlias(label, resource.metadata.uid);
-      const indexChildName = (directory: string) => {
+      const updatedAt = new Date(node.updatedAt ?? resource.metadata.creationTimestamp).toISOString();
+      const indexChild = (directory: string) => {
+        addOrdered("aide.fs.updatedAt", directory, updatedAt);
         const index = fsChildNameIndex(directory, label);
         add.run(key, index.name, index.value);
         add.run(key, "aide.fs.alias", fsChildNameIndex(directory, alias).value);
       };
-      indexChildName(parent);
+      indexChild(parent);
       for (const name of Object.keys(node.files ?? {})) {
         if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) || Object.hasOwn(definition!.fs!.directories ?? {}, name))
           throw new Error(`Invalid virtual file name: ${name}`);
@@ -386,16 +393,14 @@ export class ResourceStorage {
       for (const uid of new Set(node.links?.map(ref => ref.uid))) {
         if ("@" + uid === parent) continue;
         add.run(key, "aide.fs.link", "@" + uid);
-        indexChildName("@" + uid);
+        indexChild("@" + uid);
       }
     }
-    this.db.prepare("DELETE FROM resource_ordered_indexes WHERE source=?").run(key);
     for (const [name, entries] of Object.entries(definition?.orderedIndexes ?? {})) {
       if (definition?.indexes?.[name]) throw new Error(`Duplicate resource index: ${name}`);
       for (const entry of entries(cloneResourceValue(resource))) {
         if (typeof entry.value !== "string" || typeof entry.order !== "string") throw new Error(`Invalid ordered index entry: ${name}`);
-        this.db.prepare("INSERT INTO resource_ordered_indexes VALUES (?,?,?,?,?,?,?,?,?)").run(
-          key, name, entry.value, scope, resource.apiVersion, resource.kind, resource.metadata.namespace, entry.order, resource.metadata.name);
+        addOrdered(name, entry.value, entry.order);
       }
     }
   }

@@ -5,7 +5,7 @@ import { resourceRef, type Input } from "../input/state.ts";
 import { describeInput } from "../input/printer.ts";
 import { WriterResourceSchema, noteName, noteView, type NoteResource } from "../note/model.ts";
 import { upsertNote, type NoteUpdate } from "../note/service.ts";
-import { ownerSummary, summaryText, writeSummary, type SummaryUpdate } from "../note/summary.ts";
+import { latestSummaryTime, ownerNotes, ownerSummary, summaryText, writeSummary, type SummaryUpdate } from "../note/summary.ts";
 import { contentVersion } from "../context-write.ts";
 import { topicName, type TopicResource } from "../topic/model.ts";
 import type { InputOrigin } from "../input/model.ts";
@@ -57,13 +57,17 @@ export const topicDirectories = { ...noteDirectories, works: [], "works/tasks": 
 
 function summaryFiles(owner: TopicResource | WorkResource | PersonResource | AddressResource): Readonly<Record<string, FSVirtualFile>> {
   if (!owner.status.summaryRevision) return {};
-  return { "README.md": { searchable: true, version: owner.status.summaryRevision, read(ctx: FSReadContext) {
-    const { summary: text, summaryNotes } = ownerSummary(ctx.resources, owner);
-    return { text, metadata: { summaryNotes } };
-  } } };
+  return { "README.md": { searchable: true, version: owner.status.summaryRevision,
+    updatedAt: ctx => latestSummaryTime(ownerNotes(ctx.resources, owner)),
+    read(ctx: FSReadContext) {
+      const { summary: text, summaryNotes } = ownerSummary(ctx.resources, owner);
+      return { text, metadata: { summaryNotes } };
+    },
+  } };
 }
 
 export class TopicNode extends Node<TopicResource> {
+  get updatedAt() { return this.resource.status.lastInputAt; }
   constructor(r: TopicResource) { super(r, r.status.move?.parentRef ?? null, topicName(r), r.status.move && attachment(r.status.move)); }
   get files() { return summaryFiles(this.resource); }
   read(store: FSReadContext) { return summary(store, this.resource); }
@@ -78,6 +82,7 @@ interface NoteWrite {
   update: Omit<NoteUpdate, "noteId" | "subject" | "version"> & { version: string };
 }
 export class NoteNode extends Node<NoteResource> {
+  get updatedAt() { return this.resource.status.updatedAt; }
   get links() { return [...this.resource.spec.people, ...this.resource.spec.addresses]; }
   constructor(r: NoteResource) { super(r, r.status.move!.parentRef, noteName(r.spec), r.status.move); }
   read() {
@@ -110,6 +115,7 @@ interface OngoingWrite {
   changes: { title?: string; progress?: string; question?: string | null; outcome?: string; checkAt?: string | null };
 }
 export class OngoingNode extends Node<OngoingResource> {
+  get updatedAt() { return this.resource.status.updatedAt; }
   constructor(r: OngoingResource) { super(r, r.status.move!.parentRef, r.spec.title, r.status.move); }
   read() { return ongoingView(this.resource); }
   searchText() { return [this.resource.spec.title, this.resource.spec.question, this.resource.status.progress, this.resource.status.closure?.outcome].filter(Boolean).join("\n"); }
@@ -119,6 +125,7 @@ export class OngoingNode extends Node<OngoingResource> {
 }
 
 export class ProfileNode extends Node<PersonResource | AddressResource> {
+  get updatedAt() { return "updatedAt" in this.resource.status ? this.resource.status.updatedAt : undefined; }
   constructor(r: PersonResource | AddressResource) { super(r, null, r.spec.name); }
   get files() { return summaryFiles(this.resource); }
   searchText(ctx: FSReadContext) { return summaryText(ctx.resources, this.resource); }
