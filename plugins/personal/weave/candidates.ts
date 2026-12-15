@@ -9,9 +9,9 @@ import { topicName, type TopicResource } from "../topic/model.ts";
 import { summaryVersion } from "../topic/tree.ts";
 import { topicPage } from "../background.ts";
 
-function domainEntry(topic: TopicResource, qualify: boolean, path?: string) {
+function domainEntry(topic: TopicResource, path?: string) {
   return { uid: topic.metadata.uid, name: topicName(topic).slice(0, 200),
-    path: path ?? "/topics/" + fsNameSegment(topicName(topic), qualify ? { ...topic, name: topic.metadata.name } : undefined) };
+    path: path ?? "/topics/" + fsNameSegment(topicName(topic)) };
 }
 
 const PLACEMENT_REVIEW_DELAY_MS = 2 * 60 * 60_000;
@@ -85,10 +85,10 @@ export function candidateVersion(topic: TopicResource) {
  * @link docs/personal/weave.md
  */
 export function candidatePage(topics: readonly TopicResource[], limit: number, summary: (topic: TopicResource) => ReturnType<typeof summaryContent> | undefined,
-  duplicates: ReadonlySet<string> = new Set(), paths: ReadonlyMap<string, string> = new Map()) {
+  paths: ReadonlyMap<string, string> = new Map()) {
   return topicPage(topics, topic => {
     const content = summary(topic);
-    return { ...domainEntry(topic, duplicates.has(topicName(topic)), paths.get(topic.metadata.uid)), reviewVersion: candidateVersion(topic), summary: content?.summary.slice(0, 1200) ?? "",
+    return { ...domainEntry(topic, paths.get(topic.metadata.uid)), reviewVersion: candidateVersion(topic), summary: content?.summary.slice(0, 1200) ?? "",
       move: topic.status.move && attachment(topic.status.move), summaryUid: content?.summaryUid, summaryNote: previewNoteReference(content?.summaryNote), summaryNotes: previewSummaryParts(content?.summaryNotes, 1200),
       lastInputAt: topic.status.lastInputAt, organization: topic.status.organization };
   }, 0, limit);

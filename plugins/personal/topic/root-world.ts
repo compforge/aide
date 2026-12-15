@@ -128,5 +128,5 @@ export function rootWorld(topic: TopicResource, sessionId: string | undefined, c
   return resourceWorld(resourceRef(topic), sessionId, background, {
     tools: tools.map(t => ({ ...t, execute: (...args: Parameters<typeof t.execute>) => { current(); return t.execute(...args); } })),
     nativeTools: [], extensionPaths: [],
-  }, [treeInstructions, "To find a domain Chief, start at /topics. Use find_nodes with kind Topic and a name glob, or rg_nodes with a phrase from the domain summary. Use depth 1 for direct domains. Follow next with after, including on empty pages. Browse a candidate with ls_nodes and read its README.md when available. Nested Topics can supply evidence. For append_input, use the UID from stat_node on the responsible direct domain directory."]);
+  }, [treeInstructions, "To find a domain Chief, start at /topics. Use find_nodes with kind Topic and a name glob, or rg_nodes with a phrase from the domain summary. Use depth 1 for direct domains. Use returned paths verbatim. Narrow truncated searches by name or branch. Browse a candidate with ls_nodes and read its README.md when available. Nested Topics can supply evidence. For append_input, use the UID from stat_node on the responsible direct domain directory."]);
 }

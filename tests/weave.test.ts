@@ -495,9 +495,9 @@ test("Weave revisits unchanged roots above its soft target without spinning betw
 /** @case An unchanged nested placement gets one age-based review, even below the domain pressure threshold. */
 test("Weave reviews a nested Topic after two hours under the same parent", async t => {
   const f = fixture(t); await f.initialize();
-  const domain = await ensureSourceTopic(f.resources, "Domain", "age-domain");
+  const domain = await ensureSourceTopic(f.resources, "Domain", "age-domain", "Projects/API " + "research ".repeat(6));
   const peer = await ensureSourceTopic(f.resources, "Peer", "age-peer");
-  const child = await createChildTopic(f.resources, domain, { name: "Group chat", reason: "Works on the release" }, "age-child");
+  const child = await createChildTopic(f.resources, domain, { name: "notes", reason: "Works on the release" }, "age-child");
   const advance = deadlineClock(t);
   let reconcile!: (execution: any, owner: any) => Promise<unknown>;
   registerWeave({ ...f.context, controllers: { register(def: any) { reconcile = def.reconcile; } } } as unknown as PluginContext);
@@ -508,6 +508,11 @@ test("Weave reviews a nested Topic after two hours under the same parent", async
     const prompt = JSON.parse(args.prompt.split("\n").at(-1));
     assert.equal(prompt.review, "placement");
     offered.push(prompt.candidates.map((t: { uid: string }) => t.uid));
+    const directory = new NodeDirectory(f.aide.personal.store, "weave", domain);
+    const path: string = prompt.candidates[0].path;
+    assert.match(path, /^\/topics\/Projects%2FAPI.*…@[0-9a-f]{8}\/notes@[0-9a-f]{8}$/);
+    assert.equal(path, directory.primaryPath(child.metadata.uid));
+    assert.equal(directory.read(path).ref.uid, child.metadata.uid);
     const primary = f.refresh(domain);
     const owner = await f.weave();
     assert.throws(() => keepDomain(f.aide.topics.resources, () => owner, primary.metadata.uid, candidateVersion(primary), "Outside selection"), /only the Topic selected/);
@@ -661,6 +666,7 @@ test("Weave does not list the full Topic catalog before or after a review", asyn
     const offered = batch.candidates.find((t: { uid: string }) => t.uid === candidate.metadata.uid);
     assert.ok(offered, "the colliding candidate must reach the agent");
     const listed = directory.ls("/topics").items.find(t => t.uid === candidate.metadata.uid)!;
+    assert.match(listed.segment, /@[0-9a-f]{8}$/);
     assert.equal(offered.path, "/topics/" + listed.segment);
     assert.equal(directory.stat(offered.path).uid, candidate.metadata.uid);
     return { state: "success", value: { result: { stopReason: "end_turn" } } };

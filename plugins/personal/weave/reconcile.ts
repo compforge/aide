@@ -1,6 +1,8 @@
 import { workloadSignals } from "./workload.ts";
 import { commentPressure, readCommentFields, recentDiscussions, type Comment, type CommentPressure } from "../node/comment.ts";
-import { fsNameSegment } from "@compforge/aide-plugin";
+import { resourceRef } from "../input/state.ts";
+import { fsChildNameIndex } from "@compforge/aide-plugin";
+import { compactSegment, fsAlias } from "../../../src/resource/fs-alias.ts";
 import { ensureDefaultTopic } from "../topic/default.ts";
 import { isDomainTopic } from "../topic/boundary.ts";
 import { readSummary } from "../note/summary.ts";
@@ -27,19 +29,42 @@ async function releasePreviousSession(context: PluginContext, execution: Reconci
   context.logger.info("Weave previous session released", { attributes: { weaveUid: owner.metadata.uid, sessionId } });
   return updated;
 }
-async function topicPath(context: PluginContext, topic: TopicResource) {
-  const segments: string[] = [], seen = new Set<string>();
-  let current = topic;
-  while (current.status.move?.parentRef) {
-    if (seen.has(current.metadata.uid)) throw new Error("Topic parent cycle");
-    seen.add(current.metadata.uid);
-    segments.push(fsNameSegment(topicName(current), { ...current, name: current.metadata.name }));
-    if (isDomainTopic(current)) break;
-    const parent = await context.resources.get<TopicSpec, TopicStatus>(current.status.move?.parentRef);
-    if (!parent || parent.metadata.uid !== current.status.move?.parentRef.uid) throw new Error("Topic path changed");
-    current = parent;
+/** @spec Resolve only candidate ancestry. Match the Weave directory's visible Topic siblings and virtual entries.
+ * @link docs/personal/fs.md#名称与身份
+ * @case tests/weave.test.ts
+ */
+async function candidatePaths(context: PluginContext, batch: TopicResource[]) {
+  const paths = new Map<string, string>();
+  if (!batch.length) return paths;
+  const chains = await Promise.all(batch.map(async topic => {
+    const chain = [topic], seen = new Set<string>();
+    while (!isDomainTopic(topic)) {
+      if (seen.has(topic.metadata.uid)) throw new Error("Topic parent cycle");
+      seen.add(topic.metadata.uid);
+      const ref = topic.status.move?.parentRef;
+      const parent = ref && await context.resources.get<TopicSpec, TopicStatus>(ref);
+      if (!parent || parent.metadata.uid !== ref.uid) throw new Error("Topic path changed");
+      chain.push(parent);
+      topic = parent;
+    }
+    return chain.reverse();
+  }));
+  const key = (t: TopicResource, name: string) => fsChildNameIndex(t.status.move!.parentRef, name).value;
+  const values = chains.flat().flatMap(t => [key(t, topicName(t)), key(t, fsAlias(topicName(t), t.metadata.uid))]);
+  const count = (name: string) => context.resources.countByIndex(TOPIC_TYPE, { namespace: batch[0]!.metadata.namespace, name, values });
+  const [names, aliases] = await Promise.all([count("aide.fs.childName"), count("aide.fs.alias")]);
+  for (const chain of chains) {
+    const segments = chain.map((t, i) => {
+      const parent = chain[i - 1];
+      return compactSegment(topicName(t), resourceRef(t), (name, alias) => {
+        if (parent && (name === "notes" || (name === "README.md" && parent.status.summaryRevision))) return true;
+        const k = key(t, name);
+        return alias ? !!names[k] || (aliases[k] ?? 0) > 1 : (names[k] ?? 0) > 1;
+      });
+    });
+    paths.set(chain.at(-1)!.metadata.uid, "/topics/" + segments.join("/"));
   }
-  return "/topics/" + segments.reverse().join("/");
+  return paths;
 }
 export function registerWeave(context: PluginContext) {
   const policy = weavePolicy(context.instance.config.weave);
@@ -149,22 +174,8 @@ export function registerWeave(context: PluginContext) {
       }
       const batch = pending.slice(0, policy.batchSize);
       const summaries = new Map(await Promise.all(batch.map(async t => [t.metadata.uid, await readSummary(context.resources, t)] as const)));
-      const duplicates = new Set<string>();
-      // Historical domains may still share a name. Count only this batch's names in one index query.
-      if (domains.metadata.continue && batch.length) {
-        const values = [...new Set(batch.map(topicName))];
-        const counts = await context.resources.countByIndex(TOPIC_TYPE, { namespace: initial.metadata.namespace, name: "weaveRootName", values });
-        for (const name of values) if ((counts[name] ?? 0) > 1) duplicates.add(name);
-      } else {
-        const seen = new Set<string>();
-        for (const domain of domains.items) {
-          const name = topicName(domain);
-          if (seen.has(name)) duplicates.add(name);
-          seen.add(name);
-        }
-      }
-      const paths = new Map(await Promise.all(batch.filter(t => !isDomainTopic(t)).map(async t => [t.metadata.uid, await topicPath(context, t)] as const)));
-      const page = candidatePage(batch, policy.batchSize, t => summaries.get(t.metadata.uid), duplicates, paths);
+      const paths = await candidatePaths(context, batch);
+      const page = candidatePage(batch, policy.batchSize, t => summaries.get(t.metadata.uid), paths);
       const at = new Date().toISOString();
       // Extra domain scans must not keep pushing the regular placement scan into the future.
       const nextAt = remaining > 0 ? initial.status.nextAt! : new Date(now + policy.intervalMs).toISOString();

@@ -211,7 +211,7 @@ Route 在候选首屏的条数和字符预算内补充活动与人物。领域 C
 
 维护 Input 用 upsert_note 的 Note 版本修订长期认识，提交时校验版本、当前执行与真实归属。upsert_note 默认当前 Topic，可指定子树中的 subject，通过 people 关联人物；不同 Note 不互相锁住。完整规则见 [Note](note.md)。
 
-领域 Chief 的自动背景从当前领域目录 `.` 读取一页，列出直属子 Topic 的名称和相对路径。`next` 非空时，向 `ls_nodes` 传同一路径及 `after=next` 继续。办理具体 Input 时可从其 `directory` 开始，按名称用 `find_nodes`，按摘要用 `rg_nodes`。有摘要时可读 `README.md` 核对职责；归档时用 `stat_node` 取得目标引用。需要材料计数、Note 目录、版本或回收依据时，按 UID 调用 `read_topic` 并按 `nextOffset` 续读。变更前先读相关 Note 的完整正文。
+领域 Chief 的自动背景从当前领域目录 `.` 读取一页，列出直属子 Topic 的名称和相对路径。预览标记 `truncated` 时，用 `ls_nodes` 查看当前目录或直接搜索目标。办理具体 Input 时可从其 `directory` 开始，按名称用 `find_nodes`，按摘要用 `rg_nodes`。有摘要时可读 `README.md` 核对职责；归档时用 `stat_node` 取得目标引用。需要材料计数、Note 目录、版本或回收依据时，按 UID 调用 `read_topic` 并按 `nextOffset` 续读。变更前先读相关 Note 的完整正文。
 
 Personal 配置普通 Note 和摘要的篇幅软预算，默认分别为 4000 和 1500 字符。单篇存储上限为 16000 字符。maxNotes 默认 10，超过直属活跃普通 Note 数量或单篇篇幅预算时，按 [Note 整理](note.md#数量与篇幅驱动的整理) 安排 Chief。contextChars 默认 48000。近期依据仍受统一数量和字符预算约束。详情见[配置](../configuration.md#topic-消费策略)。
 

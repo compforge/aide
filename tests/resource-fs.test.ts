@@ -5,8 +5,53 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { fsNameSegment, type FSReadContext, type ResourceDefinition } from "@compforge/aide-plugin";
+import { resourceFSTools } from "../src/host/harness/pi/resource-fs-tools.ts";
 import { ResourceFilesystem } from "../src/host/resource/fs.ts";
 import { ResourceStorage } from "../src/host/resource/storage.ts";
+
+/** @case Hidden pages and sparse matches advance under one tool call without disclosing a cursor. */
+test("Agent FS separates visible results, scan budget and serialized output budget", async t => {
+  const home = mkdtempSync(join(tmpdir(), "aide-agent-fs-"));
+  const storage = new ResourceStorage(home);
+  t.after(() => { storage.db.close(); rmSync(home, { recursive: true, force: true }); });
+  const type = { apiVersion: "example.dev/v1", kind: "Record" };
+  storage.register("sample", [{ type, schema: { spec: z.object({}), status: z.object({}) },
+    fs: { catalog: "records", entryType: "file", open: r => ({ parentRef: null, name: r.metadata.name,
+      read: () => ({}), searchText: () => r.metadata.name }) } }]);
+  await storage.prepare();
+  for (let i = 0; i < 210; i++) {
+    const name = "record-" + String(i).padStart(3, "0");
+    storage.write(name, "sample", { object: { ...type, metadata: { uid: name, name, namespace: "v1",
+      creationTimestamp: new Date(0).toISOString(), resourceVersion: "1", generation: 1 }, spec: {}, status: {} } });
+  }
+  const fs = new ResourceFilesystem(storage, "sample", {} as FSReadContext, { visible: entry => entry.ref.name >= "record-100" });
+  const tools = resourceFSTools(() => fs);
+  const call = async (name: string, args = {}) => {
+    const tool = tools.find(t => t.name === name)!;
+    assert.doesNotMatch(JSON.stringify(tool.parameters), /"after":/);
+    const r = await tool.execute("fs", { path: "/records", ...args }, undefined, undefined, {} as never);
+    const page = JSON.parse((r.content[0] as { text: string }).text);
+    assert.ok(!("next" in page));
+    return page;
+  };
+  const list = await call("ls_nodes", { limit: 2 });
+  assert.equal(list.truncated, true);
+  assert.deepEqual(list.items.map((i: { path: string }) => i.path), ["/records/record-100", "/records/record-101"]);
+  const tree = await call("tree_nodes", { depth: 1, limit: 2 });
+  assert.equal(tree.items[1].path, list.items[0].path);
+  for (const result of [await call("rg_nodes", { query: "record-120" }), await call("find_nodes", { name: "record-120" })]) {
+    assert.equal(result.items[0].path, "/records/record-120");
+    assert.equal(result.scanned, 200);
+    assert.equal(result.truncated, true);
+    assert.ok(result.hint);
+  }
+  const missing = await call("find_nodes", { name: "record-209" });
+  assert.deepEqual(missing.items, []);
+  assert.equal(missing.truncated, true);
+  const long = await call("ls_nodes", { path: "/records" + "/.".repeat(500) });
+  assert.ok(long.items.length > 0 && long.items.length < 50);
+  assert.ok(long.scanned < 200 && long.truncated);
+});
 
 /** An existing plugin opts one type into FS without changing any stored CRD or fetching list bodies. */
 test("FS registration backfills a projection over existing CRDs and dispatches to the registered kind", async t => {

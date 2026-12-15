@@ -132,7 +132,8 @@ test("Route enriches one preview page and domain Chief lists child paths without
   const background = topicParts(f.store, root);
   const preview = JSON.parse(background.children.split("\n").at(-1)!);
   assert.ok(preview.items.length > 0 && preview.items.length <= 20);
-  assert.ok(preview.next);
+  assert.equal(preview.truncated, true);
+  assert.ok(!("next" in preview));
   assert.deepEqual(Object.keys(preview.items[0]).sort(), ["name", "path"]);
   assert.equal(people, 0, "the child directory does not enrich people");
 });

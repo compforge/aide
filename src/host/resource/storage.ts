@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, chmodSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
-import { fsAlias } from "./fs-alias.ts";
+import { fsAlias } from "../../resource/fs-alias.ts";
 import { fsChildNameIndex } from "@compforge/aide-plugin";
 import type { Resource, ResourceType, ResourceDefinition, ResourceValidationContext, ResourcePageOptions, ResourcePage, ResourceNamespace } from "@compforge/aide-plugin";
 import { validateResourceType } from "../plugin/resource/type.ts";
@@ -180,7 +180,7 @@ export class ResourceStorage {
   }
   hasIndex(scope: string, type: ResourceType, name: string): boolean {
     const definition = this.definition(scope, type);
-    return Object.hasOwn(definition.indexes ?? {}, name) || (!!definition.fs && name === "aide.fs.childName");
+    return Object.hasOwn(definition.indexes ?? {}, name) || (!!definition.fs && (name === "aide.fs.childName" || name === "aide.fs.alias"));
   }
 
   private indexVersion(definition: ResourceDefinition): string {

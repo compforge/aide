@@ -102,14 +102,14 @@ export function relatedWork(store: Store, topicId: string) {
   return [...delegated, ...ongoing].sort((a, b) => (a.uid ?? "").localeCompare(b.uid ?? ""));
 }
 
-/** @spec Chief previews one FS page of direct children. The cursor continues the same directory with ls_nodes.
+/** @spec Chief previews at most one FS page. Only directory tools own continuation state.
  * @link docs/personal/chief.md#研判与上下文
  * @case tests/topic-persons.test.ts
  */
 export function topicParts(store: Store, topic: TopicResource | undefined) {
   const page = topic && new NodeDirectory(store, "domain", topic).ls(".");
   const items = page?.items.filter(entry => entry.kind === "Topic").map(entry => ({ name: entry.name, path: entry.segment })) ?? [];
-  const children = "Direct child Topics. Continue with ls_nodes on . using after=next.\n" + JSON.stringify({ items, next: page?.next ?? null });
+  const children = "Direct child Topic preview. Use ls_nodes on . or find_nodes to discover more.\n" + JSON.stringify({ items, truncated: !!page?.next });
   return { topic: topicPart(store, topic), work: "Related Work. Pass continue to list_work for the next page; use read_work for details.\n" + JSON.stringify(domainWorkPage(store, topic)), children };
 }
 
