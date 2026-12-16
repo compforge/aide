@@ -6,19 +6,17 @@ import (
 	"io"
 )
 
-// @spec The text scan budget counts inspected entries, including pages without matches.
-func (client *apiClient) search(out, hints io.Writer, op string, query map[string]any, budget int, long bool) error {
-	pageLimit := 100
-	if limit, supplied := query["limit"].(int); supplied {
-		if limit < 1 || limit > 100 {
-			return fmt.Errorf("--limit must be 1..100")
-		}
-		pageLimit = limit
-	}
+// @spec --limit counts results across pages, including searches with long runs of empty pages.
+// @link docs/channel/web.md#只读-fs
+func (client *apiClient) search(out, hints io.Writer, op string, query map[string]any, limit int, long bool) error {
+	const maxScanned = 65536
 	scanned, matches := 0, 0
-	for scanned < budget {
-		limit := min(pageLimit, budget-scanned)
-		query["limit"] = limit
+	for {
+		size := 100
+		if limit > 0 {
+			size = min(size, limit-matches)
+		}
+		query["limit"] = size
 		raw, err := client.queryFS(query)
 		if err != nil {
 			return err
@@ -30,26 +28,18 @@ func (client *apiClient) search(out, hints io.Writer, op string, query map[strin
 		if err := page.writeText(out, hints, op, long); err != nil {
 			return err
 		}
-		if page.Next == "" {
+		matches += len(page.Items)
+		if page.Next == "" || limit > 0 && matches >= limit {
 			return nil
 		}
-		if page.Scanned < 1 || page.Scanned > limit {
-			return fmt.Errorf("invalid scanned count in FS search response")
+		if page.Scanned <= 0 || page.Next == query["after"] {
+			return fmt.Errorf("FS search did not advance")
 		}
-		matches += len(page.Items)
 		scanned += page.Scanned
+		if scanned >= maxScanned {
+			_, err := fmt.Fprintf(hints, "%d matches in %d scanned entries. Search incomplete. Narrow the path or depth.\n", matches, scanned)
+			return err
+		}
 		query["after"] = page.Next
 	}
-	hint := "Narrow the path"
-	if depth, set := query["depth"].(int); !set || depth > 1 {
-		hint = "Use --depth 1 for direct children"
-	}
-	result := fmt.Sprintf("%d matches", matches)
-	if matches == 0 {
-		result = "No matches"
-	} else if matches == 1 {
-		result = "1 match"
-	}
-	_, err := fmt.Fprintf(hints, "%s in %d scanned entries. Search incomplete.\n%s or increase --scan-limit.\n", result, scanned, hint)
-	return err
 }

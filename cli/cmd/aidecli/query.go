@@ -10,14 +10,14 @@ import (
 
 type fsOperation struct{ use, short, detail string }
 
-const searchHelp = " Text scans up to --scan-limit entries across pages. JSON returns one page. Even if items is empty, repeat the same query with --after <next> until next is null."
+const searchHelp = " Repeat -g to include basenames or relative paths. Prefix a pattern with ! to exclude matches and their subtrees. Text follows pages up to the result limit. JSON returns one page. Even if items is empty, repeat the same query with --after <next> until next is null."
 
 var fsOperations = []fsOperation{
 	{"ls [PATH]", "List directory entries", "PATH defaults to /. Entries are sorted by full name. Use -t for newest first and -l for local times and indented previews. Sorting precedes pagination and --limit. Text lists all visible entries unless --limit is supplied. JSON returns one page."},
 	{"stat [PATH]", "Show metadata for an entry", "PATH defaults to /topics."},
 	{"tree [PATH]", "Show a directory tree", "PATH defaults to /topics. Text follows pages automatically. --limit counts visible entries, including the root. JSON returns one page with its continuation cursor."},
-	{"find [PATH]", "Find entries by name, kind or type", "PATH defaults to /topics. Use --depth 1 for direct children." + searchHelp},
-	{"rg TEXT [PATH]", "Search summaries and file contents", "PATH defaults to /topics. Use --kind Topic to search only topic summaries." + searchHelp},
+	{"find [PATH]", "Find entries by name, path or type", "PATH defaults to /topics. Use --depth 1 for direct children." + searchHelp},
+	{"rg TEXT [PATH]", "Search file contents", "PATH defaults to /topics. Use -g 'README.md' for summaries or -g '*/README.md' for direct child summaries at depth 2." + searchHelp},
 	{"cat PATH", "Print the complete text of a file", "Reads all pages at the same content version."},
 	{"read [PATH]", "Read one page of text", "PATH defaults to /topics. Resume with the offset and version printed for the next page."},
 }
@@ -37,9 +37,10 @@ func (op fsOperation) command() *cobra.Command {
 }
 
 type fsOptions struct {
-	asJSON, long, followLinks, byTime             bool
-	listLimit, scanLimit, limit, depth, offset    int
-	after, name, kind, entryType, expectedVersion string
+	asJSON, long, followLinks, byTime       bool
+	listLimit, limit, depth, offset         int
+	after, name, entryType, expectedVersion string
+	globs                                   []string
 }
 
 func (o *fsOptions) bind(op string, flags *pflag.FlagSet) {
@@ -53,7 +54,7 @@ func (o *fsOptions) bind(op string, flags *pflag.FlagSet) {
 		flags.BoolVarP(&o.long, "long", "l", false, "include types, summary previews, local update times and available link targets")
 	}
 	if op == "rg" {
-		flags.BoolVarP(&o.long, "long", "l", false, "show the kind, title and excerpt above each matching path")
+		flags.BoolVarP(&o.long, "long", "l", false, "show the file name and excerpt above each matching path")
 	}
 	switch op {
 	case "ls":
@@ -65,20 +66,19 @@ func (o *fsOptions) bind(op string, flags *pflag.FlagSet) {
 		flags.BoolVar(&o.followLinks, "follow-links", false, "inspect the link target")
 	case "tree", "rg", "find":
 		depth := 8
-		limitHelp := "maximum entries scanned per page (1..100, default 100 for text, 20 for JSON)"
+		limitHelp := "maximum matching entries in text mode or one JSON page (1..100 for JSON)"
 		if op == "tree" {
 			depth = 2
 			limitHelp = "maximum visible entries in text mode, or scan budget for one JSON page (1..100)"
 		} else {
-			flags.StringVar(&o.kind, "kind", "", "match a resource kind, e.g. Topic or Note")
-			flags.IntVar(&o.scanLimit, "scan-limit", 200, "maximum entries to scan in text mode")
+			flags.StringArrayVarP(&o.globs, "glob", "g", nil, "match a basename or relative path glob; ! excludes a subtree")
 		}
 		flags.IntVar(&o.depth, "depth", depth, "maximum walk depth (0..16)")
 		flags.IntVar(&o.limit, "limit", 0, limitHelp)
 		flags.BoolVar(&o.followLinks, "follow-links", false, "follow links during traversal")
 		if op == "find" {
 			flags.StringVar(&o.name, "name", "", "match a name glob")
-			flags.StringVar(&o.entryType, "entry-type", "", "match an entry type")
+			flags.StringVar(&o.entryType, "type", "", "d (directory), f (file), or l (symlink)")
 		}
 	case "read":
 		flags.IntVar(&o.offset, "offset", 0, "content offset")
@@ -113,7 +113,7 @@ func (o *fsOptions) query(op string, flags *pflag.FlagSet, positional []string) 
 		query["path"] = "/"
 	}
 	if flags.Changed("limit") {
-		if op == "ls" || (op == "tree" && !o.asJSON) {
+		if op == "ls" || !o.asJSON {
 			if o.limit < 1 {
 				return nil, fmt.Errorf("--limit must be positive")
 			}
@@ -136,12 +136,6 @@ func (o *fsOptions) query(op string, flags *pflag.FlagSet, positional []string) 
 			query["details"] = true
 		}
 	}
-	if o.scanLimit < 1 && (op == "rg" || op == "find") {
-		return nil, fmt.Errorf("--scan-limit must be positive")
-	}
-	if o.asJSON {
-		o.scanLimit = 0
-	}
 	if flags.Changed("depth") {
 		query["depth"] = o.depth
 	}
@@ -154,11 +148,15 @@ func (o *fsOptions) query(op string, flags *pflag.FlagSet, positional []string) 
 	if flags.Changed("name") {
 		query["name"] = o.name
 	}
-	if flags.Changed("kind") {
-		query["kind"] = o.kind
+	if flags.Changed("glob") {
+		query["glob"] = o.globs
 	}
-	if flags.Changed("entry-type") {
-		query["entryType"] = o.entryType
+	if flags.Changed("type") {
+		entryType, ok := map[string]string{"d": "directory", "f": "file", "l": "symlink"}[o.entryType]
+		if !ok {
+			return nil, fmt.Errorf("--type must be d, f or l")
+		}
+		query["entryType"] = entryType
 	}
 	if flags.Changed("offset") {
 		query["offset"] = o.offset

@@ -168,7 +168,7 @@ func TestLongListingShowsUIDOnlyForAmbiguousNames(t *testing.T) {
 	if err := page.writeText(&out, io.Discard, "ls", true); err != nil {
 		t.Fatal(err)
 	}
-	want := "directory Person     -                 Unique/\ndirectory Person     -                 Shared/ [uid=first-uid]\ndirectory Person     -                 Shared/ [uid=second-uid]\n"
+	want := "directory -                 Unique/\ndirectory -                 Shared/ [uid=first-uid]\ndirectory -                 Shared/ [uid=second-uid]\n"
 	if out.String() != want {
 		t.Fatalf("long listing %q, want %q", out.String(), want)
 	}
@@ -176,7 +176,7 @@ func TestLongListingShowsUIDOnlyForAmbiguousNames(t *testing.T) {
 
 func TestListingSeparatesPreviewFromCopyableLink(t *testing.T) {
 	page := fsPage{Items: []fsEntry{
-		{EntryType: "symlink", Target: &fsLink{Kind: "Note"}, Segment: "review%2Fplan@12345678",
+		{EntryType: "symlink", Target: &fsLink{Name: "review"}, Segment: "review%2Fplan@12345678",
 			TargetPath: "/topics/Release/notes/review%2Fplan", Details: &fsDetails{Preview: "First line\n next line"}},
 		{EntryType: "file", Kind: "Note", Segment: "done", Name: "done", Details: &fsDetails{Preview: "done"}},
 	}}
@@ -184,8 +184,8 @@ func TestListingSeparatesPreviewFromCopyableLink(t *testing.T) {
 	if err := page.writeText(&out, io.Discard, "ls", true); err != nil {
 		t.Fatal(err)
 	}
-	want := "symlink   Note       -                 review%2Fplan@12345678 -> /topics/Release/notes/review%2Fplan\n" +
-		"    First line next line\nfile      Note       -                 done\n"
+	want := "symlink   -                 review%2Fplan@12345678 -> /topics/Release/notes/review%2Fplan\n" +
+		"    First line next line\nfile      -                 done\n"
 	if out.String() != want {
 		t.Fatalf("long listing %q, want %q", out.String(), want)
 	}

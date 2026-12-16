@@ -6,7 +6,7 @@ import { ResourceFilesystem } from "../../../src/host/resource/fs.ts";
 import { resourceRef } from "../input/state.ts";
 import type { NoteResource } from "../note/model.ts";
 import { notes } from "../note/query.ts";
-import { ownerSummary, summaryText } from "../note/summary.ts";
+import { ownerSummary } from "../note/summary.ts";
 import { topicPersons } from "../topic/persons.ts";
 import { understandingVersion } from "../topic/tree.ts";
 import { isDomainTopic } from "../topic/boundary.ts";
@@ -63,7 +63,6 @@ export class NodeDirectory extends ResourceFilesystem {
         if (!topicsOnly || resource.kind !== TOPIC_TYPE.kind || resource.apiVersion !== TOPIC_TYPE.apiVersion) return;
         const topic = resource as TopicResource;
         if (role === "route") return {
-          searchText: () => summaryText(store.resources, topic),
           read() {
             const content = { name: topicName(topic), routable: isDomainTopic(topic), default: !!topic.spec.default,
               ...ownerSummary(store.resources, topic), persons: topicPersons(store, topic), recent: recentActivity(store, topic) };
@@ -72,7 +71,6 @@ export class NodeDirectory extends ResourceFilesystem {
         };
         if (!topic.status.move?.parentRef) return;
         return {
-          searchText: () => summaryText(store.resources, topic),
           read() {
             const recent = notes(store.resources, topic.metadata.uid);
             return { version: understandingVersion(topic, recent), content: {

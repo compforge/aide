@@ -9,7 +9,6 @@ import (
 
 type fsLink struct {
 	Name string
-	Kind string
 }
 
 type fsDetails struct {
@@ -42,12 +41,9 @@ type fsEntry struct {
 }
 
 func (e fsEntry) writeListing(text *strings.Builder, label string) {
-	target, kind := e.TargetPath, e.Kind
-	if e.Target != nil {
-		kind = e.Target.Kind
-		if target == "" && e.Path == "" {
-			target = e.Target.Kind + " " + e.Target.Name
-		}
+	target := e.TargetPath
+	if e.Target != nil && target == "" && e.Path == "" {
+		target = e.Target.Name
 	}
 	stamp := e.UpdatedAt
 	if stamp == "" && e.Details != nil {
@@ -58,7 +54,7 @@ func (e fsEntry) writeListing(text *strings.Builder, label string) {
 	if at, err := time.Parse(time.RFC3339, stamp); err == nil {
 		local = at.Local().Format("2006-01-02 15:04")
 	}
-	fmt.Fprintf(text, "%-9s %-10s %-16s  %s", e.EntryType, kind, local, label)
+	fmt.Fprintf(text, "%-9s %-16s  %s", e.EntryType, local, label)
 	if target != "" {
 		fmt.Fprintf(text, " -> %s", target)
 	}
@@ -161,7 +157,7 @@ func (page fsPage) writeText(out, hints io.Writer, op string, long bool) error {
 			case "rg":
 				excerpt := strings.Join(strings.Fields(e.Excerpt), " ")
 				if long {
-					fmt.Fprintf(&text, "%s  %s\n  %s\n  %s\n", e.Kind, strings.Join(strings.Fields(e.Name), " "), excerpt, e.Path)
+					fmt.Fprintf(&text, "%s\n  %s\n  %s\n", strings.Join(strings.Fields(e.Name), " "), excerpt, e.Path)
 				} else {
 					fmt.Fprintf(&text, "%s: %s\n", e.Path, excerpt)
 				}

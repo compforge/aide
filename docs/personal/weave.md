@@ -115,7 +115,7 @@ assistant / tool
   ls_nodes：列出 /topics 的直属领域，根目录只可列举
   tree_nodes：按需从相关领域展开一层，比较子主题
   stat_node：查看目录项身份
-  find_nodes / rg_nodes：按名称寻找入口，或按摘要中的文字查证，depth=1 限定直属领域
+  find_nodes 按名称查直属目录（depth=1），rg_nodes 查直属领域的 */README.md（depth=2）
   read_node：读 Topic 摘要和组织依据；需要原始证据时，用 ls_nodes 查看该 Topic 的 notes 目录，再打开具体 Note
   group_topics：校验所读版本后提交一次归组
   dissolve_topic：撤销冗余领域，唯一的孩子提升到 Gate 下

@@ -110,16 +110,16 @@ test("Root Chief reads across domains, delegates analysis and resumes after rest
     }
     if (phase === 1) switch (gateStep++) {
       case 0: return { tool: "list_work", args: { kind: "task" } };
-      case 1: return { tool: "find_nodes", args: { path: "/topics", kind: "Topic", name: "Release engineering*", depth: 1, limit: 100 } };
+      case 1: return { tool: "find_nodes", args: { path: "/topics", entryType: "directory", name: "Release engineering*", depth: 1, limit: 100 } };
       case 2: {
         domains = lastToolResult(request).items.map((entry: { path: string }) => entry.path);
         assert.equal(domains.length, 2);
-        return { tool: "rg_nodes", args: { path: "/topics", query: "signature verification", depth: 1, limit: 100 } };
+        return { tool: "rg_nodes", args: { path: "/topics", query: "signature verification", glob: ["*/README.md"], depth: 2, limit: 100 } };
       }
       case 3: {
         const matches = lastToolResult(request).items;
         assert.equal(matches.length, 1);
-        selected = matches[0].path;
+        selected = matches[0].path.slice(0, -"/README.md".length);
         assert.ok(domains.includes(selected));
         return { tool: "read_node", args: { path: selected + "/README.md" } };
       }
@@ -1294,10 +1294,10 @@ test("Domain Chief finds an off-page child through FS and moves the whole Note w
         assert.ok(!("next" in view()));
         candidates = view().items.filter((e: { name: string }) => e.name.startsWith("Sensor")).map((e: { path: string }) => e.path);
         assert.equal(candidates.length, 2);
-        return { tool: "rg_nodes", args: { path: ".", depth: 1, limit: 100, query: "pressure calibration" } };
+        return { tool: "rg_nodes", args: { path: ".", depth: 2, glob: ["*/README.md"], limit: 100, query: "pressure calibration" } };
       case 2:
         assert.equal(view().items.length, 1);
-        selected = view().items[0].path;
+        selected = view().items[0].path.slice(0, -"/README.md".length);
         assert.ok(candidates.includes(selected));
         return { tool: "read_node", args: { path: selected + "/README.md" } };
       case 3:
@@ -1432,7 +1432,7 @@ test("Route follows FS paths outside its preview and commits the domain supporte
     if (step === 0) {
       assert.ok(!names.includes("list_topics"));
       assert.ok(!JSON.stringify(messages).includes(targetUid), "target is outside the automatic preview");
-      return { tool: "find_nodes", args: { path: "/topics", kind: "Topic", name: "Release engineering*", depth: 1, limit: 100 } };
+      return { tool: "find_nodes", args: { path: "/topics", entryType: "directory", name: "Release engineering*", depth: 1, limit: 100 } };
     }
     const view = JSON.parse(messageText(last.content));
     if (step === 1) { domains = view.items; assert.equal(domains.length, 2); }

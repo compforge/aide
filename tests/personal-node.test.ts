@@ -152,6 +152,8 @@ test("Writing a Note through a Person link uses its primary identity and content
   assert.throws(() => dir.read("/persons/Lee/notes/old text"), /unavailable/);
   const updated = dir.read("/topics/Example/notes/new text");
   assert.deepEqual(updated.ref, note.ref);
+  assert.deepEqual(dir.find("/topics/Example", { name: "old text" }).items, []);
+  assert.deepEqual(dir.find("/topics/Example", { name: "new text" }).items.map(item => item.path), ["/topics/Example/notes/new text"]);
   assert.deepEqual(updated.parentRef, note.parentRef);
   assert.equal(JSON.parse(updated.text).text, "new text");
   assert.deepEqual(dir.read("/persons/Lee/new text"), updated);
@@ -173,7 +175,7 @@ test("Unattached Inputs expose searchable text and metadata within the role scop
   const domain = new NodeDirectory(aide.personal.store, "domain", topic);
   assert.throws(() => domain.read(path), /unavailable/);
   assert.deepEqual(domain.rg("/inputs", "Incoming fact").items, []);
-  assert.equal(dir.find("/topics", { kind: "Input" }).items.length, 0);
+  assert.equal(dir.find("/topics", { name: input.metadata.name }).items.length, 0);
   assert.deepEqual(dir.ls("/topics/Example/works").items.map(x => x.name), ["ongoings", "routines", "tasks"]);
   assert.throws(() => dir.read("/topics/Example/README.md"), /unavailable/);
 });
@@ -190,21 +192,22 @@ test("Topic searches skip unrelated rows but keep recursive matches and cursor o
   const fs = externalDirectory(aide.topics);
   const path = "/topics/Example";
   const expected = [path, path + "/Nested"];
-  for (const search of [
-    (after?: string) => fs.find(path, { kind: "Topic", limit: 2, after }),
-    (after?: string) => fs.rg(path, "shared phrase", { kind: "Topic", limit: 2, after }),
-  ]) {
-    const first = search();
-    assert.equal(first.scanned, 2);
-    assert.deepEqual(first.items.map(item => item.path), expected);
-    assert.equal(first.items[1]?.updatedAt, child.status.lastInputAt);
-    if (first.next) assert.deepEqual(search(first.next), { items: [], scanned: 0, next: null });
-  }
-  const miss = fs.find(path, { name: "nEsT*", kind: "Topic", limit: 1 });
-  assert.deepEqual(miss.items, []);
-  assert.ok(miss.next);
-  assert.equal(fs.find(path, { name: "nEsT*", kind: "Topic", limit: 1, after: miss.next }).items[0]?.path, expected[1]);
-  assert.equal(fs.find(path, { kind: "Output" }).items.length, 1);
+  const dirs = fs.find(path, { entryType: "directory", glob: ["!notes"] });
+  assert.deepEqual(dirs.items.map(item => item.path), expected);
+  assert.equal(dirs.items[1]?.updatedAt, child.status.lastInputAt);
+  assert.equal(fs.find(path, { entryType: "symlink" }).items.length, 1);
+  const nested = fs.find(path, { name: "nEsT*", entryType: "directory", limit: 1 });
+  assert.equal(nested.items[0]?.path, expected[1]);
+  assert.ok(nested.scanned > 1);
+  const first = fs.rg(path, "shared phrase", { glob: ["README.md"], limit: 1 });
+  assert.deepEqual(first.items.map(item => item.path), [path + "/README.md"]);
+  assert.ok(first.next);
+  const second = fs.rg(path, "shared phrase", { glob: ["README.md"], after: first.next });
+  assert.deepEqual(second.items.map(item => item.path), [path + "/Nested/README.md"]);
+  assert.equal(second.next, null);
+  assert.deepEqual(fs.rg(path, "shared phrase").items.map(item => item.path), expected.map(dir => dir + "/README.md"));
+  assert.deepEqual(fs.rg(path, "shared phrase", { glob: ["*/README.md"], depth: 2 }).items, second.items);
+  assert.equal(fs.rg(path, "shared phrase", { followLinks: true }).items.length, 3);
 });
 
 test("HTTP FS admits loopback readers with a token and searches the external Topic, Person and Output view", async t => {
@@ -226,6 +229,8 @@ test("HTTP FS admits loopback readers with a token and searches the external Top
   const path = "/topics/Example/notes/accepted decision";
   assert.equal((await post({ op: "ls" }, "wrong")).status, 403);
   assert.equal((await post({ op: "write", path })).status, 400);
+  assert.equal((await post({ op: "find", kind: "Topic" })).status, 400);
+  assert.equal((await post({ op: "rg", kind: "Topic", query: "test" })).status, 400);
   await writeSummary(client, person, { text: "profile overview", people: [personRef(person)] });
   composeMail(aide.topics.outputStore, "fixture", "report", {
     topic: resourceRef(topic), topicId: topic.spec.id, target: webAddress("example"), content: { kind: "text", text: "final report" },
@@ -312,18 +317,19 @@ test("aidecli reads the authenticated FS from a different cwd and preserves page
   assert.ok(profile.details.updatedAt);
   const matches = await run(["find", "-l", "/persons", "--depth", "1", "--name", "Lee", "--limit", "1"]);
   assert.match(matches.stdout, /\d{4}-\d\d-\d\d \d\d:\d\d  \/persons\/Lee@[a-f0-9]{8}\n    Coordinates releases\./);
-  assert.match(matches.stdout, /Lee@[a-f0-9]{8}  \[no summary\]/);
+  assert.equal(matches.stdout.trim().split("\n").filter(line => line.startsWith("directory")).length, 1);
+  assert.match((await run(["find", "-l", "/persons", "--name", "Lee"])).stdout, /Lee@[a-f0-9]{8}  \[no summary\]/);
   assert.match((await run(["ls", "-l", "/persons"])).stdout, /\n    Coordinates releases\.\n/);
   assert.match((await run(["cat", "-l", profile.path + "/README.md"])).stdout, /^# Lee\nUpdated: .+\n\nCoordinates releases\./);
   const linked = await run(["cat", "-l", profile.path + "/notes/routing evidence"]);
   assert.match(linked.stdout, /Subject: \/topics\/Example\nNature: semantic\nPeople: \/persons\/Lee@[a-f0-9]{8}\n\nrouting evidence$/);
-  const short = (await page("find", "/topics", "--kind", "Topic", "--name", "*criteria")).items[0];
+  const short = (await page("find", "/topics", "--type", "d", "--name", "*criteria")).items[0];
   assert.equal(short.name, longName);
   assert.match(short.segment, /^🥝{23}%2F…@[a-f0-9]{8}$/u);
   for (const path of [short.path, "/topics/" + fsNameSegment(longName)]) {
     assert.equal((await run(["cat", path + "/README.md"])).stdout, "Rollout details");
   }
-  assert.match((await run(["rg", "-l", "Rollout", "/topics", "--kind", "Topic"])).stdout, /Topic  🥝.*criteria\n  Rollout details\n  \/topics\//);
+  assert.match((await run(["rg", "-l", "Rollout", "/topics", "-g", "README.md"])).stdout, /README\.md\n  Rollout details\n  \/topics\/.*\/README\.md/);
   const notes = "/topics/Example/notes";
   await seedNotes(client, topic, [
     { id: "a", text: "earlier", updatedAt: "2024-01-01T00:00:00.000Z" },
@@ -342,23 +348,16 @@ test("aidecli reads the authenticated FS from a different cwd and preserves page
   assert.equal(readme.updatedAt, (await page("stat", "/topics/Example/README.md")).updatedAt);
   assert.equal(ordered.at(-1).name, "notes");
   const listing = await run(["ls", "-l", "/topics/Example"]);
-  assert.match(listing.stdout, /^symlink\s+Output\s+\d{4}-\d\d-\d\d \d\d:\d\d  (.+ report body) -> \/outputs\/\1$/m);
-  const summaries = await run(["rg", "routing", "/topics", "--kind", "Topic", "--limit", "2"]);
-  assert.equal(summaries.stdout, "/topics/Example: routing overview\n");
-  for (const args of [["find"], ["rg", "routing"]]) {
-    const all = await page(...args, "/topics", "--limit", "100");
-    const topics = await page(...args, "/topics", "--kind", "Topic", "--limit", "100");
-    assert.ok(topics.scanned < all.scanned);
-    assert.equal(topics.next, null);
-    assert.deepEqual(topics.items, all.items.filter((item: { ref?: { kind: string } }) => item.ref?.kind === "Topic"));
-  }
-  const search = await run(["rg", "routing evidence", "/topics/Example/notes", "--limit", "1", "--scan-limit", "5"]);
+  assert.match(listing.stdout, /^symlink\s+\d{4}-\d\d-\d\d \d\d:\d\d  (.+ report body) -> \/outputs\/\1$/m);
+  const summaries = await run(["rg", "routing", "/topics", "-g", "README.md", "--limit", "2"]);
+  assert.equal(summaries.stdout, "/topics/Example/README.md: routing overview\n");
+  const search = await run(["rg", "routing evidence", "/topics", "-g", "**/notes/*", "--limit", "1"]);
   assert.match(search.stdout, /routing evidence: routing evidence/);
   assert.equal(search.stderr, "");
   const first = await page("tree", "/topics", "--depth", "2", "--limit", "1");
   assert.ok(first.next);
   assert.ok((await page("tree", "/topics", "--depth", "2", "--limit", "1", "--after", first.next)).items.length);
-  const hits = await page("find", "/topics", "--name", "*evidence*", "--entry-type", "file", "--kind", "Note");
+  const hits = await page("find", "/topics", "--name", "*evidence*", "--type", "f", "-g", "**/notes/*");
   const path = hits.items[0].path;
   assert.equal((await page("rg", "evidence", "/topics", "--follow-links")).items[0].path, path);
   assert.equal((await page("stat", path)).entryType, "file");

@@ -177,7 +177,8 @@ test("a long Summary splits into three readable parts and organizes into an exis
   const candidate = candidatePage([f.read()], 1, () => combined).items[0]!;
   assert.deepEqual(candidate.summaryNotes?.map(n => n?.uid), combined.summaryNotes.map(n => n.uid));
   for (const directory of [dir, weaveDir]) {
-    assert.equal(directory.rg(".", "failed probes", { depth: 0 }).items[0]?.ref?.uid, f.root.metadata.uid);
+    assert.deepEqual(directory.rg(".", "failed probes", { depth: 0 }).items, []);
+    assert.equal(directory.rg(".", "failed probes", { depth: 1, glob: ["README.md"] }).items[0]?.ownerRef?.uid, f.root.metadata.uid);
   }
   const entries = await Promise.all(combined.summaryNotes.map(n => readNote(f.resources, n.uid)));
   assert.equal(combined.summary, entries.map(n => n.text).join("\n\n"));

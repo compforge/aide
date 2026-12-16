@@ -64,10 +64,10 @@ func TestQueryArguments(t *testing.T) {
 		{"ls", []string{"-lt", "--limit", "3"}, map[string]any{"op": "ls", "path": "/", "details": true, "sort": "updatedAt"}},
 		{"ls", nil, map[string]any{"op": "ls", "path": "/"}},
 		{"ls", []string{"/topics"}, map[string]any{"op": "ls", "path": "/topics"}},
-		{"rg", []string{"decision", "--kind", "Topic"}, map[string]any{"op": "rg", "query": "decision", "kind": "Topic"}},
+		{"rg", []string{"decision", "-g", "README.md", "-g", "!notes"}, map[string]any{"op": "rg", "query": "decision", "glob": []string{"README.md", "!notes"}}},
 		{"tree", nil, map[string]any{"op": "tree"}},
 		{"rg", []string{"--depth", "2", "--", "--after", "/topics"}, map[string]any{"op": "rg", "query": "--after", "path": "/topics", "depth": 2}},
-		{"find", []string{"--name", "*决定*", "/topics", "--entry-type=file"}, map[string]any{"op": "find", "path": "/topics", "name": "*决定*", "entryType": "file"}},
+		{"find", []string{"--name", "*决定*", "/topics", "--type=f"}, map[string]any{"op": "find", "path": "/topics", "name": "*决定*", "entryType": "file"}},
 		{"read", []string{"--offset", "0", "/topics/a", "--expected-version", "v2"}, map[string]any{"op": "read", "path": "/topics/a", "offset": 0, "expectedVersion": "v2"}},
 	} {
 		got, _, err := parseQuery(tc.op, tc.args)

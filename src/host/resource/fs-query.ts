@@ -26,24 +26,25 @@ export interface WalkOptions {
   after?: string;
   followLinks?: boolean;
 }
-export interface FindOptions extends WalkOptions {
+export interface SearchOptions extends WalkOptions {
+  glob?: string[];
+}
+export interface FindOptions extends SearchOptions {
   name?: string;
-  kind?: string;
   entryType?: EntryType;
 }
 
 export type FSQuery =
   | { operation: "tree" }
-  | { operation: "find"; name?: string; kind?: string; entryType?: EntryType }
-  | { operation: "rg"; text: string; kind?: string };
+  | { operation: "find"; name?: string; glob?: string[]; entryType?: EntryType }
+  | { operation: "rg"; text: string; glob?: string[] };
 
 interface Frame { segment: string; identity: string; after: string | null }
 type Row = { key: string; orderKey?: string; item?: DirectoryEntry };
 export type DirectoryPage = { rows: Row[]; more: boolean };
 interface WalkSource {
-  descend?(entry: DirectoryEntry, kind: string): boolean;
   stat(path: string): DirectoryEntry;
-  page(path: string, after: string, limit: number): DirectoryPage;
+  page(path: string, after: string, limit: number, select: (entry: DirectoryEntry) => boolean): DirectoryPage;
   text(entry: DirectoryEntry, location: string): string | undefined;
 }
 
@@ -56,7 +57,19 @@ export function childPath(parent: string, segment: string) { return parent.endsW
 // A slash inside a display name is one literal character, not a path boundary for glob wildcards.
 function globName(value: string) { return value.toLowerCase().replaceAll("/", "\0"); }
 
-/** @spec Traverse one visible subtree depth-first. Budget counts inspected entries including hidden rows and misses.
+// Basename globs use full display names. Paths use the same escaped segments as ls.
+function pathFilter(globs: string[]) {
+  const include = globs.filter(g => !g.startsWith("!"));
+  const exclude = globs.filter(g => g.startsWith("!")).map(g => g.slice(1));
+  const matches = (item: DirectoryEntry, relative: string, patterns: string[]) =>
+    patterns.some(g => g.includes("/") ? matchesGlob(relative.toLowerCase(), g.toLowerCase()) : matchesGlob(globName(item.name), globName(g)));
+  return {
+    excluded: (item: DirectoryEntry, relative: string) => matches(item, relative, exclude),
+    included: (item: DirectoryEntry, relative: string) => !include.length || matches(item, relative, include),
+  };
+}
+
+/** @spec Search limits count matches. Bound a transaction separately by catalog rows and file reads.
  * Stored positions are live keysets. An active ancestor must still resolve inside the caller's view on resume.
  * @link docs/plugin/resource.md#resource-fs
  * @case tests/resource-fs.test.ts
@@ -66,31 +79,40 @@ export function walk(source: WalkSource, scope: string, path: string, query: FSQ
   if (!Number.isInteger(depth) || depth < 0 || depth > 16 || !Number.isInteger(limit) || limit < 1 || limit > 100)
     throw new Error("FS depth must be 0..16 and limit 1..100");
   if (query.operation === "rg" && !query.text.trim()) throw new Error("FS text query must be nonempty");
-  const kind = query.operation === "tree" ? undefined : query.kind;
+  const filter = pathFilter(query.operation === "tree" ? [] : query.glob ?? []);
   const pattern = query.operation === "find" && query.name ? globName(query.name) : undefined;
-  const descend = (item: DirectoryEntry) => expandable(item, followLinks) && (!kind || source.descend?.(item, kind) !== false);
+  const needle = query.operation === "rg" ? query.text.toLowerCase() : undefined;
+  const scanLimit = query.operation === "tree" ? limit : 1024;
+  const prefix = path.endsWith("/") ? path.length : path.length + 1;
+  const descend = (item: DirectoryEntry) => expandable(item, followLinks);
+  function matches(item: DirectoryEntry, relative: string) {
+    if (query.operation === "find" && ((query.entryType && item.entryType !== query.entryType)
+      || (pattern && !matchesGlob(globName(item.name), pattern)))) return false;
+    if (query.operation === "rg" && item.entryType !== "file"
+      && !(followLinks && item.entryType === "symlink" && item.targetEntryType === "file")) return false;
+    return filter.included(item, relative);
+  }
   const root = source.stat(path);
   const binding = JSON.stringify([scope, path, entryId(root), root.entryType, query, depth, followLinks]);
   const frames = after ? decodeCursor<Frame[]>(after, binding) : [];
   const pages = new Map<Frame, DirectoryPage>();
   const items: Array<DirectoryEntry & { path: string; depth: number; excerpt?: string }> = [];
-  let scanned = 0;
+  let scanned = 0, opened = 0;
   function visit(item: DirectoryEntry, location: string, level: number) {
     let excerpt: string | undefined;
-    if (kind && item.ref?.kind !== kind) return;
-    if (query.operation === "find") {
-      if ((query.entryType && item.entryType !== query.entryType) || (pattern && !matchesGlob(globName(item.name), pattern))) return;
-    } else if (query.operation === "rg") {
-      if ((!item.ref && !(item.ownerRef && item.entryType === "file")) || (item.entryType === "symlink" && !followLinks)) return;
+    if (!matches(item, location.slice(prefix))) return;
+    if (needle) {
+      opened++;
       const text = source.text(item, location);
-      const index = text?.toLowerCase().indexOf(query.text.toLowerCase()) ?? -1;
+      const index = text?.toLowerCase().indexOf(needle) ?? -1;
       if (index < 0) return;
-      excerpt = text!.slice(Math.max(0, index - 64), index + query.text.length + 96);
+      excerpt = text!.slice(Math.max(0, index - 64), index + needle.length + 96);
     }
     items.push({ ...item, path: location, depth: level, ...(excerpt === undefined ? {} : { excerpt }) });
   }
   if (!after) {
     scanned++;
+    if (filter.excluded(root, "")) return { items, scanned, next: null };
     visit(root, path, 0);
     if (depth && descend(root)) frames.push({ segment: "", identity: entryId(root), after: "" });
   }
@@ -102,13 +124,16 @@ export function walk(source: WalkSource, scope: string, path: string, query: FSQ
       throw new FSQueryError("changed", "FS subtree changed; restart the query");
     paths.push(location);
   }
-  while (frames.length && scanned < limit) {
+  while (frames.length && scanned < scanLimit && opened < 100 && items.length < limit) {
     const frame = frames.at(-1)!;
     const location = paths.at(-1)!;
     if (frame.after === null) { frames.pop(); paths.pop(); continue; }
     let page = pages.get(frame);
     if (!page?.rows.length) {
-      page = source.page(location, frame.after, Math.min(20, limit - scanned));
+      page = source.page(location, frame.after, Math.min(100, scanLimit - scanned), item => {
+        const relative = childPath(location, item.segment).slice(prefix);
+        return !filter.excluded(item, relative) && (descend(item) || matches(item, relative));
+      });
       pages.set(frame, page);
     }
     const row = page.rows.shift();
@@ -117,6 +142,7 @@ export function walk(source: WalkSource, scope: string, path: string, query: FSQ
     scanned++;
     if (!row.item) continue;
     const child = childPath(location, row.item.segment);
+    if (filter.excluded(row.item, child.slice(prefix))) continue;
     visit(row.item, child, frames.length);
     const identity = entryId(row.item);
     if (frames.length < depth && descend(row.item)

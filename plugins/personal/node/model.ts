@@ -5,7 +5,7 @@ import { resourceRef, type Input } from "../input/state.ts";
 import { describeInput } from "../input/printer.ts";
 import { WriterResourceSchema, noteName, noteView, type NoteResource } from "../note/model.ts";
 import { upsertNote, type NoteUpdate } from "../note/service.ts";
-import { latestSummaryTime, ownerNotes, ownerSummary, summaryText, writeSummary, type SummaryUpdate } from "../note/summary.ts";
+import { latestSummaryTime, ownerNotes, ownerSummary, writeSummary, type SummaryUpdate } from "../note/summary.ts";
 import { contentVersion } from "../context-write.ts";
 import { topicName, type TopicResource } from "../topic/model.ts";
 import type { InputOrigin } from "../input/model.ts";
@@ -71,7 +71,6 @@ export class TopicNode extends Node<TopicResource> {
   constructor(r: TopicResource) { super(r, r.status.move?.parentRef ?? null, topicName(r), r.status.move && attachment(r.status.move)); }
   get files() { return summaryFiles(this.resource); }
   read(store: FSReadContext) { return summary(store, this.resource); }
-  searchText(store: FSReadContext) { return summaryText(store.resources, this.resource); }
   write(client: ResourceClient, input: SummaryWrite) { return saveSummary(client, this.resource, input); }
 }
 
@@ -104,9 +103,6 @@ export class WorkNode extends Node<WorkResource> {
   get files() { return summaryFiles(this.resource); }
   stat() { return { phase: workPhase(this.resource) }; }
   read(store: FSReadContext) { return workContent(store, this.resource); }
-  searchText(store: FSReadContext) {
-    return [this.resource.spec.title, this.resource.spec.instruction, summaryText(store.resources, this.resource)].filter(Boolean).join("\n");
-  }
   write(client: ResourceClient, input: SummaryWrite) { return saveSummary(client, this.resource, input); }
 }
 
@@ -128,7 +124,6 @@ export class ProfileNode extends Node<PersonResource | AddressResource> {
   get updatedAt() { return "updatedAt" in this.resource.status ? this.resource.status.updatedAt : undefined; }
   constructor(r: PersonResource | AddressResource) { super(r, null, r.spec.name); }
   get files() { return summaryFiles(this.resource); }
-  searchText(ctx: FSReadContext) { return summaryText(ctx.resources, this.resource); }
   read(ctx: FSReadContext) { return { name: this.name, ...summary(ctx, this.resource) }; }
 }
 

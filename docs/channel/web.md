@@ -214,11 +214,13 @@ curl --fail-with-body http://127.0.0.1:7433/fs/query -H "Authorization: Bearer $
 aidecli fs ls -l /topics
 aidecli fs ls -lt /topics/开发/notes --limit 10
 aidecli fs stat /topics/开发
-aidecli fs find /topics --depth 1 --kind Topic --name 开发
+aidecli fs find /topics --depth 1 --type d --name 开发
 aidecli fs find -l /persons --depth 1 --name '*Alex*'
 aidecli fs tree /topics --depth 2
-aidecli fs find /topics --kind Topic --name '*路由*'
-aidecli fs rg -l '路由决策' /topics --kind Topic
+aidecli fs find /topics --type d --name '*路由*'
+aidecli fs rg -l '路由决策' /topics -g 'README.md'
+aidecli fs rg '路由决策' /topics -g '**/notes/*'
+aidecli fs find /topics --type d -g '!notes'
 aidecli fs rg '路由决策' /topics
 aidecli fs cat -l '/topics/开发/README.md'
 ```
@@ -229,23 +231,25 @@ aidecli fs cat -l '/topics/开发/README.md'
 
 - `ls -l` 和 `find -l` 在首行显示类型、[目录项时间](../personal/fs.md#目录项时间)和路径。预览与名称不同时，在下一行缩进显示，最多 80 个字符。时间按客户端本地时区显示到分钟，缺失时显示 `-`。无摘要的 Topic 和 Person 标记为 `[no summary]`，可继续查找其 `notes/`。`ls -l` 也显示可见的链接目标。
 - `ls -t` 按时间从新到旧列出目录，可与 `-l` 合用。服务端先对整个目录排序再分页，`--limit` 限制最终显示的可见条目数。旧服务端不支持 `-t`，缺少目录项时间时客户端仍可从详情显示摘要或 Note 的修订时间。
-- `rg -l` 先显示类型、标题和命中摘录，再显示可复制的路径。
+- `rg -l` 先显示文件名和命中摘录，再显示可复制的路径。
 - `cat -l` 展示标题和修订时间。多篇摘要分节显示各篇的名称、时间和可见的维护者路径。普通 Note 展示归属、性质和相关人物路径。维护者指写入这份材料的资源，事实出处和核实程度以正文记载为准。
 
 `ls`、`find` 和 `read` 的 HTTP 请求可选传 `details: true`。列表在返回的条目中提供详情，正文只在首页附加详情。`ls -l` 和 `find -l` 可加 `--json` 读取结构化预览。
 
-`cat PATH` 自动续读并输出完整正文，续页时核对版本。读取期间内容有变化时，命令报错，可重新执行。文本 `find` 和 `rg` 默认每页扫描 100 个条目，JSON 默认只取一页 20 个条目，用 `--limit` 调整单页扫描量。两者默认自动扫描最多 200 个条目，使用 `--scan-limit` 调整总扫描预算。预算耗尽且仍有后续条目时，标准错误会提示结果不完整。文本 `tree` 自动续页，按指定深度展示子树（默认 2 层）。用 `tree --limit N` 最多展示 N 个可见条目，根节点计入其中。`read` 按页输出，有下一页时在标准错误给出续页参数。需要单页完整响应（含游标）的脚本可加 `--json`，例如 `aidecli fs ls / --json`。原查询带 `--after <next>` 继续列举或搜索，读取长文时用 `--offset <nextOffset> --expected-version <contentVersion>`。命令出错时向标准错误输出原因并返回非零状态。
+`cat PATH` 自动续读并输出完整正文，续页时核对版本。读取期间内容有变化时，命令报错，可重新执行。文本 `find` 和 `rg` 自动翻页，`--limit` 限制整个命令的匹配数。两者在累计扫描达到 65,536 项且仍有后续页时停止，在标准错误提示搜索未完成。`--json` 每次返回一页，`--limit` 限制当页匹配数，默认 20，最大 100。单页还受[目录扫描与文件读取预算](../plugin/resource.md#resource-fs)约束，可能不足一页甚至为空。文本 `tree` 自动续页，按指定深度展示子树（默认 2 层）。用 `tree --limit N` 最多展示 N 个可见条目，根节点计入其中。`read` 按页输出，有下一页时在标准错误给出续页参数。需要单页完整响应（含游标）的脚本可加 `--json`，例如 `aidecli fs ls / --json`。原查询带 `--after <next>` 继续列举或搜索，读取长文时用 `--offset <nextOffset> --expected-version <contentVersion>`。命令出错时向标准错误输出原因并返回非零状态。
 
 | op | 参数及返回 |
 |---|---|
 | ls | 可传 `sort: "updatedAt"` 按时间倒序分页，续页时保留排序选项。返回直属条目和 next，使用返回的 segment 拼接子路径 |
 | stat | 检查条目元信息，followLinks 可选 |
 | tree | 枚举子树路径，可给 depth、limit、followLinks |
-| find | 按 name 通配符、kind、entryType 查找。name 匹配原始显示名，通配符可匹配名称中的 `/` |
-| rg | 按 query 做字面文本搜索，返回路径和摘录。可用 kind 限定资源类型，如 `Topic` 只搜话题摘要，`Note` 只搜普通笔记 |
+| find | 按 name、entryType 和 glob 查询。name 匹配完整显示名，entryType 取 directory、file 或 symlink |
+| rg | 按 glob 选择文件，按 query 搜索文件正文，返回文件路径和首个命中摘录 |
 | read | 读取正文。使用 nextOffset 作为下一页 offset，并传回 contentVersion 作为 expectedVersion |
 
-用 `find --kind Topic` 按名称找话题，或用 `rg --kind Topic` 搜摘要。两者遍历 Topic 目录时只扫描子 Topic，跳过虚拟条目和 Output 链接。只查直属子题可加 `--depth 1`。选中话题后，按返回路径读取 `README.md`，再到 `notes/` 核对证据。
+`find --type d/f/l` 分别选目录、文件和软链接。目录包含 `notes/` 等虚拟目录。`find` 和 `rg` 的 `-g/--glob` 可重复，HTTP 传 `glob` 字符串数组。无斜杠时匹配完整名称，含斜杠时匹配相对起点的路径。多个包含条件取并集，`!` 开头的排除条件优先，排除目录会跳过整棵子树。用单引号保护通配符。
+
+迁移到新接口时，CLI 和服务端配套升级。删除 `--kind` 和 HTTP 查询字段 `kind`，原 `--entry-type directory` 改用 `--type d`。原 `--scan-limit` 已移除。找直属子题可用 `find /topics --depth 1 --type d -g '!notes'`。搜摘要用 `rg '关键词' /topics -g 'README.md'`，只查直属子题的摘要用 `-g '*/README.md' --depth 2`。结果指向文件，取父目录可继续查 `notes/`。`stat` 仍显示资源类型。
 
 列举和搜索用同一查询加 `after=next` 续页，空页也可能带 next。无效参数或游标返回 400，访问未获准返回 403，不可见或不存在的路径返回 404，续读版本变化返回 409。
 
