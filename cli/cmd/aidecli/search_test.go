@@ -9,62 +9,54 @@ import (
 	"testing"
 )
 
-func TestSearchPageSize(t *testing.T) {
-	for _, limit := range []int{0, 20} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var query struct{ Limit int }
-			want := limit
-			if want == 0 {
-				want = 100
+func TestSearchLimitCountsMatchesAcrossEmptyPages(t *testing.T) {
+	for _, op := range []string{"find", "rg"} {
+		for _, limit := range []int{0, 1, 2} {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var q struct {
+					Limit int
+					After string
+				}
+				if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
+					t.Error(err)
+					return
+				}
+				want := 100
+				if limit > 0 {
+					want = limit
+					if q.After == "last" {
+						want--
+					}
+				}
+				if q.Limit != want {
+					t.Errorf("query %+v, want %d", q, want)
+				}
+				switch q.After {
+				case "":
+					io.WriteString(w, `{"items":[],"scanned":1024,"next":"filtered"}`)
+				case "filtered":
+					io.WriteString(w, `{"items":[{"path":"first"}],"scanned":235,"next":"last"}`)
+				case "last":
+					io.WriteString(w, `{"items":[{"path":"second"}],"scanned":2,"next":null}`)
+				default:
+					http.Error(w, "cursor", 400)
+				}
+			}))
+			client := apiClient{origin: server.URL, httpClient: server.Client()}
+			var out, hints bytes.Buffer
+			err := client.search(&out, &hints, op, map[string]any{"op": op}, limit, false)
+			server.Close()
+			if err != nil || hints.Len() != 0 || !bytes.Contains(out.Bytes(), []byte("first")) || bytes.Contains(out.Bytes(), []byte("second")) != (limit != 1) {
+				t.Fatalf("%s limit %d: %q %q %v", op, limit, out.String(), hints.String(), err)
 			}
-			if err := json.NewDecoder(r.Body).Decode(&query); err != nil || query.Limit != want {
-				t.Errorf("page size = %d, want %d, error %v", query.Limit, want, err)
-			}
-			io.WriteString(w, `{"items":[],"next":null}`)
-		}))
-		defer server.Close()
-		client := apiClient{origin: server.URL, httpClient: server.Client()}
-		query := map[string]any{"op": "find"}
-		if limit != 0 {
-			query["limit"] = limit
-		}
-		if err := client.search(io.Discard, io.Discard, "find", query, 200, false); err != nil {
-			t.Fatal(err)
 		}
 	}
 }
 
-func TestTextSearchBudget(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var query struct {
-			After string
-			Limit int
+func TestRejectLegacyFilters(t *testing.T) {
+	for _, args := range [][]string{{"--kind", "Topic"}, {"--type", "Topic"}, {"--limit", "0"}} {
+		if _, _, err := parseQuery("find", args); err == nil {
+			t.Fatalf("accepted %v", args)
 		}
-		if err := json.NewDecoder(r.Body).Decode(&query); err != nil || query.Limit != 2 {
-			http.Error(w, "unexpected search budget", http.StatusBadRequest)
-			return
-		}
-		if query.After == "" {
-			io.WriteString(w, `{"items":[],"scanned":2,"next":"filtered"}`)
-			return
-		}
-		if query.After != "filtered" {
-			http.Error(w, "unexpected cursor", http.StatusBadRequest)
-			return
-		}
-		io.WriteString(w, `{"items":[{"path":"/topics/Example/README.md","excerpt":"evidence"}],"scanned":1,"next":null}`)
-	}))
-	defer server.Close()
-	client := apiClient{origin: server.URL, httpClient: server.Client()}
-	var out, hints bytes.Buffer
-	err := client.search(&out, &hints, "rg", map[string]any{"op": "rg", "limit": 2}, 4, false)
-	if err != nil || out.String() != "/topics/Example/README.md: evidence\n" || hints.Len() != 0 {
-		t.Fatalf("complete search: stdout=%q stderr=%q error=%v", out.String(), hints.String(), err)
-	}
-	out.Reset()
-	hints.Reset()
-	err = client.search(&out, &hints, "rg", map[string]any{"op": "rg"}, 2, false)
-	if err != nil || out.Len() != 0 || hints.String() != "No matches in 2 scanned entries. Search incomplete.\nUse --depth 1 for direct children or increase --scan-limit.\n" {
-		t.Fatalf("bounded search: stdout=%q stderr=%q error=%v", out.String(), hints.String(), err)
 	}
 }

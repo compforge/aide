@@ -704,7 +704,7 @@ test("Domain pressure rotates past confirmed Topics and reopens a changed summar
   assert.equal(f.reviewed()[last.metadata.uid]!.version, candidateVersion(f.refresh(last)));
 });
 
-test("Weave keyword search advances across empty index pages and matches summary text", async t => {
+test("Weave keyword search finds a direct domain summary by file path", async t => {
   const f = fixture(t);
   for (let i = 0; i < 5; i++) await ensureSourceTopic(f.resources, "search-" + i, "Domain " + i);
   const store = f.aide.topics.resources;
@@ -715,15 +715,10 @@ test("Weave keyword search advances across empty index pages and matches summary
   await patchSummary(f.resources, last, { summary: "Model weights load on startup" });
   const dir = new NodeDirectory(f.aide.personal.store, "weave", last);
   assert.throws(() => dir.rg("/topics", "  "), /nonempty/);
-  let page = dir.rg("/topics", "weights", { limit: 2, depth: 1 });
-  assert.deepEqual(page.items, []);
-  const paths: string[] = [];
-  while (page.next) {
-    page = dir.rg("/topics", "weights", { limit: 2, depth: 1, after: page.next });
-    assert.ok(page.scanned <= 2);
-    paths.push(...page.items.map(item => item.path));
-  }
-  assert.deepEqual(paths, ["/topics/" + last.spec.name]);
+  const page = dir.rg("/topics", "weights", { glob: ["*/README.md"], limit: 2, depth: 2 });
+  assert.ok(page.scanned > 2);
+  assert.equal(page.next, null);
+  assert.deepEqual(page.items.map(item => item.path), ["/topics/" + last.spec.name + "/README.md"]);
 });
 
 test("Weave FS evidence fences changed Notes at read continuation and grouping", async t => {

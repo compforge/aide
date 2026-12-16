@@ -278,7 +278,7 @@ test("Gate read tools discover multiple roots and enforce the active owner on ev
     return JSON.parse((value.content[0] as { text: string }).text);
   };
   assert.ok(!tools.some(tool => tool.name === "list_topics"));
-  const domains = await call("find_nodes", { path: "/topics", kind: "Topic", depth: 1 });
+  const domains = await call("find_nodes", { path: "/topics", entryType: "directory", glob: ["!notes", "!works", "!inputs"], depth: 1 });
   const refs = await Promise.all(domains.items.filter((entry: { depth: number }) => entry.depth === 1)
     .map((entry: { path: string }) => call("stat_node", { path: entry.path })));
   assert.deepEqual(refs.map(ref => ref.uid).sort(), [first.metadata.uid, second.metadata.uid].sort());

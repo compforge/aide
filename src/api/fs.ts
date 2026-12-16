@@ -8,13 +8,14 @@ const after = z.string().min(1).optional();
 const followLinks = z.boolean().optional();
 const walk = { path, after, followLinks, depth: z.number().int().min(0).max(16).optional(),
   limit: z.number().int().min(1).max(100).optional() };
+const glob = z.array(z.string().min(1).max(500)).max(32).optional();
 export const FSQuerySchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("ls"), path, after, details, sort: z.literal("updatedAt").optional() }),
   z.strictObject({ op: z.literal("stat"), path, followLinks }),
   z.strictObject({ op: z.literal("tree"), ...walk }),
-  z.strictObject({ op: z.literal("find"), ...walk, details, name: z.string().max(500).optional(), kind: z.string().max(100).optional(),
+  z.strictObject({ op: z.literal("find"), ...walk, details, name: z.string().max(500).optional(), glob,
     entryType: z.enum(["file", "directory", "symlink"]).optional() }),
-  z.strictObject({ op: z.literal("rg"), ...walk, kind: z.string().min(1).max(100).optional(), query: z.string().min(1).max(200).refine(text => !!text.trim()) }),
+  z.strictObject({ op: z.literal("rg"), ...walk, glob, query: z.string().min(1).max(200).refine(text => !!text.trim()) }),
   z.strictObject({ op: z.literal("read"), path, details, offset: z.number().int().nonnegative().optional(), expectedVersion: z.string().optional() }),
 ]);
 

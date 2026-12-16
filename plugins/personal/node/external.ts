@@ -21,10 +21,6 @@ export function externalDirectory(topics: TopicStore) {
     view: "external-personal", compactNames: true,
     catalog: name => name === "topics" || name === "persons" || name === "outputs",
     virtual: (owner, path) => hasExternalNotes(owner.ref.kind) && (path === "notes" || path === "README.md"),
-    // Only direct Topic children can lead to more Topics in this view.
-    onlyChildKind: (owner, kind) => owner.ref.kind === TOPIC_TYPE.kind && kind === TOPIC_TYPE.kind,
-    // The external notes directory contains only Note files, including Person links.
-    descend: (entry, kind) => entry.virtualPath !== "notes" || kind === NOTE_TYPE.kind,
     visible(entry) {
       if (hasExternalNotes(entry.ref.kind) || entry.ref.kind === OUTPUT_TYPE.kind) return true;
       if (entry.ref.kind !== NOTE_TYPE.kind) return false;
@@ -36,7 +32,7 @@ export function externalDirectory(topics: TopicStore) {
       if (hasExternalNotes(resource.kind)) {
         const owner = resource as TopicResource | PersonResource;
         const text = () => summaryText(resources, owner);
-        return { searchText: text, read: () => ({ content: text(), version: owner.status.summaryRevision ?? owner.metadata.resourceVersion }) };
+        return { read: () => ({ content: text(), version: owner.status.summaryRevision ?? owner.metadata.resourceVersion }) };
       }
       if (resource.kind === OUTPUT_TYPE.kind) {
         const text = () => outputView(resource as Output, topics.outputStore.streams).text;

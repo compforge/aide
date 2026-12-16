@@ -19,16 +19,18 @@ test("Agent FS separates visible results, scan budget and serialized output budg
     fs: { catalog: "records", entryType: "file", open: r => ({ parentRef: null, name: r.metadata.name,
       read: () => ({}), searchText: () => r.metadata.name }) } }]);
   await storage.prepare();
-  for (let i = 0; i < 210; i++) {
-    const name = "record-" + String(i).padStart(3, "0");
-    storage.write(name, "sample", { object: { ...type, metadata: { uid: name, name, namespace: "v1",
-      creationTimestamp: new Date(0).toISOString(), resourceVersion: "1", generation: 1 }, spec: {}, status: {} } });
-  }
-  const fs = new ResourceFilesystem(storage, "sample", {} as FSReadContext, { visible: entry => entry.ref.name >= "record-100" });
+  storage.transaction(() => {
+    for (let i = 0; i < 1100; i++) {
+      const name = "record-" + String(i).padStart(4, "0");
+      storage.write(name, "sample", { object: { ...type, metadata: { uid: name, name, namespace: "v1",
+        creationTimestamp: new Date(0).toISOString(), resourceVersion: "1", generation: 1 }, spec: {}, status: {} } });
+    }
+  });
+  const fs = new ResourceFilesystem(storage, "sample", {} as FSReadContext, { visible: entry => entry.ref.name >= "record-0100" });
   const tools = resourceFSTools(() => fs);
   const call = async (name: string, args = {}) => {
     const tool = tools.find(t => t.name === name)!;
-    assert.doesNotMatch(JSON.stringify(tool.parameters), /"after":/);
+    assert.doesNotMatch(JSON.stringify(tool.parameters), /"(after|kind)":/);
     const r = await tool.execute("fs", { path: "/records", ...args }, undefined, undefined, {} as never);
     const page = JSON.parse((r.content[0] as { text: string }).text);
     assert.ok(!("next" in page));
@@ -36,18 +38,25 @@ test("Agent FS separates visible results, scan budget and serialized output budg
   };
   const list = await call("ls_nodes", { limit: 2 });
   assert.equal(list.truncated, true);
-  assert.deepEqual(list.items.map((i: { path: string }) => i.path), ["/records/record-100", "/records/record-101"]);
+  assert.deepEqual(list.items.map((i: { path: string }) => i.path), ["/records/record-0100", "/records/record-0101"]);
   const tree = await call("tree_nodes", { depth: 1, limit: 2 });
   assert.equal(tree.items[1].path, list.items[0].path);
-  for (const result of [await call("rg_nodes", { query: "record-120" }), await call("find_nodes", { name: "record-120" })]) {
-    assert.equal(result.items[0].path, "/records/record-120");
-    assert.equal(result.scanned, 200);
-    assert.equal(result.truncated, true);
-    assert.ok(result.hint);
+  for (const result of [await call("rg_nodes", { query: "record-1099" }), await call("find_nodes", { name: "record-1099" })]) {
+    assert.deepEqual(result.items.map((e: { name: string }) => e.name), ["record-1099"]);
+    assert.equal(result.scanned, 1101);
+    assert.equal(result.truncated, false);
   }
-  const missing = await call("find_nodes", { name: "record-209" });
-  assert.deepEqual(missing.items, []);
-  assert.equal(missing.truncated, true);
+  const empty = fs.find("/records", { name: "record-1099", limit: 1 });
+  assert.deepEqual(empty.items, []);
+  assert.ok(empty.next);
+  assert.equal(fs.find("/records", { name: "record-1099", after: empty.next, limit: 1 }).items[0]?.name, "record-1099");
+  assert.throws(() => fs.find("/records", { name: "record-1099", after: empty.next!, glob: ["!record*"] }), /cursor/);
+  const limited = await call("find_nodes", { name: "record-*", limit: 2 });
+  assert.equal(limited.items.length, 2);
+  assert.equal(limited.truncated, true);
+  const hidden = await call("find_nodes", { name: "record-0001" });
+  assert.deepEqual(hidden.items, []);
+  assert.equal(hidden.truncated, false);
   const long = await call("ls_nodes", { path: "/records" + "/.".repeat(500) });
   assert.ok(long.items.length > 0 && long.items.length < 50);
   assert.ok(long.scanned < 200 && long.truncated);
@@ -161,14 +170,17 @@ test("FS registration backfills a projection over existing CRDs and dispatches t
   assert.equal(seen.length, 24);
   assert.equal(new Set(seen).size, 24);
   assert.ok(seen.includes(path));
-  assert.equal(fs.find("/projects", { name: "*PLICATE", kind: "Project", depth: 1, limit: 100 }).items.length, 2);
+  assert.equal(fs.find("/projects", { name: "*PLICATE", entryType: "file", depth: 1, limit: 100 }).items.length, 2);
   for (const name of ["*进度*", "*进度/a*", "*进度?a*"]) {
     assert.deepEqual(fs.find("/projects", { name }).items.map(item => item.path), ["/projects/@进度%2Fa%25%3Bb"]);
   }
   assert.equal(searches, 0);
-  const page = fs.rg("/projects", "PROJECT-22", { limit: 3, depth: 1 });
+  const sparse = fs.rg("/projects", "PROJECT-22", { limit: 1, depth: 1 });
+  assert.equal(sparse.items[0]?.uid, "project-22");
+  assert.equal(sparse.scanned, 24);
+  const page = fs.rg("/projects", "PROJECT", { limit: 3, depth: 1 });
   assert.ok(page.next);
-  assert.equal(page.items.length, 0);
+  assert.equal(page.items.length, 3);
   assert.throws(() => fs.rg("/projects", "changed", { after: page.next! }), /cursor/);
   assert.throws(() => fs.tree("/", { after: page.next! }), /cursor/);
   assert.equal(fs.rg(path, "Project-00").items[0]?.excerpt, "project-00");
@@ -274,11 +286,14 @@ test("Virtual files and grouped children use one traversal and defer explicit no
     paths.push(...page.items.map(e => e.path)); next = page.next;
   } while (next);
   assert.deepEqual(paths, [rootPath, rootPath + "/archive", rootPath + "/archive/records", rootPath + "/archive/records/record", rootPath + "/index.txt"]);
-  assert.equal(fs.find(rootPath, { kind: "Record" }).items.length, 1);
+  assert.equal(fs.find(rootPath, { glob: ["archive/**"], entryType: "file" }).items.length, 1);
   assert.equal(stats, 0); assert.equal(bodies, 0);
   const info = fs.stat(rootPath);
   assert.deepEqual("metadata" in info && info.metadata, { label: "primary" });
   assert.equal(stats, 1);
+  assert.deepEqual(fs.find(rootPath, { glob: ["!archive"] }).items.map(i => i.path), [rootPath, rootPath + "/index.txt"]);
+  assert.deepEqual(fs.rg(rootPath, "overview", { glob: ["**/records/*"] }).items, []);
+  assert.equal(bodies, 0);
   assert.equal(fs.rg(rootPath, "overview").items[0]?.path, rootPath + "/index.txt");
   assert.equal(bodies, 1);
   assert.equal(fs.read(rootPath + "/record").text, fs.read(rootPath + "/archive/records/record").text);
