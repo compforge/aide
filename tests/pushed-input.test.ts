@@ -10,10 +10,10 @@ import pino from "pino";
 import { Aide } from "../src/app.ts";
 import { httpChannel } from "../src/api/index.ts";
 import type { InputReceipt } from "../plugins/personal/input/model.ts";
-import { inputAttention, InputAttention } from "../plugins/personal/input/model.ts";
+import { InputAttention } from "../plugins/personal/input/model.ts";
 import { fakeOptions } from "./fake-harness.ts";
 
-test("pushed messages retain direction, share a Topic by opaque key and survive producer retries", async t => {
+test("authenticated products share a workspace Topic and deduplicate messages per product", async t => {
   const home = mkdtempSync(join(tmpdir(), "aide-push-"));
   const log = pino({ level: "silent" });
   const aide = new Aide(home, fakeOptions({ execute: async () => "done" }, home), log);
@@ -30,70 +30,63 @@ test("pushed messages retain direction, share a Topic by opaque key and survive 
   const post = (data: unknown, authorization = "") => fetch(`http://127.0.0.1:${address.port}/inputs`, {
     method: "POST", headers: { "content-type": "application/json", authorization }, body: JSON.stringify(data),
   });
-  const submit = async (data: unknown, authorization?: string) => {
-    const response = await post(data, authorization);
+  const auth = "Bearer local-owner";
+  const submit = async (data: unknown) => {
+    const response = await post(data, auth);
     assert.equal(response.status, 200);
     return await response.json() as InputReceipt;
   };
-  const message = { producer: "codex", id: "msg-001", sender: "me", receiver: "codex", relation: "sent",
-    text: "保留换行\n和缩进", topicKey: "project-42", topicName: "aide", attention: "deferred" };
-  const [first, retry] = await Promise.all([submit(message), submit(message)]);
-  assert.deepEqual(first, retry);
-  assert.deepEqual(await submit({ ...message, text: "duplicate delivery" }), first);
-  const reply = await submit({ ...message, id: "msg-002", sender: "codex", receiver: "me", relation: "received", text: "已完成" });
-  const next = await submit({ ...message, id: "msg-003" });
-  assert.equal(new Set([first.inputId, reply.inputId, next.inputId]).size, 3);
-  assert.equal((await post({ ...message, origin: "channel" })).status, 400);
-  assert.equal((await post({ ...message, text: "" })).status, 400);
-  assert.equal((await post({ ...message, sessionId: "local" })).status, 400);
-  assert.equal((await post({ ...message, attention: "defer" })).status, 400);
-  const other = await submit({ producer: "another-source", id: message.id, text: "独立观察" });
-  assert.notEqual(other.inputId, first.inputId);
-  assert.equal(aide.topics.inputStore.get(other.inputId)?.spec.relation, "observed");
-  assert.equal(inputAttention(aide.topics.inputStore.get(other.inputId)!.spec), InputAttention.Normal);
-  await aide.settled();
-  const fact = aide.topics.inputStore.get(first.inputId)!;
-  assert.equal(fact.spec.attention, InputAttention.Deferred);
-  assert.equal(aide.topics.inputStore.get(reply.inputId)?.spec.attention, InputAttention.Deferred);
-  assert.equal(fact.spec.text, message.text);
-  assert.equal(fact.spec.sender, undefined);
-  assert.equal(fact.spec.receiver, undefined);
-  assert.equal(fact.spec.origin, "source");
-  assert.equal(fact.spec.originId, "personal.push");
-  assert.equal(fact.spec.relation, "sent");
-  assert.deepEqual(fact.spec.observation, { producer: "codex", id: message.id, sender: "me", receiver: "codex" });
-  const topic = fact.status.topic;
-  assert.ok(topic?.uid);
-  assert.equal(aide.topics.byRef(topic)?.spec.topicKey, message.topicKey);
-  for (const receipt of [next, reply]) assert.equal(aide.topics.inputStore.get(receipt.inputId)?.status.topic?.uid, topic.uid);
-  assert.equal(aide.topics.inputStore.get(reply.inputId)?.spec.relation, "received");
-
-  const auth = "Bearer local-owner";
-  const codexHost = { installationId: "f882bd7e-d21b-497d-9233-260353667e12", os: "macos", hostname: "work-mac" };
-  const prompt = { ...message, id: "identified-question", codexHost };
+  const prompt = { id: "msg-001", sender: "me", receiver: "codex", text: "保留换行\n和缩进",
+    topicKey: "workspace:project-42", topicName: "project" };
   assert.equal((await post(prompt)).status, 403);
   assert.equal((await post(prompt, "Bearer wrong")).status, 403);
-  assert.equal((await post({ ...prompt, relation: "received" }, auth)).status, 400);
-  assert.equal((await post({ ...prompt, producer: "other" }, auth)).status, 400);
-  const [question, replay] = await Promise.all([submit(prompt, auth), submit(prompt, auth)]);
-  assert.deepEqual(question, replay);
-  const sent = aide.topics.inputStore.get(question.inputId)!;
+  for (const invalid of [
+    { receiver: "me" }, { sender: "dsh" }, { receiver: undefined }, { sender: undefined },
+    { receiver: "invalid:name" }, { receiver: "Codex" }, { text: "" }, { origin: "channel" }, { sessionId: "local" },
+    { producer: "test" }, { agentHost: {} }, { codexHost: {} }, { relation: "received" }, { attention: "immediate" },
+  ]) assert.equal((await post({ ...prompt, ...invalid }, auth)).status, 400);
+
+  const [first, retry] = await Promise.all([submit(prompt), submit(prompt)]);
+  assert.deepEqual(first, retry);
+  assert.deepEqual(await submit({ ...prompt, text: "duplicate delivery" }), first);
+  const reply = await submit({ ...prompt, id: "msg-002", sender: "codex", receiver: "me", text: "已完成" });
+  const next = await submit({ ...prompt, id: "msg-003" });
+  const other = await submit({ ...prompt, receiver: "dsh" });
+  const another = await submit({ ...prompt, receiver: "other-harness" });
+  assert.equal(new Set([first, reply, next, other, another].map(r => r.inputId)).size, 5);
+  const secondWorkspace = await submit({ ...prompt, sender: "dsh", receiver: "me", id: "msg-002",
+    topicKey: "workspace:project-43", topicName: "other" });
+  await aide.settled();
+
+  const get = (receipt: InputReceipt) => aide.topics.inputStore.get(receipt.inputId)!;
+  const sent = get(first);
+  const received = get(reply);
   const me = await aide.persons.findIdentity(LOCAL_ME);
   assert.ok(me && sent.spec.receiver);
   assert.equal(sent.spec.sender?.uid, me.metadata.uid);
-  assert.equal((await aide.persons.read(sent.spec.receiver.name)).spec.name, "codex-macos-work-mac");
-  assert.match(inputPreview(sent), /Me → Codex.*work-mac/);
-  const answer = await submit({ ...prompt, id: "identified-answer", sender: "codex", receiver: "me", relation: "received",
-    codexHost: { ...codexHost, hostname: "renamed-mac" } }, auth);
-  const received = aide.topics.inputStore.get(answer.inputId)!;
+  assert.equal((await aide.persons.read(sent.spec.receiver.name)).spec.name, "codex");
   assert.deepEqual(received.spec.sender, sent.spec.receiver);
   assert.deepEqual(received.spec.receiver, sent.spec.sender);
-  assert.match(inputPreview(received), /Codex → Me.*renamed-mac/);
-  assert.deepEqual(sent.spec.observation?.codexHost, codexHost);
-  const second = await submit({ ...prompt, id: "devbox-question",
-    codexHost: { installationId: "9b9be17a-a403-463a-bfae-4acbdde0ea38", os: "linux", ip: "192.0.2.1" } }, auth);
-  const linux = aide.topics.inputStore.get(second.inputId)!.spec;
-  assert.deepEqual(linux.sender, sent.spec.sender);
-  assert.notEqual(linux.receiver?.uid, sent.spec.receiver.uid);
-  assert.equal((await aide.persons.read(linux.receiver!.name)).spec.name, "codex-linux-192.0.2.1");
+  assert.equal(sent.spec.text, prompt.text);
+  assert.deepEqual(sent.spec.observation, { id: prompt.id, sender: "me", receiver: "codex" });
+  assert.equal(sent.spec.relation, "sent");
+  assert.equal(received.spec.relation, "received");
+  assert.match(inputPreview(sent), /me → codex/);
+  assert.match(inputPreview(received), /codex → me/);
+  assert.match(inputPreview(get(another)), /me → other-harness/);
+  const topic = sent.status.topic;
+  assert.ok(topic?.uid);
+  assert.equal(aide.topics.byRef(topic)?.spec.topicKey, prompt.topicKey);
+  for (const receipt of [first, next, reply, other, another]) {
+    const input = get(receipt);
+    assert.equal(input.status.topic?.uid, topic.uid);
+    assert.equal(input.spec.origin, "source");
+    assert.equal(input.spec.originId, "personal.push");
+    assert.equal(input.spec.attention, InputAttention.Deferred);
+  }
+  const dsh = get(other).spec.receiver;
+  assert.ok(dsh && dsh.uid !== sent.spec.receiver.uid);
+  assert.equal((await aide.persons.read(dsh.name)).spec.name, "dsh");
+  assert.deepEqual(get(secondWorkspace).spec.sender, dsh);
+  assert.notEqual(get(secondWorkspace).status.topic?.uid, topic.uid);
 });

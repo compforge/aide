@@ -36,15 +36,14 @@ func run(args []string, in io.Reader, out io.Writer) error {
 			return err
 		}})
 	input := &cobra.Command{Use: "input", Short: "Submit inputs to Aide", Args: cobra.NoArgs, RunE: groupHelp}
-	submit := &cobra.Command{Use: "submit --stdin", Short: "Submit one Input JSON object from stdin and print its receipt", Args: cobra.NoArgs}
-	var stdin, authenticated bool
+	submit := &cobra.Command{Use: "submit --stdin", Short: "Submit a conversation message (id, sender, receiver, text, optional topicKey and topicName) with the configured token", Args: cobra.NoArgs}
+	var stdin bool
 	submit.Flags().BoolVar(&stdin, "stdin", false, "read the Input JSON object from stdin (required)")
-	submit.Flags().BoolVar(&authenticated, "authenticated", false, "include the configured bearer on loopback")
 	submit.RunE = func(cmd *cobra.Command, _ []string) error {
 		if !stdin {
 			return errors.New("input submit requires --stdin")
 		}
-		return submitInput(cmd.InOrStdin(), cmd.OutOrStdout(), authenticated)
+		return submitInput(cmd.InOrStdin(), cmd.OutOrStdout())
 	}
 	input.AddCommand(submit)
 	fs := &cobra.Command{
@@ -89,7 +88,7 @@ Note ownership and related people.`,
 	return root.Execute()
 }
 
-func submitInput(in io.Reader, out io.Writer, authenticated bool) error {
+func submitInput(in io.Reader, out io.Writer) error {
 	const maxBody = 128 << 10
 	body, err := io.ReadAll(io.LimitReader(in, maxBody+1))
 	if err != nil {
@@ -101,7 +100,7 @@ func submitInput(in io.Reader, out io.Writer, authenticated bool) error {
 	if trimmed := bytes.TrimSpace(body); !json.Valid(trimmed) || trimmed[0] != '{' {
 		return errors.New("expected one JSON object on stdin")
 	}
-	client, err := newAPIClient(authenticated)
+	client, err := newAPIClient()
 	if err != nil {
 		return err
 	}
@@ -113,7 +112,7 @@ func submitInput(in io.Reader, out io.Writer, authenticated bool) error {
 }
 
 func runFS(out, hints io.Writer, op string, query map[string]any, options fsOptions) error {
-	client, err := newAPIClient(true)
+	client, err := newAPIClient()
 	if err != nil {
 		return err
 	}
@@ -163,8 +162,8 @@ type apiClient struct {
 	httpClient *http.Client
 }
 
-func newAPIClient(requireToken bool) (*apiClient, error) {
-	origin, token, transport, err := connection(requireToken)
+func newAPIClient() (*apiClient, error) {
+	origin, token, transport, err := connection()
 	if err != nil {
 		return nil, err
 	}
@@ -189,9 +188,7 @@ func (client *apiClient) post(path string, body []byte) (json.RawMessage, error)
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if client.token != "" {
-		req.Header.Set("Authorization", "Bearer "+client.token)
-	}
+	req.Header.Set("Authorization", "Bearer "+client.token)
 	resp, err := client.httpClient.Do(req)
 	if err != nil {
 		return nil, err
