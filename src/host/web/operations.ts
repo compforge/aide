@@ -118,16 +118,14 @@ export function webOperations(aide: WebService, log: Logger, settings?: ChannelS
         return reply(200, value);
       }
       if (request.method === "POST" && request.path === "/inputs") {
+        if (!request.localBearer) return reply(403, { error: "Pushed Input requires local bearer access" });
         const parsed = PushedInputSchema.safeParse(request.data);
         if (!parsed.success) {
           return reply(400, { error: "Invalid pushed Input", fields: parsed.error.issues.map(issue => issue.path.join(".")) });
         }
-        if (parsed.data.codexHost && !request.localBearer) {
-          return reply(403, { error: "Authenticated Codex Input requires local bearer access" });
-        }
         await aide.start();
         const receipt = await acceptPushedInput(aide.topics, aide.persons, parsed.data);
-        log.info({ inputId: receipt.inputId, producer: parsed.data.producer }, "Pushed Input acknowledged");
+        log.info({ inputId: receipt.inputId, sender: parsed.data.sender, receiver: parsed.data.receiver }, "Pushed Input acknowledged");
         return reply(200, receipt);
       }
       if (request.method === "POST" && request.path === "/persons/edit") {

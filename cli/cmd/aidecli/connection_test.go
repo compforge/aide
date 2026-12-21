@@ -38,7 +38,7 @@ func TestHTTPSProxyConnection(t *testing.T) {
 	if err := run([]string{"fs", "ls"}, nil, &out); err != nil {
 		t.Fatal(err)
 	}
-	if err := run([]string{"input", "submit", "--stdin"}, strings.NewReader(`{"text":"example"}`), &out); err != nil {
+	if err := run([]string{"input", "submit", "--stdin"}, strings.NewReader(`{"id":"1","sender":"dsh","receiver":"me","text":"example"}`), &out); err != nil {
 		t.Fatal(err)
 	}
 	if fs, input := <-received, <-received; fs != "/fs/query" || input != "/inputs" {
@@ -55,7 +55,7 @@ func TestRejectInvalidHTTPSOrigin(t *testing.T) {
 	t.Setenv("AIDE_HOME", t.TempDir())
 	for _, origin := range []string{"http://example.com", "https://example.com/subpath", "https://user:pass@example.com", "https://example.com?q=1"} {
 		t.Setenv("AIDE_BASE_URL", origin)
-		if _, _, _, err := connection(true); err == nil || !strings.Contains(err.Error(), "HTTPS origin") {
+		if _, _, _, err := connection(); err == nil || !strings.Contains(err.Error(), "HTTPS origin") {
 			t.Errorf("unexpected validation result for %s: %v", origin, err)
 		}
 	}

@@ -201,14 +201,14 @@ curl -s http://127.0.0.1:7433/events \
 
 ## 只读 FS
 
-Aide 进程设置 `AIDE_FS_TOKEN` 后，回环客户端可携带同一 Bearer token 向 `POST /fs/query` 提交 JSON。请用随机 token；跨机器调用使用 [SSH 转发](../deployment.md)。关闭入口只需移除变量并重启 Aide。路径属于 Aide 资源目录，省略时从 `/topics` 开始。Personal 对 CLI 和 Codex 开放 `/topics`、`/persons` 和 `/outputs`。Topic 和 Person 目录可读取摘要 `README.md` 和 `notes/` 下的普通 Note。Person 关联的 Topic Note 可从两处读取。Output 可按名称或从所属 Topic 的链接读取、搜索正文。关联链接仅展示主要对象在此视图中可见的材料。
+Aide 进程设置 `AIDE_FS_TOKEN` 后，回环客户端可携带同一 Bearer token 向 `POST /fs/query` 提交 JSON。请用随机 token；跨机器调用使用 [SSH 转发](../deployment.md)。关闭入口只需移除变量并重启 Aide。路径属于 Aide 资源目录，省略时从 `/topics` 开始。Personal 通过 CLI 向 Codex、DSH 等产品开放 `/topics`、`/persons` 和 `/outputs`。Topic 和 Person 目录可读取摘要 `README.md` 和 `notes/` 下的普通 Note。Person 关联的 Topic Note 可从两处读取。Output 可按名称或从所属 Topic 的链接读取、搜索正文。关联链接仅展示主要对象在此视图中可见的材料。
 
 ```sh
 curl --fail-with-body http://127.0.0.1:7433/fs/query -H "Authorization: Bearer ${AIDE_FS_TOKEN}" \
   -H 'Content-Type: application/json' -d '{"op":"tree","path":"/topics","depth":2}'
 ```
 
-从源码 checkout 运行 `make -C cli install` 安装独立的 Go 客户端（Go 1.22+）。命令安装到 `GOBIN`，默认在 `GOPATH/bin`。客户端版本由 `cli/VERSION` 独立维护，运行 `aidecli version` 可离线查看。将安装目录加入 PATH 后，可用 `aidecli fs --help` 查看命令。编译好的二进制可直接复制到同平台的 Codex 机器。CLI 读取环境中的 `AIDE_FS_TOKEN`，连接 `127.0.0.1` 的 `AIDE_PORT`（默认 7433）。使用 SSH 转发时填写本地转发端口。
+从源码 checkout 运行 `make -C cli install` 安装独立的 Go 客户端（Go 1.22+）。命令安装到 `GOBIN`，默认在 `GOPATH/bin`。客户端版本由 `cli/VERSION` 独立维护，运行 `aidecli version` 可离线查看。将安装目录加入 PATH 后，可用 `aidecli fs --help` 查看命令。编译好的二进制可直接复制到运行 Codex 或 DSH 的同平台机器。CLI 读取环境中的 `AIDE_FS_TOKEN`，连接 `127.0.0.1` 的 `AIDE_PORT`（默认 7433）。使用 SSH 转发时填写本地转发端口。
 
 ```sh
 aidecli fs ls -l /topics
@@ -271,7 +271,7 @@ aidecli fs cat -l '/topics/开发/README.md'
 
 `AIDE_BASE_URL` 指向 HTTPS origin，例如 `https://aide.example.net:7443`。CLI 在这个模式下向 `/fs/query` 和 `/inputs` 都发送 `Authorization: Bearer <AIDE_FS_TOKEN>`，使用系统证书信任库验证 HTTPS。若代理使用私有 CA，可给 `AIDE_CA_FILE` 指定该 CA 的 PEM 文件作为该 CLI 的信任库。
 
-在 Aide 所在主机运行 HTTPS 反向代理，将已通过 Bearer token 校验的上述两个 POST 路径转发至 `127.0.0.1:7433`。转发 FS 与携带 codexHost 的 Input 请求时保留 Authorization header，Aide 仍验证 token 与回环来源。`POST /inputs` 由代理校验 token，因此公开代理时应把原始 Aide HTTP 监听放在回环或受信网络内。客户端凭证通过进程环境注入。
+在 Aide 所在主机运行 HTTPS 反向代理，将已通过 Bearer token 校验的上述两个 POST 路径转发至 `127.0.0.1:7433`。两条路径都要保留 Authorization header，Aide 会验证 token 和回环来源。将 Aide HTTP 监听限制在回环或受信网络内。
 
 ```sh
 export AIDE_BASE_URL=https://aide.example.net:7443
@@ -283,24 +283,16 @@ aidecli fs ls /
 
 ## 外部推送 Input
 
-外部工具通过 `POST /inputs` 提交观察。入口沿用本机可信 HTTP 服务的访问边界。远程调用可使用 [部署文档](../deployment.md) 中的访问方式。
+`POST /inputs` 接收人与开源 Agent/Harness 产品（如 Codex、DSH）的对话。插件分别提交人的消息和面向人的最终答复。工具调用、推理、中间进度、子任务消息和注入的上下文留在产品内。中断的对话可以只有提问。
+
+`aidecli input submit --stdin` 从标准输入读取一条 JSON 消息。本机和 HTTPS 访问都需要配置 token。服务端对回环来源和 Bearer token 校验失败时返回 HTTP 403，消息格式错误时返回 HTTP 400。
 
 ```sh
-curl --fail-with-body http://127.0.0.1:7433/inputs -H 'Content-Type: application/json' \
-  -d '{"producer":"codex","id":"msg-001","sender":"me","receiver":"codex","relation":"sent","text":"给接收端加上去重","topicKey":"project-42","topicName":"aide"}'
+echo '{"id":"msg-001","sender":"me","receiver":"dsh","text":"查一下失败原因","topicKey":"workspace:abc","topicName":"demo"}' | aidecli input submit --stdin
+echo '{"id":"msg-002","sender":"dsh","receiver":"me","text":"测试数据缺少必填字段。","topicKey":"workspace:abc","topicName":"demo"}' | aidecli input submit --stdin
 ```
 
-Go CLI 也支持从标准输入提交相同的 JSON 对象，成功后输出接收回执。
-
-```sh
-aidecli input submit --stdin < observation.json
-```
-
-Codex 发送端只选择人主动提交的自然语言和面向人的最终答复，各自作为一条 Input。工具调用与结果、中途进度、模型推理、宿主注入的上下文均留在 Codex。
-
-- 必填 `producer`、`id`、`text`。producer 最多 100 个字符，以英文字母或数字开头，其余可用字母、数字、点、下划线和连字符。事件 ID 最多 200 个字符，正文最多 32,000 个 UTF-16 码元，请求体上限 128 KiB。
-- `sender`、`receiver` 是外部系统的参与者名称。`relation` 从 Me 的视角取 `sent`、`received`、`observed`，默认 `observed`。Codex 最终答复另发一条，使用新的事件 ID、交换双方、填写 `received`。
-- Codex 可以附带 `codexHost`，例如 `{"installationId":"f882bd7e-d21b-497d-9233-260353667e12","os":"macos","hostname":"macbook"}`。hostname 缺省时传 ip。接收端验证回环来源和 Bearer token，按方向将已有 Me 和该安装对应的 Person 写入 Input.sender / receiver。插件安装 ID 跨 workspace 稳定，每条 Input 保留当时的 host 快照。调用 `aidecli input submit --stdin --authenticated` 可在本机和 HTTPS 模式下携带 token。
-- `attention` 可选，使用 Input 已有的 `immediate`、`high`、`normal`、`deferred`。省略时外部 Source 按 `normal` 调度。Codex 插件的提问与最终答复均传 `deferred`，供 Aide 按 Topic 策略批量整理开发材料。对话中交给 Codex 的任务仍由 Codex 承接。
-- `topicKey` 可选。由生产者选择稳定的分组键。Aide 按完整字符串匹配，调用方自行决定如何从外部上下文生成该键。可选的 `topicName` 是创建时的展示名。省略 key 时由 Route 判断归属。
-- HTTP 200 和 `{"inputId":"…","at":"…"}` 表示 Aide 已接纳。网络超时后按原 `producer + id` 重投，在 Input 或其去重回执保留期间返回首次回执。首次接纳的内容生效，正文相同的独立消息也应各自分配 ID。Input 以 `source/personal.push` 进入现有路由流程。
+- 必填 `id`、`sender`、`receiver`、`text`。双方恰有一方是 `me`，另一方使用产品标识，最长 100 个字符，以小写英文字母或数字开头，后续也可用点、下划线和连字符。消息 ID 最长 200 个字符，正文最多 32,000 个 UTF-16 码元，请求体上限 128 KiB。
+- 可选 `topicKey`、`topicName`。插件将工作区真实路径的摘要作为 `workspace:<摘要>` 的后缀，同一工作区里各产品的消息进入同一个 Topic。目录名用于建议新 Topic 的名称。省略 key 时由 Route 判断归属。
+- Aide 将双方解析为 [Person](../personal/person.md)，从 Me 的视角推导 `sent` 或 `received`。消息以 `source/personal.push` 进入路由，固定使用 `deferred`，供 Aide 按 Topic 策略整理。原对话中的请求由对应产品承接。
+- HTTP 200 和 `{"inputId":"…","at":"…"}` 表示已接纳。按产品标识和消息 ID 去重，在 Input 或去重回执保留期间重投会返回首次回执。不同消息即使正文相同也应各自分配 ID。

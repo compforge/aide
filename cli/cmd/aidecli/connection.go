@@ -11,7 +11,7 @@ import (
 	"strconv"
 )
 
-func connection(requireToken bool) (origin, token string, transport http.RoundTripper, err error) {
+func connection() (origin, token string, transport http.RoundTripper, err error) {
 	config, err := loadClientConfig()
 	if err != nil {
 		return "", "", nil, err
@@ -37,13 +37,11 @@ func connection(requireToken bool) (origin, token string, transport http.RoundTr
 		origin = "https://" + parsed.Host
 	}
 
-	// @spec Both HTTPS routes require credentials. Local callers opt in for authenticated operations.
+	// @spec Both filesystem reads and conversation submissions require the configured token on every transport.
 	// @link docs/channel/web.md#https-直连
-	if base != "" || requireToken {
-		token = config.FSToken
-		if token == "" {
-			return "", "", nil, errors.New("set fsToken in cli.json or AIDE_FS_TOKEN for authenticated requests")
-		}
+	token = config.FSToken
+	if token == "" {
+		return "", "", nil, errors.New("set fsToken in cli.json or AIDE_FS_TOKEN for authenticated requests")
 	}
 	if base != "" && config.CAFile != "" {
 		transport, err = caTransport(config.CAFile)
